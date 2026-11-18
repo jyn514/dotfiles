@@ -5,42 +5,56 @@ Read when writing or reshaping implementation logic, adding or moving helpers, m
 ## Make concepts visible
 
 Write code so a reader can explain its behavior and judge whether it meets its contract.
-Let names, data shapes, control flow, and explanations make that reasoning possible across the complete operation.
+Develop that understanding while choosing the implementation: the required operations show what the data must preserve, and a proposed representation shows which operations it can support.[^wirth]
+Names, data shapes, control flow, and caller contracts express this explanation so it can guide construction and be challenged in review and tests.
 Prefer direct expression over clever compression; concision removes distraction, not meaning.
 
-Name values for what they mean at this point in the operation, not just their storage type or how they were computed.
+For example, if a file position becomes editor command syntax and is then parsed back into a position, compare keeping the position intact until the output boundary.
+The next stage needs the filename and coordinates separately; the intermediate text must preserve that distinction for the composition to work.
+A parser reads `report:12(34)` as filename `report:12`, line `34`.
+Re-encoding those fields as `report:12:34` lets a colon-position parser read filename `report`, line `12`, column `34`.
+The filename's colon becomes position syntax, so two individually understandable parsing steps compose into the wrong operation.
+Passing the fields intact gives the next stage the information it needs without requiring it to recover a distinction the text has lost.
+
+Change the circumstances: a storage or transport boundary may require text.
+An encoder and matching decoder with a defined, unambiguous encoding can preserve the filename and coordinates across that boundary.
+The round trip is justified by those guarantees, not by whether the string looks like a location.
+Choose the representation by the properties the operation needs; where no text boundary needs crossing, keeping the fields avoids the conversion.[^dijkstra]
+
+Names make these meanings visible at each stage, rather than merely describing a storage type or how a value was computed.
 Keep distinctions visible when they affect the contract: requested versus resolved settings, source identity versus display text, or pending versus published results.
 For example, `requested_timeout` and `effective_timeout` explain why two durations coexist; `timeout1` and `timeout2` leave the reader to infer that relationship.
 Do not invent new representations merely to label distinctions that names can express.
+Better names cannot recover information a representation has discarded.
 
-Check whether a familiar name or pattern suggests a plausible but wrong interpretation.
-Ask what a reader who recognizes it would assume, and where that assumption would fail.
+An explanation can also go wrong when a familiar pattern supplies an assumption the operation does not satisfy.
 For example, a filename parser checks for an existing literal file before and after removing diagnostic quotes.
 The checks look redundant if the reader assumes parsing only splits `file:line` text.
 If a file named `report:12` exists, both `report:12` and `"report:12"` must select that file rather than line 12 of `report`.
 The checks protect different spellings; expose that precedence through names, control flow, or a short explanation.
+Ask what a reader who recognizes the pattern would assume, and where that assumption would fail.
 When two interpretations fit the example being used, choose a nearby input that distinguishes them before simplifying the code.
+Use what it reveals to revise the explanation and the implementation choices, rather than treating a familiar pattern or a passing example as sufficient evidence.
 
 Arrange a function so a reader can follow its input, important transformations, and result.
 Use intermediate names when they reveal a meaningful stage or invariant; remove aliases that only repeat an expression.
 Choose helpers that let the caller express the operation at a consistent conceptual level, without hiding the ordering or effects needed to understand it.
+For example, a `publish_report` contract that returns only after the report is available lets the caller publish, then notify a reader of its location.
+The caller can explain why the notification points to an available report without knowing how temporary files or renames implement publication.
+If the helper instead queues a write and returns immediately, the same call sequence does not establish that relationship.
+Expose the pending work and its completion so the caller can put notification after publication.
+A useful boundary reduces what the caller must reconstruct, rather than merely shortening its listing.[^parnas]
 A shorter caller is not clearer if understanding it requires jumping through trivial wrappers.
-Explain non-obvious invariants and reasons using the comment guidance below; do not narrate each statement.
+Document the relevant guarantees using the [caller-contract guidance](#distinguish-guarantees-from-details); keep implementation reasons beside the code that needs them.
 
-When readers need to compare related paths, use corresponding stages and names so shared rules and deliberate differences are visible.
+Related paths also help explain one another when their corresponding stages and names expose shared rules and deliberate differences.
 For example, matching discovery, filtering, and output stages can make a missing filter apparent.
 Do not force different behavior into identical structure or merge paths merely because they look alike.
 
 Read the [whole-artifact editorial pass](../holistic-writing/references/editorial-pass.md) and apply its reading, explanation, and comparison questions to the code as a whole, not just its comments.
 Consider how selection, emphasis, order, and data representations develop the reader's understanding of the operation.
-For example, if a file position becomes editor command syntax and is then parsed back into a position, compare keeping the position intact until the output boundary.
 Judge the complete path through a concrete input, rather than stopping when individual names and functions read well.
-
-The same structural difficulty can conceal a correctness bug.
-A parser reads `report:12(34)` as filename `report:12`, line `34`.
-Re-encoding those fields as `report:12:34` lets a colon-position parser read filename `report`, line `12`, column `34`.
-The filename's colon becomes position syntax, so two individually understandable parsing steps compose into the wrong operation.
-Keeping the fields structured makes their meaning explicit and avoids that ambiguous encoding.
+Implementation, review, or tests may reveal that the original concept or representation was wrong; use that evidence to change the explanation, not just to polish the finished code.
 
 Apply these choices to the code the task requires you to write or change.
 They do not authorize a surrounding-code cleanup; use [Refactor for clarity](../refactor-for-clarity/SKILL.md) for an authorized existing-code clarity pass.
@@ -150,7 +164,8 @@ Use appropriate native formats and existing mechanisms; avoid speculative abstra
 
 Follow one likely next change.
 What understanding can its author reuse, and what must they reconstruct?
-Make the reusable concepts and the reasons behind their constraints available through code, caller contracts, or focused examples.
+Make the reusable concepts and the reasons behind their constraints available through code, caller contracts, or focused examples.[^naur]
+A new demand may invalidate a premise even when the existing examples still pass; those reasons let the next editor judge what must change.
 
 For example, keep an HTML footer's copy and layout together in a template; Python supplies the URL and truncation flag.
 Changing punctuation or line layout should not require tracing backend branches or editing Python-generated markup.
@@ -184,3 +199,8 @@ Do not design or implement the new resource until every closer existing owner ha
 
 When consumers or required variability remain unclear, use the detailed [complexity-justification checks](complexity-justification.md).
 Do not turn a proposed mechanism into its own requirement.
+
+[^wirth]: Niklaus Wirth, [*Program Development by Stepwise Refinement*](https://web.cs.wpi.edu/~heineman/html/teaching_/CS525_2007/papers/wirth.pdf) (1971), pp. 221 and 223: developing operations and data together, with representation choices constrained by the operations they must support.
+[^dijkstra]: Edsger W. Dijkstra, [*Notes on Structured Programming*, EWD249](https://www.cs.utexas.edu/~EWD/transcriptions/EWD02xx/EWD249/EWD249.html), “On the validity of proofs versus the validity of implementations” and “On understanding programs”: reasoning depends on properties the implementation actually supplies.
+[^parnas]: David L. Parnas, [*On the Criteria To Be Used in Decomposing Systems into Modules*](https://john.cs.olemiss.edu/~hcc/csci555/notes/localcopy/Parnas_Criteria_Decomposing.pdf) (1972), pp. 1055–1056: interfaces can hide design decisions so understanding one module does not require reconstructing the others.
+[^naur]: Peter Naur, [*Programming as Theory Building*](https://gwern.net/doc/cs/algorithm/1985-naur.pdf) (1985), reprinted pp. 397–400: knowing a program includes relating it to its purpose, justifying its choices, and adapting it to new demands.
