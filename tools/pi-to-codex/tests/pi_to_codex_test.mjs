@@ -173,6 +173,8 @@ test("unsupported content and broken call/result relationships are rejected", ()
   const cases = [
     [user([{ type: "image", data: "abc", mimeType: "image/png" }])],
     [user("x"), assistant([call("a")])],
+    [user("x"), { ...assistant([call("a"), call("a")]), stopReason: "error" }],
+    [user("x"), { ...assistant([call("a")]), stopReason: "error" }, { ...result("a", "x"), toolName: "bash" }],
     [user("x"), result("orphan", "x")],
     [user("x"), assistant([call("a"), call("a")]), result("a", "x")],
     [user("x"), assistant([call("a")]), result("a", "x"), result("a", "again")],
@@ -232,6 +234,42 @@ test("public command imports before publication, adds one visibility event, and 
   assert.equal(records.at(-1).ordinal, records.length - 1);
   assert.deepEqual(await readFile(f.source), original);
   await noChildren(f);
+});
+
+test("public command omits calls without results from errored or aborted messages", async t => {
+  const f = await fixture(t);
+  f.manager.appendMessage({ ...assistant([
+    { type: "text", text: "BEFORE" },
+    call("partial", { discarded: true }),
+    { type: "text", text: "AFTER" },
+    call("completed", { kept: true }),
+  ]), stopReason: "error" });
+  f.manager.appendMessage(result("completed", "KEPT"));
+  f.manager.appendMessage(user("FOLLOWUP"));
+  f.manager.appendMessage({ ...assistant([call("aborted", { discarded: true })]), stopReason: "aborted" });
+  const original = await readFile(f.source);
+
+  const outcome = await launch(f).done;
+  assert.equal(outcome.code, 0, JSON.stringify(outcome));
+  assert.ok(outcome.stderr.split("\n").includes("Omitting 2 tool calls without results from interrupted Pi responses."));
+  const requests = await readLines(join(f.home, "fixture-requests.jsonl"));
+  const { history } = requests.find(item => item.method === "thread/resume" && item.params.history).params;
+  assert.deepEqual(history.slice(2), [
+    { type: "message", role: "assistant", content: [
+      { type: "output_text", text: "BEFORE" }, { type: "output_text", text: "AFTER" },
+    ] },
+    { type: "function_call", call_id: "completed", name: "read", arguments: '{"kept":true}' },
+    { type: "function_call_output", call_id: "completed", output: "KEPT" },
+    { type: "message", role: "user", content: [{ type: "input_text", text: "FOLLOWUP" }] },
+  ]);
+  const records = await readLines(join(f.home, "owned-rollout.jsonl"));
+  const items = records.filter(item => item.payload.type === "item_completed").map(item => item.payload.item);
+  assert.deepEqual(items.map(item => item.type), ["UserMessage", "AgentMessage", "AgentMessage", "DynamicToolCall", "UserMessage"]);
+  const tool = items.find(item => item.type === "DynamicToolCall");
+  assert.deepEqual(tool.arguments, { kept: true });
+  assert.equal(tool.status, "completed");
+  assert.deepEqual(tool.content_items, [{ type: "inputText", text: "KEPT" }]);
+  assert.deepEqual(await readFile(f.source), original);
 });
 
 test("imported names normalize whitespace and bound Unicode text without changing history", async t => {

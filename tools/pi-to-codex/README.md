@@ -82,7 +82,8 @@ Call IDs longer than the provider's 64-character limit receive unique shorter ID
 Shorter call IDs stay unchanged.
 Successful text results retain their output; failed results become a JSON output string with `isError: true` and the original text in `content`.
 Provider-specific thinking blocks and their signatures are omitted with a diagnostic.
-Images, unsupported message/content types, incomplete tool calls, duplicate IDs, and mismatched results cause an error before creating a thread.
+If Pi records an errored or aborted response, the importer reports and omits any tool calls from that response that have no recorded result.
+Images, unsupported message/content types, missing results from other responses, duplicate IDs, and mismatched results cause an error before creating a thread.
 
 This imports the selected model context, not a complete conversation archive.
 Other branches and messages removed by compaction stay out of Codex's context.

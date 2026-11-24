@@ -77,12 +77,14 @@ export function convertMessages(messages) {
     return displayed;
   };
   const calls = new Map();
+  const resultIds = new Set(messages.filter(message => message.role === "toolResult").map(message => message.toolCallId));
   // Reserve source IDs before assigning replacements, including calls seen later.
   const reservedIds = new Set(messages.filter(message => message.role === "assistant" && Array.isArray(message.content))
     .flatMap(message => message.content.filter(block => block.type === "toolCall").map(block => block.id)));
   let nextCall = 0;
   let omittedReasoning = 0;
   let omittedSystem = 0;
+  let omittedToolCalls = 0;
   let visibility;
   for (const message of messages) {
     if (message.role === "system") {
@@ -110,7 +112,6 @@ export function convertMessages(messages) {
         } else if (block.type === "thinking") {
           omittedReasoning += 1;
         } else if (block.type === "toolCall") {
-          flush();
           if (typeof block.id !== "string" || !block.id || calls.has(block.id)) {
             throw new Error(`invalid or duplicate tool-call ID: ${block.id}`);
           }
@@ -118,6 +119,14 @@ export function convertMessages(messages) {
               typeof block.arguments !== "object" || Array.isArray(block.arguments)) {
             throw new Error(`invalid tool call: ${block.id}`);
           }
+          if ((message.stopReason === "error" || message.stopReason === "aborted") && !resultIds.has(block.id)) {
+            // Pi can persist a call from an interrupted response without a result.
+            // Keep its ID for duplicate detection, but emit neither a call nor a fabricated result.
+            calls.set(block.id, null);
+            omittedToolCalls += 1;
+            continue;
+          }
+          flush();
           let id = block.id;
           if (id.length > 64) {
             do { id = `pi_import_${++nextCall}`; } while (reservedIds.has(id));
@@ -149,10 +158,10 @@ export function convertMessages(messages) {
     }
   }
   for (const [id, call] of calls) {
-    if (!call.completed) throw new Error(`tool call has no result: ${id}`);
+    if (call && !call.completed) throw new Error(`tool call has no result: ${id}`);
   }
   if (visibility === undefined) throw new Error("selected context has no user text for Codex's resume picker");
-  return { history, display, visibility, omittedReasoning, omittedSystem };
+  return { history, display, visibility, omittedReasoning, omittedSystem, omittedToolCalls };
 }
 
 export async function readSession(source, cwdOverride, signal, env = process.env) {
@@ -292,6 +301,10 @@ export async function prepareSession(source, { cwd, signal, report = console.err
   signal?.throwIfAborted();
   if (context.omittedSystem) report(`Omitting ${context.omittedSystem} Pi system message(s); using Codex instructions.`);
   if (context.omittedReasoning) report(`Omitting ${context.omittedReasoning} provider-specific reasoning block(s).`);
+  if (context.omittedToolCalls) {
+    const noun = context.omittedToolCalls === 1 ? "tool call" : "tool calls";
+    report(`Omitting ${context.omittedToolCalls} ${noun} without results from interrupted Pi responses.`);
+  }
   return { context, config };
 }
 
