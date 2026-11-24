@@ -17,6 +17,16 @@ For example, introducing a lint rule with existing violations needs a baseline
 and exception policy. Reproducing a Docker mount failure with a real container
 needs test design, so use [testing guidance](../references/testing.md) alone.
 
+Consider a rule that rejects a prohibited pattern in two files, both producing the same normalized diagnostic.
+A baseline containing only that diagnostic text cannot tell those occurrences apart: removing one and adding the same violation in a third file leaves the set unchanged, even though new debt appeared.
+Counting occurrences catches growth from two to three; it cannot distinguish replacement when the particular path or owner matters.
+The invariant determines which differences the baseline must retain.
+
+Now suppose one occurrence has an exception until its owning migration completes.
+That condition explains when the permission ends, while its scope identifies what it permits in the meantime.
+Regenerating a baseline after the third-file violation must not silently authorize it; removing the resolved occurrence instead leaves a stale entry to report.
+The invariant is the desired rule, while the baseline and exceptions describe the temporary enforcement policy for existing debt.
+
 ## Inputs
 
 - The established invariant and the check's scope

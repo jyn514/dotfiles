@@ -87,10 +87,27 @@ State the lesson, its supporting mechanism, and the conditions under which it ap
 A useful result may be a counterexample, an effective test shape, a protected design, or a reason not to change anything.
 Do not force every case into a recurring pain category, universal rule, or mechanically enforceable invariant.
 
-When repairs accumulate, ask whether they compensate for the same mistaken assumption or address independent requirements and faults.
-Name the shared assumption before calling the sequence compensating complexity.
-Check whether changing it would actually remove the repairs while preserving the required behavior.
-Historical awkwardness can protect a real constraint; simplification is not sufficient justification for removing it.
+A sequence of repairs can change an explanation without establishing one universal cause.
+In this hypothetical history, an importer must return each valid record once and report invalid records.
+A report says a valid record appears twice after a transient error.
+The author attributes the duplicate to an upstream response containing the record twice and adds output deduplication.
+That patch does not establish where the duplicate arose; distinct records sharing its deduplication key might also be dropped.
+
+Consider two possible later developments:
+
+- A review identifies an input where each upstream response contains the record once.
+  The source shows the importer retaining the first attempt's record in a buffer and appending it again on retry.
+  Following that path predicts a duplicate before the filter, contradicting the upstream-duplicate explanation for this input.
+  A later patch clears the buffer before retrying and removes the filter.
+  The supported lesson concerns retained partial results across retries, not retries in general.
+- Instead, a later patch retains the filter and adds reporting for invalid records, as the contract requires.
+  It addresses a separate requirement; its existence does not show that the first repair failed or establish the duplicate's cause.
+
+A committed test records an expectation, not proof that it ran or reproduced the historical failure.
+Source-derived predictions and recorded execution are different evidence; neither branch proves adequacy for all inputs.
+A later repair might overturn an earlier diagnosis, address an independent fault or requirement, or leave the relationship unresolved.
+Before calling a sequence compensating complexity, name the proposed shared assumption and check whether changing it removes the repairs while preserving required behavior.
+Historical awkwardness can protect a real constraint; simpler code alone does not justify removing it.
 
 For transfer, identify another consumer whose operations exercise the relevant distinction and inspect its contract and safeguards independently.
 A resemblance suggests a question, not a defect or a new preservation requirement.

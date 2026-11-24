@@ -49,7 +49,7 @@ Use known workloads or bounded estimates; measure when it can change the design 
 ## Optimization and caching
 
 Before optimizing or caching an operation, check whether the operation or intermediate representation can be eliminated.
-For cache keys, reuse, or invalidation changes, apply [Reuse and invalidation](data-and-effects.md#reuse-and-invalidation) to data, diagnostics, errors, and refresh signals.
+For cache keys, reuse, or invalidation changes, apply [Reuse and invalidation: equal for which observer?](data-and-effects.md#equal-for-which-observer) to data, diagnostics, errors, and refresh signals.
 
 ## Check numerical calculations
 

@@ -110,9 +110,10 @@ Choose these boundaries from the validator's contract.
 
 ## When not to suggest this
 
-- **The property you would unlock is "no crash".** Restructuring production code to
-  enable the weakest property in the catalog is a bad trade. Say the code is a poor PBT
-  candidate and stop.
+- **The rearrangement adds little useful evidence.** If malformed bytes already reach a decoder through its public input,
+  a generated check for documented rejection rather than internal exceptions needs no production rearrangement.
+  No-crash behavior can be part of the requested contract; judge the proposed change by the additional property it exposes,
+  not a universal ranking of property names.
 - **The module needs wholesale restructuring.** Say that once, plainly. Twenty
   individually-reasonable suggestions on one file is noise, and it reads as a rewrite
   request rather than a testing recommendation.

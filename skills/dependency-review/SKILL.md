@@ -21,6 +21,12 @@ Ask first when the owning component has none.
 Before selecting or changing a dependency or external artifact, identify the source, lockfile, installer, or image that selects it, and known consumers that update independently.
 Trace the proposed update to its intended consumer; changing test dependencies does not establish deployment.
 
+Suppose a checker needs a newer parser release to obtain a supported source span for an editor link.
+Tests using an updated lockfile can demonstrate that release's interface while an independently built checker image still contains the older parser.
+The release provides the needed interface, but the editor-link path still lacks the information it needs.
+Tracing the image's existing dependency source explains where the chosen release must enter that path.
+If the checker instead runs in the same environment selected by the updated lockfile, that independent delivery question disappears; the existing artifact and behavior checks still apply.
+
 ## Review the candidate
 
 Before committing to a candidate or starting expensive installation/build checks, confirm that it is available from the configured source and inspect its declared runtime and platform requirements.

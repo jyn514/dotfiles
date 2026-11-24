@@ -68,7 +68,16 @@ test isolation still applies when running tests without a test-design skill.
 
 ## Write guidance an agent can use
 
-For judgement-led guidance or an associative rewrite, read [Associative form](references/associative-form.md).
+Choose form passage by passage according to the help the reader needs.
+
+| What the passage supplies | Form to consider |
+|---|---|
+| Exact facts, syntax, definitions, or supported operations retrievable independently | Reference material. |
+| Reliable execution with actions and dependencies that can be specified in advance | Procedure, with explicit conditions and reasons for consequential order. |
+| Relationships that help recognize relevant facts, distinguish cases, or reason beyond listed examples | Associative explanation, contrasts, and connected examples. |
+
+These forms can work together within one passage or skill; they are not required sections or reasons to rewrite useful material.
+For developing relationships and worked contrasts, read [Associative form](references/associative-form.md).
 
 Say what request the skill handles, what it leaves to other skills, and what the agent may change.
 If a request omits scope, give a usable default or say what the agent must ask.

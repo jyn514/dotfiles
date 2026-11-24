@@ -6,38 +6,61 @@ description: Reassess the next action or an existing recommendation when follow-
 # Work selection
 
 Choose work by what it contributes to the requested outcome from the current state.
-A supporting step can succeed while leaving the main obstacle unchanged: text renders correctly but remains cumbersome to write; links resolve but readers still cannot follow the instructions.
+A supporting step can succeed while the original obstacle remains: a document renders and its links resolve, but a reader still cannot work out how to begin.
 Compare complete routes to the useful result, including delivery and verification.
 
 Work within the user's authorization and the shared [decision-authority rule](~/.agents/shared.md#before-selecting-a-substantial-approach).
 The direct task owner compares actions unless priority is assigned elsewhere; in a team, read [Responsibilities](#responsibilities) before taking up the comparison.
 
-## Start with the activity that needs to improve
+## Follow the activity through the evidence
 
-Use the [shared actual-use judgment](~/.agents/shared.md#trace-a-proposed-change-through-actual-use) to establish the activity whose improvement the routes must deliver.
-What already works, what obstacle remains, and how would the proposed step help overcome it?
-If an example is unavailable, name the evidence gap rather than inventing a failure.
+Use the [shared actual-use judgment](~/.agents/shared.md#trace-a-proposed-change-through-actual-use) to identify what someone is trying to do, what already works, and what still prevents a useful result.
+A successful intermediate operation matters only through its contribution to that result.
+If an actual example is unavailable, name the evidence gap rather than inventing a failure.
 
-Cite sources for consequential constraints and distinguish required outcomes from mechanisms you selected.
-Existing implementation, established patterns, or representative results can support a route without a new trial.
+Consider a user who needs an importer to read CSV from a network response, including quoted fields containing commas.
+An agent plans a regression test through a fixture server, but the server does not start and fixing it appears to require a process manager.
+The server is a chosen way to exercise the importer; correct network import is the user's outcome.
+A working process manager might make the test runnable, yet leave the import bug untouched.
+Before adding it, compare that route with what the existing importer can already do.
+
+Suppose the importer also accepts a local file, and a saved response body imported through that supported input splits `"a,b"` into two fields.
+That result gives a route to investigating the failure without the fixture server; it does not yet identify which part of the import code is at fault.
+A correction that makes the file import produce one field supplies early evidence, but it does not establish that network import works.
+The route to the full result still includes exercising the required network operation and its acceptance conditions.
+A smaller check can remove a dependency from the next diagnostic without removing the user's requirement from delivery.
+
+Now change the evidence: the same response body imports correctly from a file but splits the field when fetched over the network.
+The file check no longer reproduces the reported failure, so extending that check alone would leave the consequential difference unexplored.
+The difference points to something on the network path, so a test through that path becomes more valuable.
+Compare repairing the fixture with other supported ways to exercise network import, including their remaining setup and verification costs; the changed observation does not by itself prove which network component is at fault.
+If the required network check needs the fixture and no less costly route can establish it, repairing the fixture may be worth its cost.
+
+The same proposed step can therefore lose or win as the evidence changes.
+The deciding question is not whether the step can be made to work, but what it would establish about the remaining obstacle and what the alternatives would still leave to do.
+Existing implementation, established patterns, and representative results can support a comparison without a new trial.
 Approval establishes permission, not usefulness; prior investment does not show that a route works.
-Repair obvious mechanical failures directly: they restore an understood path without adding a mechanism or assumption.
+Repair an obvious mechanical failure directly when it restores an understood path without adding a mechanism or assumption.
 A growing workaround needs comparison even when earlier steps succeeded.
 
-## Compare routes to the result
+## Compare complete routes
 
 Compare continuing with the strongest credible alternative before elaborating more supporting work.
-Look beyond variations of the chosen mechanism:
+Include implementation, coordination, integration, delivery, and verification in the remaining cost.
+Each route must meet the full outcome, required compatibility, and acceptance evidence; moving an obligation to another owner or stage does not remove it.
+When a smaller route falls short, identify the missing behavior rather than treating unrelated bugs or hypothetical failures as prerequisites.
 
-- **Correct installed state once or change recurring behavior.** A leftover artifact may need one authorized cleanup, not cleanup on every startup.
-  If supported installation recreates it, compare fixes to that source behavior instead.
-  How the artifact returns decides the choice.
-- **Invoke or extend an existing operation or build a workflow.** Trace what the operation already does before designing coordination around it.
-- **Remove a chosen constraint or satisfy its dependencies.** “Keeping X requires Y” does not establish that the user's goal requires Y.
-  See the [CSV importer example](../references/common-misconceptions.md#when-a-tools-limitation-becomes-the-users-obligation).
+The CSV case distinguishes an outcome from one way of testing it.
+The same distinction changes other choices: a stale file left by an upgrade can call for one authorized cleanup, while a file recreated by each supported setup points toward its recurring producer.
+An existing operation may already provide the needed capability, making a new coordinating workflow unnecessary.
+And a constraint chosen for a tool or draft can create dependencies that the user's task does not require; see [how a tool limitation becomes a user's obligation](../references/common-misconceptions.md#when-a-tools-limitation-becomes-the-users-obligation).
+Cite sources for consequential constraints and distinguish required outcomes from selected mechanisms.
 
-Each route must meet the full outcome, required compatibility, and acceptance evidence.
-When a smaller route falls short, identify the missing behavior; unrelated bugs and hypothetical failures do not establish prerequisites.
+Give competing routes comparable treatment, including their scope limits, supported advantages, and equivalent opportunities for repair.
+A fixed-sample review with a stopping condition does not become open-ended because a competing repair has a clear test.
+Compare expected contribution and remaining cost, not certainty of completing a step against uncertainty about its usefulness.
+Use existing evidence and rough estimates rather than invented scores or probabilities.
+A source/table/test disagreement establishes a discrepancy, not which component is wrong or what a generator repair will improve.
 
 ### Example: a chosen single-file constraint
 
@@ -54,23 +77,16 @@ The desired result is a better reader experience, not fewer README words or more
 
 ### Find the deciding difference
 
-Judge expected contribution and total remaining cost, including integration, verification, and coordination.
-A bounded sample of unchecked outputs may reveal reusable corrections; a certain repair may have no demonstrated effect on their use.
+A fixed sample of unchecked outputs may reveal reusable corrections; a certain repair may have no demonstrated effect on their use.
 If the defect blocks the required workflow, the repair can win instead.
-Compare expected contribution, not certainty against uncertainty.
 Scope limits and measurements matter through contribution or cost; research earns priority when it can change a consequential decision.
-Use existing evidence and rough estimates, not invented scores or probabilities.
-
-Give competitors comparable treatment: retain scope limits, supported advantages, and equivalent opportunities for repair.
-A fixed-sample review with a stopping condition does not become open-ended because a competing repair has a clear test.
-A source/table/test disagreement establishes a discrepancy, not which component is wrong or what a generator repair will improve.
 
 Check the premise deciding the ranking.
-Does a governing requirement demand the guarantee, or only your design?
+Does a governing requirement demand the guarantee, or only the design you chose?
 What observed fact rules out the strongest competitor?
 Would the remaining costs and evidence favor this route if you had not started it?
-If correcting a premise removes the reason for a preference, reconsider the ranking rather than preserve it with a caveat.
-Continuing can win; do not invent a competitor to force a change.
+If corrected evidence removes the reason for a preference, reconsider the ranking rather than preserving it with a caveat.
+Continuing can win; do not invent an alternative merely to force a change.
 
 ## Reconsider a recommendation
 
@@ -101,10 +117,6 @@ Do not turn every follow-up into a checklist report or ask the user to restate g
 Connect the proposed supporting step to an unmet requirement and the dependency it addresses.
 For uncertain work, say what it should resolve and which results would change the next action.
 Compare the result with that expectation before extending the approach.
-
-For example, a fixture repair expected to enable a regression test instead requires a new process manager.
-Revisit the fixture route before building the manager: the assumption behind the first dependency may also have created the second.
-Check what the diagnostic established and what remains, not just whether it succeeded.
 
 Missing historical artifacts need not block measuring a current change.
 A fresh baseline and candidate built from the same explicit inputs may answer that question.

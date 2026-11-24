@@ -41,8 +41,22 @@ Classify each page by its primary reader need:
 - Policy: follow repository-owned constraints
 - Archive: retain historical evidence without presenting it as current guidance
 
+These categories identify reader needs, not mutually exclusive page forms.
+A task page can combine an explanation, a procedure, and the policy needed to use it.
 When consolidating copied guidance, apply the [consolidation check](../holistic-writing/references/consolidation.md); record canonical owners and preserve task-specific routes.
-Organization is suspect when:
+
+For example, a fictional Folderlist README shows a command for listing files, explains that listing is recursive and read-only, and links to options and version-migration pages.
+The command and behavior belong together for someone deciding what will happen when they run it.
+A reader who wants to exclude filenames can choose the options page; someone updating an old script can choose the migration page.
+Moving recursion and read-only behavior to a separate reference adds a hop before the ordinary reader can understand the command.
+Putting every option and migration detail in the introduction can instead bury that common task.
+
+Now suppose the README and another page give different current exclusion rules, or an old design note sits beside the command without saying whether it still applies.
+The reader cannot tell which rule governs the task.
+Identify the authoritative owner and clarify the route and status; splitting the files alone would leave that uncertainty intact.
+Options and migration material do not always need separate pages: the useful arrangement depends on who needs the information together and who needs a distinct lookup route.
+
+Use the following signs to investigate a navigation or ownership problem, not as automatic reasons to split:
 
 - One index mixes ordinary work, specialized authoring, maintenance, and release operations
 - Several pages claim the same workflow or checklist

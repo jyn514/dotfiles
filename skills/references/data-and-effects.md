@@ -4,95 +4,148 @@ Read when changing records, options, configuration, mutable state, environment a
 
 ## Single authority
 
-Similar names or currently equal values do not establish that two concepts are the same state.
-Before unifying them, identify what each means, who owns it, and which events may change it.
-If they can legitimately differ, preserve that distinction and test a case where they do.
+Equal values do not establish shared identity.
+`sourceRevision` and `publishedRevision` can both be `17`, but editing advances the source and publication advances the published revision.
+Replacing them with one revision would erase the state in which an edit awaits publication.
+Before unifying apparently duplicate state, identify each value's meaning, owner, and events that may change it.
+If the values can legitimately differ, preserve the distinction and test a case where they do.
+Similar names are no stronger evidence of shared identity than equal values.
 
-When the same value appears across multiple consumers, choose one authoritative representation and derive the others from it.
-Consumers should refer to stable roles or interfaces rather than repeat filenames, paths, commands, identifiers, defaults, or other change-prone constants.
+When several consumers represent one shared decision, choose one authoritative representation and derive their views from it.
+Consumers should depend on a stable role or interface instead of repeating filenames, paths, commands, identifiers, defaults, or other change-prone constants.
+A command's location can then change at its authority without requiring every consumer to learn the new path.
 
-Add a regression test showing that changing the authority updates consumers without corresponding edits.
-For persisted representations, include independent readers such as launchers and discovery commands, and test their agreement on mixed old/new records.
-
-Tests and test doubles are consumers too.
-Do not duplicate real configuration values in fixtures or assertions.
 For configuration wiring, set a synthetic, non-default value at the authority and assert that it reaches the consuming boundary.
-Changing real configuration must not require corresponding test edits.
+For example, a synthetic preview port reaching both a launcher and a discovery command shows that both readers follow the setting.
+Assertions that repeat the usual port can pass even when a reader ignores the authority.
+Tests and test doubles are consumers too: do not duplicate real configuration values in fixtures or assertions.
+Add a regression test showing that changing the authority updates consumers without corresponding edits to consumers or tests.
 
-Keep independent expected values for behavioral and protocol requirements.
-Do not make assertions tautological by deriving the expected result from the implementation being tested.
+Wiring and behavior need different evidence.
+A synthetic value reaching a boundary establishes propagation; an independently specified expected result establishes behavior or protocol compliance.
+Keep those expected results independent of the implementation under test, or the implementation can repeat its mistake in the assertion.
 
-Verify propagation at the application's supported reload or restart boundary.
-This does not require hot reload or new runtime configurability solely for testing.
+Persisted representations connect components that can encounter records written at different times.
+Include independent readers, such as launchers and discovery commands, in propagation tests, and test their agreement on mixed old/new records.
+A running application may not read a changed setting until its supported reload or restart boundary.
+Verify propagation at that boundary; this requires neither hot reload nor new runtime configurability solely for testing.
 
 ## Represent shared data precisely
 
-- Represent data precisely.
-  Avoid overloaded representations and in-band signalling unless an abstraction contains the unsafety.
-- Parse, don't validate: centralize checks in a structured domain model.
-  Treat stringly typed structured data as suspect; fix the model instead of overloading meanings.
-- Make invalid states unrepresentable when language tools can do so without poor ergonomics, such as needless singleton types.
-- Choose the strongest cheap enforcement mechanism for the named invariant: types, compiler or lint rules, regression tests, static checks, runtime assertions, or benchmarks.
+A representation determines which distinctions later code can still make.
+If one string means either a path or an instruction to disable output, every consumer must recover that distinction correctly.
+Parse, don't validate: centralize checks in a structured domain model that carries the input's meaning afterward.
+When structured data has incompatible meanings encoded as strings, fix the model rather than adding another overloaded meaning.
+Avoid overloaded representations and in-band signalling unless an abstraction contains the unsafety.
+Make invalid states unrepresentable when language tools can do so without poor ergonomics, such as needless singleton types.
 
-Keep shared types, schemas, or documented record shapes with the contract owner and reuse them across producers, adapters, and tests.
-Do not copy field lists into competing definitions.
-A runtime schema is not required for every map; choose the representation and enforcement the contract needs.
+### Absence is not falsehood
 
 When optional data controls defaults, validation, effects, or output accounting, identify its exact absence representation.
 Check every consumer against valid values such as `false`, `0`, and an empty string.
-A default for absent configuration must not replace a configured `false` merely because the language treats it as falsey.
+For example, `enabled || true` replaces a configured `false` with the default.
+The value was present; the defaulting expression lost that fact by treating falsehood as absence.
+
+### One owner for the shared shape
+
+Keep shared types, schemas, or documented record shapes with the contract owner and reuse them across producers, adapters, and tests.
+Do not copy field lists into competing definitions: a producer can gain a field while an adapter or fixture still describes the old record.
+A runtime schema is not required for every map.
+Choose the strongest cheap enforcement for the named invariant: types, compiler or lint rules, regression tests, static checks, runtime assertions, or benchmarks.
+The required distinction determines what must be enforced; the language and contract determine which mechanism preserves it without needless machinery.
 
 ## Forward records; narrow dependencies
 
-Pass an established record unchanged when a caller only forwards it and the callee uses that contract.
-Do not unpack it merely to rebuild the same keys for the next function.
+A forwarding adapter need not become another owner of a record's shape.
+If a request gains a `locale` field, passing the established record intact carries the field to the callee.
+Unpacking and reconstructing yesterday's field list silently drops it.
+Pass an established record unchanged when the caller only forwards it and the callee uses that contract.
 Narrow it where values are used, shape is validated, ownership changes, or fields are deliberately dropped for soundness.
 
-Do not turn this into a universal application context that every function can inspect.
-Give leaf helpers the values or capabilities they use, such as a filesystem reader, page lookup, diagnostics sink, clock, or process runner.
-Broader assembly objects can belong at orchestration boundaries.
-For example, an adapter forwards a request record intact, while a renderer receives its page lookup rather than credentials and process execution.
+That preservation rule does not justify a universal application context that every function can inspect.
+An intermediary forwards the request contract; a leaf helper receives the values or capabilities it uses.
+A renderer that needs page lookup should receive that lookup rather than an application context containing credentials and process execution.
+The extra access does not help render the page, but makes unrelated application facilities part of the helper's dependencies.
+Broader assembly objects can belong at orchestration boundaries, where collaborators are connected.
 
 ## Own effects and environment access
 
-Prefer pure transformations over hidden mutation.
-Keep real runtime state with the owner of the cache, queue, process, watcher, or other effect; do not add mutable state merely to avoid returning a value.
-Make outside-world dependencies visible at the owning boundary and keep core calculations callable with deterministic inputs.
-Use existing options, functions, or narrow capabilities when needed; do not require a new protocol or injected collaborator for every helper.
+Prefer pure transformations that compute results from explicit inputs without changing outside state.
+Keep core calculations callable with deterministic inputs.
+For example, formatting a report from an explicit `now` lets the same inputs reproduce its date tomorrow.
+A hidden clock read changes the result even when every argument stays equal.
+Make outside-world dependencies visible at their owning boundary, using existing options, functions, or narrow capabilities as needed.
+Do not require a new protocol or injected collaborator for every helper.
 
+Some state exists because work continues over time: a cache retains results, a queue retains pending work, a watcher retains a subscription.
+Keep real runtime state with the owner of that cache, queue, process, watcher, or other effect.
+Do not introduce mutable state merely to avoid returning a value.
+Narrow dependencies make an effect visible; they do not transfer ownership of its state to every caller that uses it.
+
+Environment access also places a configuration decision somewhere.
 Resolve application-specific environment configuration in the application adapter and pass the resolved values into reusable code.
+Otherwise a reusable operation silently acquires the application's configuration policy.
 A library may deliberately own a documented environment convention, with an explicit override when deterministic callers need one.
 For example, a presentation library can honor `NO_COLOR` without making application-specific configuration part of its public API.
+The distinction is who owns the convention, not a universal prohibition on libraries reading the environment.
 
 ## Validate before protected effects
 
-Trace enforcement through supported entrypoints and every intervening validator or normalizer.
-Distinguish reachable caller behavior, values rejected earlier, and defensive fallback code; a direct downstream call alone does not establish reachability.
-
+Making an effect explicit identifies where an operation's failure promise must hold.
+An operation can promise unchanged state after preparation failure while publication itself can still fail.
 When preparation failure must leave state unchanged, validate and finish fallible preparation before the first protected effect in the owning orchestration path.
-Inspect work deferred into execution, including serialization, encoding, and resolution.
-For example, a plan that serializes its second output only after writing the first can still fail after mutation.
-Prepare both outputs before publication if the contract promises no writes on preparation failure.
-Trace the full operation rather than treating a no-write helper test as evidence for it.
-Streaming and partial-progress contracts need their declared [failure and recovery behavior](failures-and-recovery.md#partial-failure-and-recovery), not an invented all-or-nothing guarantee.
+Work deferred into execution still counts as preparation: serialization, encoding, or resolution can fail after an apparently complete plan has been built.
+
+For example, an export writes its new `index.json`, then fails while encoding `manifest.json`.
+The published state now combines a new index with an old manifest, even though encoding was supposed to finish before published state changed.
+Encoding both outputs before either write preserves the preparation-failure promise.
+Publication itself can still fail; its [partial-failure and recovery contract](failures-and-recovery.md#partial-failure-and-recovery) determines what happens then.
+A streaming export that deliberately retains completed records has a different contract, not a defective version of the all-or-nothing one.
+
+The guarantee belongs to the complete operation, not to a helper that writes nothing.
+Trace supported entrypoints through every intervening validator or normalizer to the protected effect.
+Distinguish reachable caller behavior, values rejected earlier, and defensive fallback code.
+A direct downstream call can accept a value that no supported caller can deliver; it does not by itself establish reachable failure.
+Conversely, a helper's no-write test cannot establish the promise if its caller has already published an output.
+The order and the protected state must come from the operation's contract.
 
 ## Reuse and invalidation
 
-Construct a relevant change that keeps a proposed key or comparison equal but could change a required observation.
-Follow every consumer whose work equality suppresses, including helpers, diagnostics, and errors.
-Check both its data and the signal that makes it run; complete upstream data cannot refresh a cached consumer alone.
+### Equal for which observer?
 
-For example, moving an unchanged broken link can leave HTML equal but move a warning's source location.
-An HTML-only dependency can retain the old warning location.
-Reusing emitted bytes can be correct while reusing the warning is not.
-Keep a refresh path through the full dependency, a source-location update, or conservative invalidation.
-Inspect helpers and errors before calling a consumer content-only.
+A cache key claims that differences it ignores cannot matter to the work being reused.
+Equality of one output does not establish equality of every observation suppressed by a cache hit.
+A precise record can preserve the URL and body separately while a body-only comparison still discards the URL's significance.
 
+Consider a docs builder that hashes a page's body.
+On a miss it renders HTML and updates search; on a hit it reuses the HTML and skips both steps.
+The page moves from `/setup` to `/install` without changing its body.
+A warm build serves the new route but leaves search pointing to `/setup`.
+A clean build from the same source points search to `/install`.
+The HTML is identical, yet searching observes different results.
+Holding the source constant while changing cache history exposes a difference that the body hash cannot describe.
+The hash can justify reusing HTML without justifying the skipped search update.
+
+A source-location change can make the same distinction visible in diagnostics: move an unchanged broken link from line 12 to line 30.
+The HTML stays equal, but a reused warning still points to line 12.
+Helpers and errors are observers too; calling a consumer content-only requires accounting for those paths, not just its successful output.
+
+The dependency has two parts: the information a consumer needs and the signal that makes it run.
+New URLs or source locations available upstream cannot refresh a consumer that a cache hit prevents from reading them.
+Keep a refresh path through the full dependency, update the changed location separately, or invalidate conservatively.
+These choices preserve different amounts of reusable work while retaining the required observations.
+
+For a proposed key or comparison, construct a relevant change that keeps it equal but could change a required observation, and follow every consumer whose work equality suppresses.
 When equivalence is unproven, preserve distinctions or invalidate conservatively.
 Finer projections are optional; additional comparison machinery needs workload evidence that saved work earns its cost.
 
 ## Trust and authority
 
-Trace untrusted data to protected effects, including bypass paths and sensitive diagnostics or persisted data.
-Name the authorizing caller and enforcing component; privileges do not authorize every request.
+Giving a helper only the capability it needs limits its dependencies; authorization still depends on what that capability permits for this caller.
+For example, a service can read every project's records while its caller is authorized for only one project.
+A caller-supplied `projectId` identifies the requested project; it does not grant permission to read that project.
+The enforcing component needs the authorizing caller's scope as well as the target identifier.
+
+Trace untrusted data to protected effects, including bypass paths, sensitive diagnostics, and persisted data.
+Name the authorizing caller and enforcing component at the crossing.
 Choose controls for that crossing, not a new authentication subsystem for every helper.

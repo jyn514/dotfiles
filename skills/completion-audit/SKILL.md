@@ -35,9 +35,12 @@ Check applicable rows, explain inapplicable ones, and treat missing rows as miss
 Choose final-file inspection, native validation, focused tests, generated-artifact checks, or migration and compatibility checks according to the claim.
 For cross-process or permission-boundary changes, exercise the assembled runtime path and a forbidden effect at the enforced boundary.
 
-For example, a conversion unit test against known expected values can establish data conversion.
-An upgrade claim needs old-format persisted data migrated through the production entrypoint and read by the new runtime.
-Leave unavailable runtime evidence unverified.
+The governing claim determines what a check must reach.
+A conversion test with known expected values can establish that a conversion produces those values.
+If the claim is that an existing installation upgrades, the same passing test leaves open whether its persisted old-format data reaches that conversion and whether the new runtime can read the result.
+Evidence for that claim follows the data through the production upgrade entrypoint to a read by the new runtime.
+If the governing claim covers conversion alone, the upgrade path is a different claim, not an additional acceptance obligation.
+Use the inputs and environment the governing acceptance condition requires; when required runtime evidence is unavailable, leave that claim unverified.
 
 Compare governing acceptance text with implementation, tests, specification, and close note.
 Report drift when later artifacts narrow requirements, not when they honor approved exclusions.

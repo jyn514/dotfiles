@@ -1,7 +1,7 @@
 # Failures and recovery
 
 Read when catching errors, choosing defaults or fallback, cleaning up, retrying, publishing, or recovering interrupted work.
-For optional configuration, also check [absence semantics](data-and-effects.md#represent-shared-data-precisely).
+For optional configuration, also check [absence semantics](data-and-effects.md#absence-is-not-falsehood).
 
 ## Catch and fall back narrowly
 

@@ -14,6 +14,12 @@ Name the operation and required input, output, failure, runtime, and compatibili
 Inspect the caller and data already available before assuming raw input needs another parser or adapter.
 For parsing and generated output, apply [language boundaries](../references/language-boundaries.md).
 
+Suppose a checker already receives a parser error containing a source span, but renders the error to text and then extracts a line number for an editor link.
+Keeping the span removes the extraction step; replacing the extraction regex with a parsing library would retain an unnecessary conversion.
+Change the input: the checker receives source bytes and must recognize the document before it can report errors.
+Parsing now serves the caller's contract, so an existing parser may be the right owner.
+The difference is what information reaches the caller, not whether parsing is generally good or bad.
+
 Search by behavior and data shape, not only the proposed function name:
 
 1. Check the standard library and runtime facilities.
@@ -30,7 +36,7 @@ A heavy dependency for a tiny operation can cost more than a small correct local
 
 Check the actual pinned version's supported interface and runtime requirements against the intended consumer.
 A public API in an underlying library does not expose a tool's private modules.
-For example, reuse structured parser error locations rather than extracting them from a rendered message; verify that the parser version actually returns those locations.
+In the checker example, reuse depends on the pinned parser actually exposing the source span through a supported interface.
 If integration needs private-source access, a downstream patch, or a fork, name its maintenance cost before recommending it.
 
 For an added or changed dependency, use [dependency review](../dependency-review/SKILL.md) and the owning package manager.

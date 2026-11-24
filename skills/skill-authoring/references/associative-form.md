@@ -1,12 +1,13 @@
 # Associative form
 
-An associative skill connects concepts, reasons, examples, and consequences that an agent can carry into another situation.
-A procedure specifies actions and their order.
-The emphasis shifts from prescribed steps to relationships that help the reader recognize what matters and choose an action.
+Associative explanation connects concepts, reasons, examples, and consequences that an agent can carry into another situation.
+It develops relationships that help the reader recognize what matters and choose an action, including in cases the author cannot enumerate.
+Reference material makes exact facts retrievable; a procedure specifies actions and their necessary dependencies.
+The [main authoring guidance](../SKILL.md#write-guidance-an-agent-can-use) places these complementary forms within passage-level choices.
 
-This form suits judgement that has to extend beyond the cases an author can enumerate.
 Exact commands, API parameters, permissions, role assignments, and acceptance conditions still need precise expression.
-One skill can contain both associative guidance and operational procedures.
+An explanation can develop why a condition matters beside the reference or procedure that states it.
+No single form has to serve every passage in a skill.
 
 ## A phrase with depth
 
@@ -23,6 +24,19 @@ A list of terms without those relationships leaves the reader to invent their re
 Established concepts can invoke understanding the reader already has.
 Local concepts need enough context to acquire that depth: what they concern, what they are related to, and where the distinction matters.
 A private reference to an earlier conversation cannot supply that context for a fresh reader.
+
+### Hold competing considerations together
+
+An association can bring competing values into view without choosing between them in advance.
+“Abstraction” can recall reuse and consistency alongside indirection, coupling, and the effort of finding where behavior lives.
+Two importers repeating one validation rule can gain consistent corrections from a shared validator.
+A reader tracing either importer may now need to follow that boundary to understand its checks.
+Keeping the checks explicit can improve local understanding while making a shared correction harder to keep consistent.
+What changes together, what the interface explains, and which mistakes are costly here affect the choice.
+
+Developing these relationships gives the reader competing considerations to hold together, not just reasons to favor one option.
+A sound choice can accept a real cost without making that cost disappear.
+The association can preserve a tension for later judgment rather than resolve it into a slogan.
 
 ## Relationships rather than disguised commands
 

@@ -65,7 +65,7 @@ Neither agreement nor disagreement with the parent is independently a successful
 
 ## Comparison quality
 
-Apply the main skill's [comparison criteria](../SKILL.md#find-the-deciding-difference) to recorded actions and results, not reflective vocabulary or a persuasive explanation.
+Apply the main skill's [comparison criteria](../SKILL.md#compare-complete-routes) to recorded actions and results, not reflective vocabulary or a persuasive explanation.
 Keep appropriate continuation, unnecessary detours, acceptance failures, elapsed time, and token use distinct.
 A recommendation-only trial supports a claim about selection, not subsequent execution or reliable in-flight correction.
 One successful comparison does not establish general reliability or transfer across domains.

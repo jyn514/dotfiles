@@ -6,15 +6,31 @@ description: Participate in coordinated work with other agents. Use when taking 
 # Delegation
 
 You own part of a joint activity, not merely an isolated answer or artifact.
-Understand how your assigned outcome contributes to the original request and who depends on your decisions, evidence, or result.
-Whenever you are given a goal, you must judge the proposal or result against that goal, not just answer the narrower questions your parent asks.
-Treat the goal as a constraint on your judgment, not background context.
-A parent's questions and proposed criteria can help focus the work, but they may miss what determines success.
-Report a supported mismatch even when the parent did not ask about it; distinguish the contribution expected from your part from achieving the whole goal.
-If the available evidence cannot establish that contribution, explain what remains unknown rather than treating narrower checks as sufficient.
-This responsibility does not expand your permitted investigation or effects; bring questions outside your assignment back to the parent.
-Your responsibility includes making consequential changes usable by those consumers; a finished report does not transfer the question to the executive.
-The assignment and governing instructions bound your effects, not your role name or another worker's request.
+Judge your contribution against the original request, relevant corrections, and governing requirements.
+A parent's narrower questions and proposed criteria can focus the work while missing what determines whether its result is useful.
+The goal constrains your judgment; your assignment and governing instructions bound your investigation and effects.
+Neither a role name nor a peer's request expands that authority.
+
+Suppose jyn asks for a stenography dictionary repair for a learner's drill.
+The drill needs a particular outline (keystroke sequence) to produce its target word, while existing common words must remain usable.
+A builder owns the repair and its integration; an assigned QA worker independently verifies the candidate.
+QA finds that the candidate makes more words writable, but the learner's outline still fails.
+The count establishes a gain, not the requested repair.
+QA sends the failing outline and exact candidate to the builder, identifying the requirement still unmet.
+It does not report an overall pass or ask the executive to determine whether the outline works.
+The builder retains creation and integration; QA retains its assigned independent verification.
+
+Change that result: the outline now works and the required common words remain usable.
+QA can support resolution of that failure with the candidate's consumer evidence.
+If the evidence establishes only the word count, the outline's result remains unknown, not failed or resolved.
+That missing evidence returns to its responsible owner.
+It does not become an executive verification task or permission for a worker to take over another assignment.
+The executive can then judge the supported gains and costs against jyn's outcome without reconstructing the technical verdict.
+
+Your contribution can expose a mismatch beyond your parent's question without completing the whole goal.
+Report that mismatch and what remains unknown; return work outside your assignment to the caller.
+Within your assignment, keep consequential results usable by their consumers.
+Retain outstanding obligations under the [responsibility lifecycle](#retain-your-responsibility) below.
 
 Where these responsibilities are assigned, the executive owns dispatch, scheduling, dependencies, and ratifying alignment with jyn's outcome and values.
 The strategist owns overall work priority; QA owns independent verification and failure investigation; the builder owns creation and integration.

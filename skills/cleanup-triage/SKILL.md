@@ -31,7 +31,12 @@ Look for actionable findings in this order:
 
 Prefer concrete evidence: paths, line counts, repeated patterns, docs/specs, or revealing commands.
 
-## 3. Slice work into implementable issues
+A large module can be a useful lead without being a cleanup issue by itself.
+Suppose its parsing, validation, and presentation change together, and inspection reveals no maintenance difficulty: size alone does not establish a useful split.
+If those responsibilities change independently and their coupling makes a concrete change or test difficult, the files and observed difficulty can support an actionable issue with a direction and acceptance criteria.
+Once further leads only repeat an existing issue or lack concrete evidence, more mining adds weak tickets rather than a better cleanup plan.
+
+## 3. Break work into implementable issues
 
 Good cleanup issues:
 - name the current problem with concrete files or patterns;
