@@ -66,7 +66,9 @@ Keep rules that apply even without the skill in always-loaded instructions, with
 For example, ownership checks still apply to routine commits excluded by `jj-workflow`;
 test isolation still applies when running tests without a test-design skill.
 
-## Write instructions an agent can follow
+## Write guidance an agent can use
+
+For judgement-led guidance or an associative rewrite, read [Associative form](references/associative-form.md).
 
 Say what request the skill handles, what it leaves to other skills, and what the agent may change.
 If a request omits scope, give a usable default or say what the agent must ask.
@@ -120,8 +122,9 @@ Use such contrasts to specify which condition requires waiting and which permits
 
 ### Make the next action clear
 
-Write steps in the order the agent will perform them.
+In procedural sections, write steps in the order the agent will perform them.
 What should it inspect first, what should it produce, and how will it know it is done?
+In associative sections, examples and contrasts can develop those decisions without prescribing a sequence.
 For an expensive step, say when to take it and when simpler evidence suffices.
 
 Settle fixed facts while authoring; leave future agents questions whose answers depend on their tasks.

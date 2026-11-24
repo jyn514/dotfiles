@@ -1,0 +1,156 @@
+# Associative form
+
+An associative skill connects concepts, reasons, examples, and consequences that an agent can carry into another situation.
+A procedure specifies actions and their order.
+The emphasis shifts from prescribed steps to relationships that help the reader recognize what matters and choose an action.
+
+This form suits judgement that has to extend beyond the cases an author can enumerate.
+Exact commands, API parameters, permissions, role assignments, and acceptance conditions still need precise expression.
+One skill can contain both associative guidance and operational procedures.
+
+## A phrase with depth
+
+“Atomic/bisectable commits” connects logical change boundaries, usable intermediate revisions, review, rollback, and investigation of history.
+“Small commits” supplies much less of the reasoning that determines a useful boundary.
+An atomic change can span several files; an arbitrary small patch can leave a broken intermediate state.
+The concepts support choices that the adjective “small” cannot settle.
+
+The useful unit is a connected concept, not a short sentence or a familiar-sounding label.
+“Observational equivalence” becomes useful beside a cache key, unchanged HTML, and a warning whose source location has moved.
+The question “Equal for which observer?” connects those details and extends beyond the particular cache.
+A list of terms without those relationships leaves the reader to invent their relevance.
+
+Established concepts can invoke understanding the reader already has.
+Local concepts need enough context to acquire that depth: what they concern, what they are related to, and where the distinction matters.
+A private reference to an earlier conversation cannot supply that context for a fresh reader.
+
+## Relationships rather than disguised commands
+
+Changing “check every consumer” to “all consumers checked” preserves a checklist while hiding its verbs.
+Removing numbering does not change that structure.
+Associative writing develops why the consumers matter and how their observations can differ.
+
+For example:
+
+> Observational equivalence.
+> A cache key as a claim about differences that cannot matter to the work being reused.
+> An unchanged broken link moved from line 12 to line 30.
+> Reusable HTML; a cached warning pointing to the old line.
+> The person reading the page and the person following the warning observing different changes.
+
+The connection is between equality and observation, not merely between a cache and a named defect.
+That relationship can make an unlisted consumer relevant.
+Fragments, questions, and complete paragraphs can all develop it; none is the required surface style.
+Compression is useful when the connections survive it.
+
+## An example can teach the investigation
+
+An example can show what evidence distinguishes two accounts, not only illustrate the preferred conclusion.
+
+> A docs builder hashes a page's body.
+> A cache miss updates both HTML and search; a hit reuses the HTML and skips the search update.
+> The page moves from `/setup` to `/install` without a body change.
+> A warm build leaves search pointing to `/setup`; a clean build from the same source points to `/install`.
+> Identical HTML, different search results.
+> The body hash describes reusable HTML, but not every observation suppressed by the cache hit.
+
+The source is held constant while cache history differs; search makes the difference observable.
+The example teaches a comparison without commanding a test sequence.
+It gives more to work with than “cache invalidation matters” or an unexplained instruction to compare consumers.
+
+Contrasts also establish where an example stops supporting a conclusion.
+A parser failure reproduced through an importer's supported file input may make fixture-server orchestration unnecessary for investigating that failure.
+The same input succeeding through file import but failing through network import leaves a transport-specific question open.
+The convenient path is sufficient for one question and insufficient for the other.
+A concrete change in the evidence supports a different next action.
+
+## What remains explicit
+
+Associations can connect reasons without carrying every local obligation.
+“Atomic/bisectable commits” does not specify which version-control tool a project uses or authorize creating a commit.
+Those facts belong to their existing policy owner.
+The associative passage can refer to that owner without reproducing its procedures.
+
+Qualifiers carry meaning as well as detail.
+“When required,” “for this caller,” “at the supported restart boundary,” and an explicitly assigned owner can determine which actions are valid.
+A shorter passage that loses them may suggest a different contract.
+
+### A condition is part of the meaning
+
+Consider: “When preparation failure must leave published state unchanged, finish fallible preparation before publication.”
+Compression can silently remove the condition:
+
+> Failure atomicity. Preparation before effects. Every output ready before the first write.
+
+A streaming export that deliberately retains completed records now appears to violate the guidance.
+“Every output ready” also blurs successful preparation and successful publication: a later write can still fail.
+An associative passage can preserve both distinctions:
+
+> Preparation failure and publication failure: different promises.
+> An export promising unchanged published state after preparation failure.
+> Two output files with encoding as the remaining fallible preparation.
+> Writing the first file before encoding the second exposes published state to a preparation failure.
+> Encoding both files before publication preserves that promise; publication itself can still fail.
+>
+> A streaming export with declared partial-progress behavior has a different contract.
+> Completed records remain useful after interruption; buffering the entire export would change that behavior.
+> The promised failure behavior determines which effects must wait, and which partial results may remain.
+
+The two exports call for different behavior because their promises differ, not because one deserves more care.
+The consequential omission in the weaker passage is the condition, not a missing imperative verb.
+
+### Examples and requirements
+
+Examples have a different role from requirements.
+A 45-minute acceptance run illustrates the cost of blocking development; it does not establish a universal duration or a requirement to isolate every run.
+A hypothetical failure can develop a contrast without becoming an observed defect or a mandatory investigation.
+The governing outcome, permissions, compatibility, and acceptance conditions retain their force across changes of form.
+
+## Composition and delegated writing
+
+Several individually recognizable concepts can still leave the whole unexplained.
+A collection of headings such as “ownership,” “evidence,” and “priority” does not establish how an investigator's evidence affects a priority decision or who owns that judgment.
+The connections between passages matter as much as the associations within them.
+A recurring example can develop those connections by acquiring a different question in each passage.
+
+*Example:* A recovery guide arranged by component makes readers reconstruct the order of events.
+A later passage compares a clean restart with one following an export that already delivered some records.
+The contrast raises a question about distinguishing completed work from unfinished work.
+Writing “resume here” then raises a practical question: where can the reader see that distinction?
+If the system exposes completion state, the guide can explain it; if it does not, clearer wording cannot supply the missing capability.
+The case develops from organization to evidence to what recovery requires.
+Each return changes what the reader can understand, rather than repeating the original lesson.
+
+*Example:* A contributor recommends publication; the assigned release owner withholds it because an acceptance criterion is unmet.
+“The team decides” hides who can settle acceptance and can blur a recommendation into authorization.
+
+A contributor can own a worked example, a contrast, or the treatment of a connected group of ideas.
+That is substantive authorship: choosing which facts make a difference and developing the consequences, rather than changing sentence grammar.
+The full piece still needs a coherent account of the activity it serves, its constraints, and what can safely remain implicit.
+
+*Example:* An integrating author writes short, disconnected phrases; a contributor develops one case through several connected paragraphs.
+Recasting the contribution as disconnected phrases would unify the style while removing relationships that make the case useful.
+The integrator can instead revise the surrounding passages to develop the account the contributor has made possible.
+That treatment can also give a reason to ask the contributor to develop an adjacent passage.
+Responsibility for the whole result does not make the integrator's original form a requirement.
+
+For a contributor, the intended decision, source material, relevant constraints, and an example of the desired form provide more useful context than “make this associative.”
+A preferred interpretation can be distinguished from a governing requirement, leaving room for a better connection or a counterexample.
+[Delegation](../../delegation/SKILL.md) owns the collaboration and review responsibilities.
+
+## What the writing makes available
+
+The [shared editorial pass](../../holistic-writing/references/editorial-pass.md) applies to the whole artifact, including its reading experience and factual fidelity.
+In associative guidance, a useful question is what relationship a fresh reader can recognize and use outside the example.
+Remembering a phrase and being able to discriminate between two cases are different results.
+The complete passage matters: a bare heading may contribute little until its example gives it meaning.
+
+An associative rewrite may make an existing connection easier to notice rather than introduce a concept absent from the original.
+That is a useful possible effect, distinct from supplying new knowledge.
+A procedural original can also contain a sharper contrast, question, or way to obtain evidence than its rewrite.
+Those contributions can survive as examples without restoring the original sequence of instructions.
+
+Textual review can identify missing relationships, altered obligations, and plausible effects on a reader.
+Predicted effects, readers' accounts of their experience, and observed applications provide different evidence.
+Claims about improvement or transfer need support appropriate to the claim.
+The existing [behavioral-evidence guidance](../SKILL.md#behavioral-evidence-only-on-request) governs requested trials; associative form adds no routine requirement to run them.
