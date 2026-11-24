@@ -1,9 +1,9 @@
 approvals_reviewer = "auto_review"
 service_tier = "default"
-model = "gpt-daybreak-blue-latest"
+model = "gpt-6.2-sol"
 model_reasoning_effort = "low"
 default_permissions = "default_permission_rules"
-daybreak = true
+daybreak = false
 
 [permissions.default_permission_rules]
 extends = ":workspace"

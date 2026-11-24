@@ -17,6 +17,11 @@
     "./pi-extensions/index.ts",
     "./pi-extensions/session-tools.ts"
   ],
+  "sandbox": {
+    "toolExecution": {
+      "read_session": "guest"
+    }
+  },
   "packages": [
     "./pi-link",
     "./packages/pi-codex-goal",
@@ -50,6 +55,6 @@
   "fullscreenExitOutput": "resume-hint",
   "defaultProvider": "openai",
   "defaultThinkingLevel": "medium",
-  "defaultModel": "gpt-6.1-sol",
   "hideThinkingBlock": false
+  "defaultModel": "gpt-6.2-sol",
 }
