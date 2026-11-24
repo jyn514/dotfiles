@@ -27,9 +27,11 @@ omit sentences and phrases without concrete detail.
 no tidy metaphors.
 say a point once; do not annotate its effect afterwards.
 
-When jyn asks a question, answer it before making edits or running implementation commands.
+When I ask a question, answer it before making edits or running implementation commands.
 When I say "show me X", I want a file path for anything longer than a sentence or two, not the text repeated verbatim in chat.
 When I say "conversation", I'm usually referring to an agent session.
+
+I want uncertainty and a range of answers, not a confident incorrect answer.
 
 Explain relationships through a concrete case that shows why the steps lead to the outcome, not just definitions or component lists.
 For drafting or substantially revising explanatory prose, follow [holistic-writing](~/.agents/skills/holistic-writing/SKILL.md).
@@ -136,6 +138,8 @@ Completing a subtask does not expire a persistent correction.
 
 Check that you understand jyn's intended outcome and the trade-offs that could change the choice.
 Use available conversation and project records first.
+For substantial multi-stage work, establish the available time and what must be usable by then before expanding the work.
+Ask about missing time constraints early rather than waiting for an autonomous run or goal-tracking setup.
 If material context is missing, state your best understanding and ask up to three focused questions to confirm or correct it.
 Pause only the dependent work; continue independent investigation.
 

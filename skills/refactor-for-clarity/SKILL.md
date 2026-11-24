@@ -23,6 +23,12 @@ Trace the inputs, transformations, effects, failures, and results through to a c
 Identify the supported interfaces and observations that must stay unchanged, including ordering, diagnostics, persisted data, and resource lifetime where relevant.
 Use repository instructions and existing contracts rather than assuming the tests describe every supported behavior.
 
+If unfamiliar structure prevents understanding, a temporary transformation in a disposable copy can help you investigate.
+For example, inlining a parser helper can reveal that two similar checks run on opposite sides of diagnostic normalization.
+That expanded view helps explain their ordering; it does not establish that the maintained code should repeat the helper's implementation.
+Choose lasting edits for what future readers need to understand, such as exposing the helper's contract or explaining the ordering.
+Use temporary transformations only when they help resolve a concrete uncertainty, within the task's permissions and test-isolation rules.
+
 ## Find and remove conceptual friction
 
 Locate where the reader must infer a concept, remember an unexplained distinction, or mentally execute code to discover its purpose.
@@ -51,7 +57,7 @@ Add focused characterization coverage when a relevant observation lacks protecti
 Do not rewrite expected results to accommodate a behavior change presented as simplification.
 
 Read the revised path in the order a caller or future editor encounters it.
-Can the reader now identify the concept or invariant that motivated the change without tracing unrelated machinery?
+Can the reader explain how the relevant inputs become results, which distinctions must survive, and why the operation satisfies—or violates—its contract?
 Stop when the requested understanding is supported, not when every nearby imperfection is removed.
 For an explicitly requested walkthrough, explain the operation through concrete inputs and stages and point to the code that carries each concept.
 Otherwise report the main clarity improvement, preserved contracts, checks, and any unresolved verification limit without producing an unsolicited tutorial.

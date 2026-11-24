@@ -30,7 +30,10 @@ Requirements documents should be written in typst; use `skill:typst`.
 
 ## How to write a good requirements document
 
-Focus primarily on making the document easy to review.
+Explain what makes the intended use successful so implementers and reviewers can judge the result, not merely count delivered features.
+Start from a concrete activity supported by the brief: who uses the result, what they do with it, and what benefit the brief asks it to provide.
+Use that encounter to select and explain observable obligations and acceptance evidence; source traceability establishes their basis, not their usefulness by itself.
+Make the document easy to review against that purpose.
 Use the [shared editorial pass](../holistic-writing/references/editorial-pass.md) for whole-artifact reader experience without changing the requirements decisions owned here.
 
 - Group requirements by review task.
@@ -131,6 +134,28 @@ Keep it outside that document.
 For a tiny tool, keep the document compact by combining sections or using a small table, but retain stable IDs, source traces, acceptance evidence, and the separate human skim packet.
 
 ### 6. Check boundaries and completeness
+
+#### Try to satisfy the draft while missing the purpose
+
+Before presenting the first draft, and after revisions that change acceptance, ask:
+“Could an implementation satisfy these requirements and their acceptance evidence yet fail the brief's intended use?”
+Start from a concrete activity and outcome established by the approved brief and other authoritative sources.
+Try to construct a plausible counterexample that passes the draft as a whole, not one that already violates an explicit requirement.
+Look beyond individual outputs to whether their collection, coverage, and combined use serve the stated purpose where the sources require it.
+
+For example, a brief asks for drawing overlays that help experts find coordination problems.
+A draft could require distinct colors, correct registration, readable images, and a large output count, yet permit many pairs with no useful coordination relationship.
+Those files pass the mechanical checks but do not supply the intended review material.
+Use the source-backed coordination purpose to define observable pair-usefulness acceptance rather than treating file count as sufficient.
+Do not infer a numerical usefulness threshold or family quota the source does not establish.
+
+When a counterexample exposes an omission settled by the sources, revise the affected requirements and acceptance evidence with their source traces.
+When excluding it would require a new product choice, record `NEEDS_PRODUCT_DECISION` instead of silently strengthening the contract.
+Summarize the consequential counterexample and its resolution or open decision in the existing skim packet.
+If no counterexample survives the written requirements, do not manufacture one or claim that this proves completeness.
+This is a drafting check, not implementation work or an additional approval stage.
+
+#### Verify the resulting contract
 
 Before presenting the draft, verify:
 

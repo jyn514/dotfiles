@@ -5,6 +5,11 @@ description: "Design, implement, or review code, configuration, and tests with a
 
 # Coding judgement
 
+Develop an explanation of how the relevant operation works as you implement or review it.
+During implementation, express that explanation through the code's names, representations, and control flow.
+Use review and tests to challenge it, including how the parts compose to produce behavior.
+If you cannot explain why the steps together produce the required behavior, investigate that uncertainty even when ordinary examples pass.
+
 Apply the common obligations below, then read the topic references that match the change.
 
 ## Common obligations
@@ -18,7 +23,6 @@ Prefer fewer interfaces, representations, and ownership boundaries, not weaker c
 Treat user-suggested mechanisms as candidates unless the user makes them explicit requirements.
 When sufficiency is uncertain, use the cheapest decision-changing check rather than a larger architecture.
 Routine edits with an established shape need no separate design workflow.
-Write new and changed code so its names and structure explain the concepts, not just the sequence of operations.
 Keep clarity improvements within the authorized change; deliberate refactoring of existing code for readability uses [Refactor for clarity](../refactor-for-clarity/SKILL.md).
 
 ### Change authoritative sources

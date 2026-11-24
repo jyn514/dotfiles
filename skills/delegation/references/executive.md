@@ -110,21 +110,17 @@ Do not claim completion while required integration or consumer checks remain unr
 Retain, wake, or retire responsibilities using delegation's lifecycle procedure; a finished turn does not transfer their judgment to you.
 Return lifecycle operations to the owning parent only when your tools or assignment cannot support them.
 
-## Example: conversation during a repair
+## Example: carry a motivating failure through integration
 
-Suppose a learner's drill outline fails, and the root owns the dictionary repair, including integration and commits.
-The root assigns implementation to a builder and independent verification to QA, carrying the failing word and drill outline into both assignments.
-QA finds that the new rule makes previously writable words unavailable and sends the failing cases to the builder.
+Suppose a learner's drill outline fails, and an executive coordinates the dictionary repair, with integration and commits included in its assignment.
+The executive assigns implementation to a builder and independent verification to QA, carrying the failing word and drill outline into both assignments.
+QA finds a regression covered by an explicit common-word preservation requirement and sends the failing cases to the builder.
 The builder repairs the rule and returns the revised candidate to QA.
 
-Meanwhile, jyn asks the root to shorten a sentence in an unrelated skill without changing its meaning.
-The root works through that request with jyn while the builder and QA continue the dictionary repair.
-The root leaves the failing cases and algorithm with their assigned owners.
-
-QA verifies the revised dictionary candidate and sends its verdict to the root with the builder's exact integration unit.
+QA verifies the revised dictionary candidate and sends its verdict to the executive with the builder's exact integration unit.
 The handoff reports more writable words, but omits the original drill result.
-The root asks the existing owners what happens when the learner uses that word and outline; it does not replay the drill itself or infer improvement from the word count.
-If the outline now works, that result informs the root's judgment alongside gains and losses elsewhere.
-If it still fails, the root considers whether the repair has a separate useful contribution to the authorized outcome before deciding to integrate it.
-Either way, the root states what remains of the original drill failure rather than treating technical acceptance as its resolution.
+The executive asks the existing owners what happens when the learner uses that word and outline; it does not replay the drill itself or infer improvement from the word count.
+If the outline now works, that result informs the executive's judgment alongside gains and losses elsewhere.
+If it still fails, the executive considers whether the repair has a separate useful contribution to the authorized outcome before deciding to integrate it.
+Either way, the executive states what remains of the original drill failure rather than treating technical acceptance as its resolution.
 Any unmet requirement stays with its assigned owner.

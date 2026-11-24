@@ -4,14 +4,22 @@ Read when writing or reshaping implementation logic, adding or moving helpers, m
 
 ## Make concepts visible
 
-Write code a careful reader can understand without reconstructing its intent from each operation.
-Let names, data shapes, and control flow explain the domain concepts and the relationships between them.
+Write code so a reader can explain its behavior and judge whether it meets its contract.
+Let names, data shapes, control flow, and explanations make that reasoning possible across the complete operation.
 Prefer direct expression over clever compression; concision removes distraction, not meaning.
 
 Name values for what they mean at this point in the operation, not just their storage type or how they were computed.
 Keep distinctions visible when they affect the contract: requested versus resolved settings, source identity versus display text, or pending versus published results.
 For example, `requested_timeout` and `effective_timeout` explain why two durations coexist; `timeout1` and `timeout2` leave the reader to infer that relationship.
 Do not invent new representations merely to label distinctions that names can express.
+
+Check whether a familiar name or pattern suggests a plausible but wrong interpretation.
+Ask what a reader who recognizes it would assume, and where that assumption would fail.
+For example, a filename parser checks for an existing literal file before and after removing diagnostic quotes.
+The checks look redundant if the reader assumes parsing only splits `file:line` text.
+If a file named `report:12` exists, both `report:12` and `"report:12"` must select that file rather than line 12 of `report`.
+The checks protect different spellings; expose that precedence through names, control flow, or a short explanation.
+When two interpretations fit the example being used, choose a nearby input that distinguishes them before simplifying the code.
 
 Arrange a function so a reader can follow its input, important transformations, and result.
 Use intermediate names when they reveal a meaningful stage or invariant; remove aliases that only repeat an expression.
@@ -27,6 +35,12 @@ Read the [whole-artifact editorial pass](../holistic-writing/references/editoria
 Consider how selection, emphasis, order, and data representations develop the reader's understanding of the operation.
 For example, if a file position becomes editor command syntax and is then parsed back into a position, compare keeping the position intact until the output boundary.
 Judge the complete path through a concrete input, rather than stopping when individual names and functions read well.
+
+The same structural difficulty can conceal a correctness bug.
+A parser reads `report:12(34)` as filename `report:12`, line `34`.
+Re-encoding those fields as `report:12:34` lets a colon-position parser read filename `report`, line `12`, column `34`.
+The filename's colon becomes position syntax, so two individually understandable parsing steps compose into the wrong operation.
+Keeping the fields structured makes their meaning explicit and avoids that ambiguous encoding.
 
 Apply these choices to the code the task requires you to write or change.
 They do not authorize a surrounding-code cleanup; use [Refactor for clarity](../refactor-for-clarity/SKILL.md) for an authorized existing-code clarity pass.
@@ -133,6 +147,10 @@ Identify the changes the next editor is likely to make, using the task and exist
 Keep things that change together together, and separate independently changing material from the machinery that interprets it.
 Give each expected change a clear, authoritative editing location that does not require understanding unrelated implementation details.
 Use appropriate native formats and existing mechanisms; avoid speculative abstractions.
+
+Follow one likely next change.
+What understanding can its author reuse, and what must they reconstruct?
+Make the reusable concepts and the reasons behind their constraints available through code, caller contracts, or focused examples.
 
 For example, keep an HTML footer's copy and layout together in a template; Python supplies the URL and truncation flag.
 Changing punctuation or line layout should not require tracing backend branches or editing Python-generated markup.

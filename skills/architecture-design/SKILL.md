@@ -46,8 +46,22 @@ For example, an existing save-and-exit operation and verifiable saved record may
 They cannot acknowledge a specific save while the session continues running.
 Read the [contrasting examples](references/simplicity-examples.md) when a proposed mechanism obscures the simpler complete path.
 
+## Develop the design alongside evidence
 
+When uncertainty could change the design, identify the competing possibilities and what evidence would distinguish them.
+Inspect available implementation, documentation, representative inputs, or prior results first.
+If existing evidence cannot settle the choice, run the smallest probe whose results could change the decision.
+State which result would favor each option before running it.
+If the necessary evidence is unavailable, report the unresolved choice and hold only work that depends on it.
+
+Separate shared contract uncertainties from local implementation choices.
 Use the [dependency contrast](../new-tool-development/SKILL.md#let-dependencies-determine-the-order) to distinguish independent work from work awaiting a shared decision.
+
+Revise the design when consumer evidence challenges it: an overlay with unreadable labels can fail its purpose even when its geometry is correct.
+An extraction probe can establish usable source content without being suitable production code; decide whether to reuse or rewrite it based on the evidence and remaining cost.
+Record settled contracts, their reasons, and consequential open questions in the existing design artifact.
+Deliver a complete specification when requested; overlap implementation only where contracts and authorization permit.
+
 ## Decide whether boundary development is needed
 
 If the trace leaves unmet behavior requiring a choice about ownership, dependencies, interface guarantees, or resource lifetimes, read [Develop a boundary design](references/develop-boundaries.md) before developing or critiquing that choice.
