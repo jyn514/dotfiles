@@ -48,6 +48,13 @@ Inspect relevant tests, docs, and dependencies to establish which facilities suf
 Reference existing ownership, effects, representations, lifecycle, and compatibility contracts.
 Use the [boundary-contract questions](../architecture-design/references/boundary-contracts.md) for decision-changing gaps.
 
+For example, a plan to replace rustdoc with rust-analyzer as the source of API facts still needs to run an unchanged semver lint.
+Trace that lint backward through the existing query adapter before planning a new one.
+The adapter accepts a typed `rustdoc_types::Crate` plus Cargo metadata; it does not need a rustdoc process or a JSON file.
+If the new producer can supply those records, feed them to the existing adapter and run the same lint.
+The adapter still derives public paths and method edges, so a discrepancy can be investigated at the record boundary without debugging a second implementation of that policy.
+If the producer cannot supply a required record, name that gap rather than assuming a new adapter would remove it.
+
 Before treating preservation as required, cite its source and check whether affected consumers change and deploy together.
 Apply [Compatibility](../references/code-structure.md#compatibility); unknown preservation requirements remain unresolved, not conservative defaults.
 
