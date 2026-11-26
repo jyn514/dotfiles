@@ -83,7 +83,7 @@ Correct the same issue when later evidence changes the finding.
 
 If tracker mutation is outside your authority or unavailable, send an explicit recording request to an authorized owner with the finding, evidence, and remaining action.
 If you coordinate the affected work and receive that request, update the existing issue yourself when authorized and able. Otherwise, pass the request and evidence to an owner who can record it.
-Keep the recording action open until you confirm the issue contains the finding and its current disposition. Sending or forwarding the request does not complete it.
+Keep the recording action open until you confirm the issue contains the finding and its current disposition.
 Do not delay an urgent warning to complete a tracker update; follow through on recording after sending the warning.
 Recording a finding outside your assignment does not authorize investigating or repairing it.
 

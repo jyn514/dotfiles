@@ -135,6 +135,8 @@ Use such contrasts to specify which condition requires waiting and which permits
 
 In procedural sections, write steps in the order the agent will perform them.
 What should it inspect first, what should it produce, and how will it know it is done?
+When a warning only says what is not enough, replace it with who acts next, what they do, and how they know it worked.
+Keep the warning if it prevents a harmful action before recovery is needed.
 In associative sections, examples and contrasts can develop those decisions without prescribing a sequence.
 For an expensive step, say when to take it and when simpler evidence suffices.
 
