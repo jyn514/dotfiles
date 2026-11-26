@@ -20,6 +20,8 @@ A skill needs repeated use, a second consumer, or a hard constraint.
 Rules that apply to every task belong in the relevant `AGENTS.md`.
 
 For substantive revisions, recover why the guidance exists.
+Before removing or moving guidance, identify the mistake it prevents and who needs to see it.
+Check that the new instructions still reach that agent at the point of decision, or explain why the safeguard no longer applies.
 Use history in the conversation and past sessions, using `jj-workflow` for file history when needed.
 Separate what had to be achieved from the failure that prompted the rule and the particular solution chosen.
 For example, “leave the live checkout usable” is a requirement; a separate workspace is one way to meet it.
