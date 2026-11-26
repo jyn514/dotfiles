@@ -72,6 +72,11 @@ A useful purpose alone does not justify a separate mechanism.
 If another complete approach is smaller, replace the candidate rather than adding workarounds to preserve it.
 Simplify the work, not the required behavior, selected design, or verification.
 
+When upstream work may already address the bug, compare the caller's pinned version, a usable release, and relevant open PRs before assigning changes.
+Use a focused probe when it can tell a missing fix from a missing upgrade.
+For example, if the pinned SDK drops a retry hint but an available release preserves it, plan adoption and verify the caller against that release. Do not plan another SDK fix for the hint.
+Record what already works as evidence, not as a verification-only PR. For overlapping open work, state what it supplies and what would still need to change. Ask if the choice between building on it and making a separate change is consequential and unsettled.
+
 When controls always vary together for current consumers, represent them as one concept.
 Preserve independent choices a current caller needs: a narrowly scoped option does not require a second consumer.
 Reusable infrastructure or additional scopes do require a concrete second consumer or governing constraint.
@@ -88,6 +93,11 @@ Name the consumer-visible claim or realistic regression each check must establis
 In the export example, observe whether the destination changes when cancellation arrives between computation and publication.
 A check that only observes a cancellation flag cannot establish that the file stays unpublished.
 
+For recovery or cross-component changes, state what the caller learns, when it learns it, what state remains, and what retries or resends. Contrast entry points when those answers differ.
+For example, an applied resource limit arrives before code runs on standalone checkout, but only with the first reply when checkout and execution share a request.
+Checking that both replies contain the limit does not establish that both callers can use it before submitting code.
+Use a short caller-level acceptance table when several cases vary along these dimensions.
+
 Compare existing test facilities before proposing a maintained runner or fixture; a required real-system check does not itself justify new infrastructure.
 Review existing facilities before proposing a dependency.
 For a small finite behavior space, use an exhaustive table or transition matrix with focused regression cases.
@@ -103,6 +113,12 @@ For proposed commits, use `commit-quality` for boundaries and imperative subject
 Land tests with their behavior; keep preparatory refactors independently justified and behavior-preserving.
 Do not add architecture, fixtures, or deliverables just to make a commit look self-contained.
 Separate docs from behavior only when repository practice or generated output warrants it.
+
+When planning an atomic PR breakdown for a settled change, show the first usable result and the full requested outcome together.
+For each dependency, name the specific output the next PR needs. Mark work that can proceed in parallel and distinguish release or deployment waits from implementation order.
+For a shareable plan with dependencies that prose makes hard to scan, prefer writing it in Typst with a dependency diagram, unless the project or reader prefers another format.
+Use [Typst](../typst/SKILL.md) and [Typst diagrams](../typst-diagrams/SKILL.md) to author it and check the rendered figure.
+Keep a simple plan in its existing format when a diagram would only repeat a list.
 
 Default to a compact plan containing:
 
