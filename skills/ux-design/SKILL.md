@@ -43,7 +43,9 @@ Preserve explicit requirements; distinguish them from agent-selected mechanisms 
 
 Sketch materially different ways to support the activity before developing one.
 Show what someone knows, does, and can recognize in a worked example, including consequential differences between alternatives.
-Use existing useful behavior and the requested outcome as the comparison, not just the nearest defect or a newly chosen specification.
+When changing an existing interface, walk through the same concrete task in the current and proposed interfaces.
+At each step, compare what’s visible, what the person does, and where they return.
+Include the option that changes only the part causing the problem.
 Keep the comparison proportional to the unsettled choice; a local decision does not require a separate design document.
 
 For example, a message transport may deliver a batch while someone reading updates needs to identify individual senders and bodies.
