@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { copyFileSync, cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { AgentManager, getAgentDefinition } from "../core.ts";
@@ -12,13 +12,13 @@ import { providerCallsFile } from "./held-tool-extension.ts";
 const sourceTest = test.skipIf(!process.env.PI_TEST_CORE_TSCONFIG);
 const root = resolve(import.meta.dir, "../../..");
 const read = (path: string) => readFileSync(path, "utf8");
-const roles = ["executive", "strategist", "builder", "qa", "designer", "parent", "luna", "archivist"];
+const roles = ["coordination", "integration", "strategist", "builder", "qa", "designer", "parent", "luna", "archivist"];
 const copy = (source: string, destination: string) => {
   copyFileSync(source, destination);
   expect(read(destination)).toBe(read(source));
 };
 
-sourceTest("roots keep direct-task context; every child has a shared read route without executive leakage", async () => {
+sourceTest("roots receive root policy and children receive only their selected role plus the shared read route", async () => {
   const agentDir = getAgentDir();
   const templates = join(agentDir, "pi-codex-subagents/agents");
   const sharedDir = join(process.env.HOME!, ".agents");
@@ -28,9 +28,9 @@ sourceTest("roots keep direct-task context; every child has a shared read route 
   copy(join(root, "config/pi-agent/ROOT.md"), join(agentDir, "ROOT.md"));
   copy(join(root, "config/agents/shared-agents.md"), join(sharedDir, "shared.md"));
   cpSync(join(root, "skills"), join(sharedDir, "skills"), { recursive: true });
-  for (const role of roles) {
-    copy(join(root, `config/pi-agent/pi-codex-subagents/agents/${role}.md`), join(templates, `${role}.md`));
-  }
+  const templateSource = join(root, "config/pi-agent/pi-codex-subagents/agents");
+  for (const file of readdirSync(templateSource)) copy(join(templateSource, file), join(templates, file));
+  expect(getAgentDefinition("executive")).toBeUndefined();
   const includes = join(root, "config/pi-agent/pi-extensions/pi-instruction-includes.ts");
   writeFileSync(join(agentDir, "settings.json"), JSON.stringify({
     packages: [join(root, "tools/pi-codex-subagents")], extensions: [includes],
@@ -43,23 +43,20 @@ sourceTest("roots keep direct-task context; every child has a shared read route 
   mkdirSync(cwd);
   writeFileSync(join(cwd, "AGENTS.md"), "USER_PROJECT_CONTEXT\n");
   const commonPath = join(sharedDir, "skills/delegation/SKILL.md");
-  const executivePath = join(sharedDir, "skills/delegation/references/executive.md");
   const common = read(commonPath).trim();
-  const executiveSource = read(join(templates, "executive.md")).trim();
-  const executiveBody = getAgentDefinition("executive")!.prompt!;
   const agentsRoute = read(join(agentDir, "AGENTS.md")).trim();
   const rootRoute = read(join(agentDir, "ROOT.md")).trim();
   const shared = read(join(sharedDir, "shared.md")).trim();
-  // The routes name files that really exist in this private installed layout.
   expect(agentsRoute).toContain("~/.agents/skills/delegation/SKILL.md");
-  expect(rootRoute).toContain("~/.agents/skills/delegation/SKILL.md");
-  expect(common).toContain("(references/executive.md)");
-  expect(read(executivePath)).toContain("# Executive procedure");
-  const roleRoute = common.match(/\[executive role body\]\(([^)]+)\)/)?.[1];
-  expect(roleRoute?.startsWith("~/")).toBe(true);
-  const executiveRolePath = resolve(process.env.HOME!, roleRoute!.slice(2));
-  expect(executiveRolePath).toBe(join(templates, "executive.md"));
-  expect(read(executiveRolePath).trim()).toBe(executiveSource);
+  const roleSources = [
+    { name: "coordination", marker: "COORDINATION_ROLE_VARIATION" },
+    { name: "integration", marker: "INTEGRATION_ROLE_VARIATION" },
+  ].map(({ name, marker }) => {
+    const path = join(templates, `${name}.md`);
+    const body = getAgentDefinition(name)!.prompt!;
+    expect(body).toContain("~/.agents/skills/delegation/SKILL.md");
+    return { name, path, body, marker };
+  });
   const manager = new AgentManager({ modelResponseTimeoutMs: 20000 });
   const parentSessionId = "coordination-delivery";
   const rootFile = join(cwd, "root.jsonl");
@@ -73,8 +70,10 @@ sourceTest("roots keep direct-task context; every child has a shared read route 
     expect(prompt).toContain("<name>delegation</name>");
     expect(prompt).toContain(commonPath);
     expect(prompt).not.toContain(common);
-    expect(prompt).not.toContain(executiveBody);
-    expect(prompt).not.toContain(read(executivePath).trim());
+    for (const { body, marker } of roleSources) {
+      expect(prompt).not.toContain(body);
+      expect(prompt).not.toContain(marker);
+    }
   };
   try {
     await peer.request({ type: "prompt", message: "Inspect the assigned outcome." });
@@ -83,46 +82,32 @@ sourceTest("roots keep direct-task context; every child has a shared read route 
     const firstRoot = jsonl(providerCallsFile(rootFile))[0];
     checkSharedRoute(firstRoot.systemPrompt);
     expect(firstRoot.systemPrompt).toContain(rootRoute);
-    expect(firstRoot.systemPrompt).not.toContain(executiveSource);
     expect(firstRoot.systemPrompt).not.toContain("USER_OWNED_ROLE_CONTEXT");
 
     // Authority-only changes must not turn a read route into an automatic include.
     const commonMarker = "COMMON_AUTHORITY_VARIATION";
-    const procedureMarker = "EXECUTIVE_PROCEDURE_VARIATION";
-    const roleMarker = "EXECUTIVE_ROLE_VARIATION";
     writeFileSync(commonPath, `${common}\n\n${commonMarker}\n`);
-    writeFileSync(executivePath, `${read(executivePath)}\n${procedureMarker}\n`);
-    writeFileSync(executiveRolePath, `${executiveSource}\n\n${roleMarker}\n`);
+    for (const { path, marker } of roleSources) {
+      writeFileSync(path, `${read(path).trim()}\n\n${marker}\n`);
+    }
     await peer.request({ type: "prompt", message: "Inspect the assigned outcome." });
     await until(() => peer.records.filter(record => record.type === "agent_settled").length === 2,
       "root keeps guidance on demand after authorities change");
     const nextRoot = jsonl(providerCallsFile(rootFile))[1];
     checkSharedRoute(nextRoot.systemPrompt);
     expect(nextRoot.systemPrompt).not.toContain(commonMarker);
-    expect(nextRoot.systemPrompt).not.toContain(procedureMarker);
-    expect(nextRoot.systemPrompt).not.toContain(roleMarker);
 
-    // Explicit native reads exercise the positive route, without pretending the
-    // deterministic provider independently chose to load these documents.
-    // Common + procedure covers a bounded-helper caller. Taking dedicated
-    // executive responsibility additionally follows the skill-owned role route.
-    for (const [index, path, marker] of [
-      [0, commonPath, commonMarker], [1, executivePath, procedureMarker],
-      [2, executiveRolePath, roleMarker],
-    ] as const) {
-      await peer.request({ type: "prompt", message: `invoke-tool:${JSON.stringify({ name: "read", args: { path } })}` });
-      await until(() => peer.records.filter(record => record.type === "agent_settled").length === index + 3,
-        `native read reaches ${path}`);
-      const last = jsonl(providerCallsFile(rootFile)).at(-1);
-      const results = last.messages.filter((message: any) => message.role === "toolResult" && message.toolName === "read");
-      const text = results.flatMap((message: any) => message.content)
-        .filter((part: any) => part.type === "text").map((part: any) => part.text).join("\n");
-      expect(text).toContain(read(path).trim());
-      expect(text).toContain(marker);
-      if (index < 2) expect(text).not.toContain(roleMarker);
-      else expect(text).toContain(executiveBody);
-      expect(last.systemPrompt).not.toContain(marker);
-    }
+    // Exercise the shared read route without attributing a loading decision to the faux provider.
+    await peer.request({ type: "prompt", message: `invoke-tool:${JSON.stringify({ name: "read", args: { path: commonPath } })}` });
+    await until(() => peer.records.filter(record => record.type === "agent_settled").length === 3,
+      "native read reaches delegation");
+    const last = jsonl(providerCallsFile(rootFile)).at(-1);
+    const results = last.messages.filter((message: any) => message.role === "toolResult" && message.toolName === "read");
+    const text = results.flatMap((message: any) => message.content)
+      .filter((part: any) => part.type === "text").map((part: any) => part.text).join("\n");
+    expect(text).toContain(read(commonPath).trim());
+    expect(text).toContain(commonMarker);
+    expect(last.systemPrompt).not.toContain(commonMarker);
 
     for (const selection of [...roles, undefined]) {
       const task = selection ?? "omitted";
@@ -138,12 +123,12 @@ sourceTest("roots keep direct-task context; every child has a shared read route 
       expect(call.systemPrompt).toContain("USER_NESTED_ROLE_INCLUDE");
       expect(call.systemPrompt).not.toContain(rootRoute);
       expect(call.systemPrompt).not.toContain(commonMarker);
-      expect(call.systemPrompt).not.toContain(procedureMarker);
-      expect(call.systemPrompt).not.toContain(roleMarker);
       const definition = selection ? getAgentDefinition(selection)! : undefined;
       expect(call.text).toBe([definition?.prompt, "Inspect the assigned outcome."].filter(Boolean).join("\n\n"));
-      expect(call.text.includes(roleMarker)).toBe(selection === "executive");
-      expect(call.text).not.toContain(procedureMarker);
+      for (const { name, marker } of roleSources) {
+        expect(call.text.includes(marker)).toBe(selection === name);
+      }
+      expect(call.text).not.toContain(commonMarker);
       expect(call.tools).toContain("spawn_agent");
       expect(read(roleFile)).toBe(userRole);
       expect(read(join(cwd, "AGENTS.md"))).toBe("USER_PROJECT_CONTEXT\n");

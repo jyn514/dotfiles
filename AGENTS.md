@@ -7,6 +7,9 @@ For setup operations, read [Setup and configuration](README.md#setup-and-configu
 and the relevant setup function before using it on a new machine.
 
 - Use `jj` for change management.
+- Before making significant changes to how agents delegate, coordinate, integrate,
+  or work unattended, read [Agent team roles and lifecycle](dev/agent-team-design.md),
+  including the scenarios the guidance must support.
 - Before writing a helper script or doing a manual migration, check the
   [tools reference](tools/README.md) for an existing command.
 - Run tests and ad-hoc Pi probes through `dev/test-environment`.

@@ -42,7 +42,7 @@ Use [work-selection](../../skills/work-selection/SKILL.md) for priority comparis
 When assigned, the [strategist](pi-codex-subagents/agents/strategist.md) owns overall next-work priority.
 Give it the original task, motivation, corrections, current evidence, and permitted effects rather than prescribe its next action.
 Include a complete path to a current use example when available so ignored files remain reachable.
-All callers follow delegation's [fresh-task rule](../../skills/delegation/SKILL.md#before-assigning-a-worker), including bounded-helper callers and dedicated executives.
+All callers follow delegation's [fresh-task rule](../../skills/delegation/SKILL.md#before-assigning-a-worker), including bounded-helper callers and coordinators.
 Investigation and recommendations do not activate autonomous execution or grant implementation permission.
 The former `goal-scout` template is removed; its comparative reasoning belongs to the strategist.
 Separately packaged goal continuations route through autonomous-work and do not select the team's technical strategy.
@@ -51,16 +51,17 @@ Separately packaged goal continuations route through autonomous-work and do not 
 
 Handle ordinary bounded tasks directly, regardless of their number of steps or files.
 Read [delegation](../../skills/delegation/SKILL.md) when actually splitting or coordinating joint work; the global `AGENTS.md` also tells every subagent to read its shared coordination guidance when taking an assignment.
-Delegation owns the shared coordination and bounded-helper procedure; the executive policy governs the dedicated executive responsibility.
+Delegation owns shared assignment and handoff procedures. `ROOT.md` owns the root’s decisions about who coordinates and who integrates.
 Additional workers need concrete expected value or requested independence, not a requirement to fill the role catalog.
 A bounded helper leaves its caller free to finish its own task.
-For an authorized [autonomous run](../../skills/autonomous-work/SKILL.md), every root acts as executive and keeps technical work with delegated owners.
+For a long [autonomous run](../../skills/autonomous-work/SKILL.md) with several active workstreams, the root normally keeps coordination or integration and delegates the other.
 One technical owner may suffice; this does not require staffing the full role catalogue.
 Ordinary delegated assignments do not inherit the parent's autonomous mode or load autonomous-work merely because the parent is autonomous.
 
 The specialized templates are:
 
-- [`executive`](pi-codex-subagents/agents/executive.md): dispatch, scheduling, dependencies, and getting conflicts resolved by their knowledgeable owners.
+- [`coordination`](pi-codex-subagents/agents/coordination.md): dispatch, scheduling, dependencies, and getting conflicts resolved by their knowledgeable owners.
+- [`integration`](pi-codex-subagents/agents/integration.md): assemble the exact combined candidate and check it through the intended consumer.
 - [`strategist`](pi-codex-subagents/agents/strategist.md): overall next-work priority, questioning which work matters.
 - [`designer`](pi-codex-subagents/agents/designer.md), when useful: sustained ownership of an unsettled human interaction and learning model across commands, screens, terminology, examples, and docs.
 - [`qa`](pi-codex-subagents/agents/qa.md): verification and failure investigation, questioning which bugs matter or are likely.
@@ -74,40 +75,34 @@ These role templates omit model and thinking defaults, so omitted caller setting
 Caller overrides may select another model for any role except `strategist`.
 The manager always uses the active parent's model when spawning a strategist, even with conflicting caller or template model settings.
 Thinking remains independent and follows caller, template, then parent precedence.
-Executive replaces the former coordinator template; callers must select `executive`.
+`coordination` replaces the dispatch role of the former `executive` template. Use `integration` for ownership of the combined candidate.
 Strategist replaces the former detective template; callers must select `strategist`.
 Historical detective reports and the detective-only commit retain their original names.
 All templates, including `parent`, `luna`, and `archivist`, allow bounded supporting helpers within the assignment's authority and resource limits.
 Delegation's [shared procedure](../../skills/delegation/SKILL.md#before-assigning-a-worker) governs helper selection and coordination.
-The caller retains its assigned judgment, integration, and acceptance; helper permission neither selects the executive role nor requires helpers.
+The caller retains its assigned judgment, integration, and acceptance; permission to use helpers does not require them.
 For example, a builder can give Luna a caller inventory while keeping implementation and consumer checks.
 Instruction ownership:
 
 | File | Purpose |
 | --- | --- |
-| [`ROOT.md`](ROOT.md) | Root identity, delegation permission, and the direct executive-policy read route. |
-| [`delegation/SKILL.md`](../../skills/delegation/SKILL.md) | Shared coordination, bounded-helper procedure, and executive-role selection. |
-| [`delegation/references/executive.md`](../../skills/delegation/references/executive.md) | The complete dedicated executive policy. |
-| [`agents/executive.md`](pi-codex-subagents/agents/executive.md) | Pi adapter: select the executive role and route into delegation, without adding policy. |
+| [`ROOT.md`](ROOT.md) | Root identity, responsibility split, and judgment about the result. |
+| [`delegation/SKILL.md`](../../skills/delegation/SKILL.md) | Shared procedures for assignment, handoff, and worker lifecycle. |
+| Role templates above | Instructions for the work assigned to each worker. |
 
-`ROOT.md` routes coordinating roots directly to the executive policy; selected executive workers reach it through delegation.
-Reading that policy does not itself select executive responsibility.
 A bounded-helper caller retains its technical task and follows the common procedure.
 
 Peer references in the templates refer to assigned responsibilities, not a requirement to create those agents.
 Without a separate owner, workers keep ordinary work and checks within their assignment and return questions outside it to their caller.
-A dedicated executive arranges missing technical ownership rather than performing that work itself.
-Workers retain technical judgment after their first reports.
-The executive ratifies alignment with jyn's outcome and values or returns an inadequate proposal to its owners.
-It does not choose the technical winner, select the next substantive task, or investigate remaining uncertainty itself.
-The builder owns integration and ordinary consumer checks; QA owns independent verification.
+The root judges alignment with jyn's outcome and values without taking over assigned technical decisions.
+Coordination manages scheduling and conflicts, not technical acceptance. The integration owner assembles and checks the combined candidate; QA owns independent verification.
 Builder creation includes design and explanation; small or settled design stays with it.
 [UX design](../../skills/ux-design/SKILL.md) supplies the method for unsettled human-facing choices to direct owners as well as assigned designers.
 [UI design](../../skills/ui-design/SKILL.md) owns concrete rendered interfaces and their verification; writing skills own developing the explanation.
 Assign a designer only for sustained ownership of a coherent interaction and learning model through changing human-facing artifacts.
 Designer is not a mandatory approver or another general usability reviewer, and its title supplies no user evidence or human expertise.
 QA checks the original activity and available observations rather than derive its entire oracle from a designer's proposal.
-An executive can wait while workers own the remaining work.
+The coordinator can wait when workers own the remaining work and no scheduling decision is pending.
 See the [team design](../../dev/agent-team-design.md) for rationale and concrete responsibility boundaries.
 
 Setup links the agents directory as a whole; no new package or installation route is needed.
@@ -364,7 +359,7 @@ Check that:
 - Model and thinking settings inherit from the parent unless the template intentionally overrides them.
 - The launched tool allowlist matches the template; all advertised templates expose subagent management without expanding assignment authority.
 - A native builder or QA model-issued spawn reaches a Luna helper and returns its result to that caller.
-- The child receives the template instructions and minimal caller input without executive restatement.
+- The child receives the template instructions and minimal caller input without the caller restating them.
 - Changing the template reaches the child without a matching caller edit.
 
 These checks establish configuration delivery, not model compliance or better task ranking.

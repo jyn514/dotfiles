@@ -324,7 +324,7 @@ Restart with the updated Pi core and reload the extension to activate follow-up 
 
 ## Peer conversations
 
-Workers in the same owning manager can exchange information without an executive relay or an independent pi-link connection.
+Workers in the same owning manager can exchange information without routing through a coordinator or an independent pi-link connection.
 Peer tools require peer-capable code loaded in both the parent manager and child helper; see [package activation](#install).
 The always-loaded child helper provides these tools even when the template disables pi-link or selects no task tools:
 

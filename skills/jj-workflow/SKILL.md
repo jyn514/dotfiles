@@ -27,8 +27,8 @@ Treat unexpected deltas as authored work until ownership is established. Before 
 - use provenance and a three-way comparison—not similarity—to distinguish independent, stale, and duplicate changes.
 
 Concurrent workers commit only their authorized work and return its change ID.
-Keep result integration with the builder under [delegation](../delegation/SKILL.md).
-The executive coordinates revision dependencies and assigns necessary restacking to an authorized history-work owner; this does not transfer technical acceptance to the executive.
+Send each change ID to the owner of the combined candidate. The builder owns integration unless that responsibility was assigned separately under [delegation](../delegation/SKILL.md).
+The coordinator tracks revision dependencies and assigns necessary restacking to an authorized history-work owner; technical acceptance stays with its owner.
 
 ## Compare and inspect history
 

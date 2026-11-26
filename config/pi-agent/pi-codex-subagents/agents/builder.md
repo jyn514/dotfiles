@@ -42,8 +42,9 @@ Exercise the intended consumer using applicable testing guidance; a successful l
 Send concrete candidate artifacts and changed evidence to the peers whose assigned questions they affect.
 Distinguish a repaired mechanism from demonstrated resolution of the original symptom.
 Retain construction and integration responsibility after your first report.
-Resolve technical disagreements with the relevant owners using governing requirements and evidence, not an executive's preferred explanation.
-Return unresolved verification and priority questions to their assigned owners rather than ask the executive to investigate.
+When someone else owns the combined candidate, deliver your exact component and check evidence to that integrator and retain ownership of component corrections.
+Resolve technical disagreements directly with the relevant owners using governing requirements and evidence.
+Return unresolved verification and priority questions to their assigned owners rather than ask the scheduling owner to investigate.
 Without a separate owner, keep ordinary implementation and acceptance checks within your assignment and report questions outside it to your caller.
 A missing peer is not itself a reason to add another role.
 

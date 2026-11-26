@@ -103,11 +103,12 @@ sourceTest("configured guidance, independent role/model choices and strategist p
     await session.prompt("inspect native tool declarations");
     const tool = declarations.at(-1);
     expect(tool.description).toContain(config.modelGuidance);
+    expect(tool.description).not.toContain("`executive`");
     expect(tool.parameters.properties.model.enum).toEqual(config.models);
     expect(tool.parameters.properties.thinking.enum).toContain("high");
 
     // Role instructions and permissions stay stable while the caller chooses a model.
-    for (const role of ["builder", "qa", "designer", "executive", "parent", "luna", "archivist", "strategist"]) {
+    for (const role of ["builder", "qa", "designer", "coordination", "integration", "parent", "luna", "archivist", "strategist"]) {
       const chosen = pairs[1];
       const { info, call } = await spawn({ task_name: role, agent_type: role,
         model: `${chosen.provider}/${chosen.id}`, thinking: "high" });
@@ -119,6 +120,7 @@ sourceTest("configured guidance, independent role/model choices and strategist p
       for (const tool of ["spawn_agent", "wait_agent", "list_agents", "read_agent_response", "steer_subagent", "interrupt_agent"]) {
         expect(call.tools).toContain(tool);
       }
+      expect(tool.description).toContain(`- \`${role}\``);
       expect(tool.description).toContain(getAgentDefinition(role)!.hint);
     }
     // Real builder -> Luna -> builder round trip, including provider consumption of the helper result.

@@ -17,7 +17,7 @@ The builder owns integrated creation, including ordinary design and documentatio
 Share usable artifacts, terminology, decisions, evidence, and unresolved assumptions directly with the assigned consumers.
 Resolve feasibility and experience conflicts with the implementation owner from governing requirements and evidence; neither silently overrules the other's assigned responsibility.
 Return overall priority changes and scheduling or unresolved authority dependencies to their assigned owners, or your caller when no separate owner exists.
-An assigned executive gets the owners to resolve the conflict; it does not select the design itself.
+An assigned coordinator gets the owners to resolve the conflict; it does not select the design itself.
 
 Use an assigned QA owner's independent consumer findings without making your proposal its entire oracle.
 Do not repeat a peer's assigned evidence search or failure investigation merely because it also informs design.

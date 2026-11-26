@@ -1,6 +1,6 @@
 ---
 name: autonomous-work
-description: Organize an explicitly requested autonomous or unattended root task, or an active user-authorized root goal, through verified completion as an executive. Use for implementation, research, writing, planning, or review runs, including resumption. Delegated assignments do not inherit the parent's autonomous mode or require this skill; an explicitly authorized delegated run retains its assigned role. Not for ordinary bounded requests without run authority, passive goal tracking, or paused, blocked, or budget-limited goals alone. Preserve the requested activity and effects; autonomy does not authorize implementing a plan, fixing review findings, or publishing writing.
+description: Organize an explicitly requested autonomous or unattended root task, or an active user-authorized root goal, through verified completion. Use for implementation, research, writing, planning, or review runs, including resumption. Delegated assignments do not inherit the parent's autonomous mode or require this skill; an explicitly authorized delegated run retains its assigned role. Not for ordinary bounded requests without run authority, passive goal tracking, or paused, blocked, or budget-limited goals alone. Preserve the requested activity and effects; autonomy does not authorize implementing a plan, fixing review findings, or publishing writing.
 ---
 
 # Autonomous work
@@ -14,17 +14,16 @@ An inactive goal is saved state, not permission to continue.
 
 ## Establish the run owner
 
-Every autonomous root is an executive.
-For a root run, read [delegation](../delegation/SKILL.md) and follow its executive route before organizing the run.
+The root owns the run's purpose and acceptance. Choose how to divide coordination and integration using the root role guidance, then use [delegation](../delegation/SKILL.md) for assignments and handoffs.
 
 An ordinary delegated assignment does not inherit the root's autonomous mode and needs no autonomous-work read merely because its parent runs autonomously.
 A delegated worker reads this skill only when its own task has explicit autonomous-run authority or an active user-authorized goal.
-It applies continuity and acceptance rules within its assignment without becoming an executive or transferring implementation and verification judgment to the parent.
+It applies continuity and acceptance rules within its assignment without transferring implementation and verification judgment to the parent.
 
 This skill owns run authority, persistence, required acceptance order, resumable state, and stopping.
 [Work-selection](../work-selection/SKILL.md) owns next-action selection, dependency justification, reassessment, and scouting within the authorized task.
 Activity-specific skills own their procedures; goal tools own status changes and budgets.
-Use delegation for shared responsibilities and the executive policy for staffing, technical-ownership limits, and ratification.
+Use delegation for shared responsibilities. Root guidance governs the division of coordination and integration.
 Autonomy authorizes persistence within the task, not a different activity or additional effects.
 
 u got this buddy <3 i believe in u
@@ -48,7 +47,7 @@ Derive remaining outcomes from the full governing request, not from worker assig
 A narrower investigation does not narrow the goal or milestone.
 Follow the required acceptance order.
 For each unmet condition, keep its observable result, current evidence, missing work, and responsible owner visible.
-The technical owner chooses the cheapest realistic check; an executive returns missing evidence to that owner instead of investigating it.
+The technical owner chooses the cheapest realistic check; a coordinator returns missing evidence to that owner instead of investigating it.
 Use the task's actual criteria: sources and reasoning for research, the brief for writing, feasibility for planning, inspection evidence for review, and consumer behavior for implementation.
 Keep each condition open until its required evidence passes; an explicitly scoped feasibility or component result does not complete downstream obligations.
 
@@ -57,8 +56,7 @@ Record acceptance cases before substantive work, and refine them only within the
 Read-only work may retain state in the session; recording progress does not authorize project-file edits.
 Create a harness goal only when explicitly requested; unavailable goal tools do not prevent an otherwise authorized run.
 
-An autonomous root requires technical ownership separate from its executive responsibility, not a full role catalogue.
-One technical owner may suffice; additional workers need concrete expected value or requested independence, not merely a substantive or multi-step task.
+An autonomous run does not require a full role catalogue. Add workers when separate ownership improves progress or acceptance.
 Use [delegation](../delegation/SKILL.md) for shared responsibility, assignments, and worker lifecycles.
 Preserve responsibilities already assigned without automatically staffing QA, a strategist, or a designer at startup or a new workstream.
 
@@ -90,14 +88,14 @@ The graph skill owns decomposition; work-selection supplies the overall-priority
 Use [work-selection](../work-selection/SKILL.md) for next-work priority, dependency justification, and comparison of authorized approaches.
 When a strategist examines overall priority, route follow-up comparisons through delegation's [one-off lifecycle](../delegation/SKILL.md#before-assigning-a-worker).
 Otherwise the assigned technical owner performs the comparison.
-The executive arranges that ownership rather than selecting technical priority itself.
-Workers choose local actions within their responsibilities; executives question scheduling and dispatch the ratified work.
+Coordination arranges priority ownership rather than replacing an assigned strategist's judgment.
+Workers choose local actions within their responsibilities; the coordinator schedules the resulting work.
 Reassess before extending repeated similar batches during an active run, even when they succeed.
 Return changes to overall priority to its assigned owner; do not make a strategist direct every worker's next command.
 Keep unmet acceptance conditions and scoped blockers visible while advancing independent authorized work.
 Advance acceptance and integration only when governing prerequisites and required evidence permit.
 
-Use [delegation](../delegation/SKILL.md) for shared responsibility, evidence handoffs, and ownership conflicts; organizers follow its executive route for assignments and worker lifecycles.
+Use [delegation](../delegation/SKILL.md) for shared responsibility, evidence handoffs, and ownership conflicts for assignments and worker lifecycles.
 
 ### Maintain a forecast
 
@@ -114,7 +112,7 @@ Revise the forecast or its discovery path when findings change the remaining rou
 ## For implementation work only
 
 Builders and QA use these companion procedures for implementation when their conditions apply.
-Executive acceptance bookkeeping does not transfer their checks or completion audits to the executive:
+Acceptance bookkeeping does not transfer technical checks or completion audits away from their assigned owners:
 
 - Use [change guidelines](../coding-judgement/SKILL.md#choose-guidance-at-the-decision) for unresolved modeling, interface, ownership, or invariant decisions, and [testing guidance](../references/testing.md) for test-strategy choices.
   For an established pattern, follow the surrounding code and tests without another design procedure.
@@ -154,7 +152,7 @@ Do not turn read-only research or review into repository mutations to satisfy an
 ### Connect findings to tracked work before reporting them
 
 Apply delegation's [discovery-time recording and finding handoffs](../delegation/SKILL.md#record-material-findings-when-discovered).
-The discovering worker records the gap; the executive checks the record when receiving it, not only when preparing a report to jyn.
+The discovering worker records the gap; the root or assigned coordinator checks the record when receiving it, not only when preparing a report to jyn.
 
 An umbrella task such as “finish implementation” does not track a discovered failure unless readers can find that failure and its disposition from the task.
 Keep unresolved gaps open even when their cause is understood, an alternative route works, or their repair belongs to a later stage.
@@ -236,7 +234,7 @@ Use [creative-inquiry](../creative-inquiry/SKILL.md) if another approach could r
 Declare the whole run blocked only when no meaningful authorized progress remains, then explain the dependency.
 
 At completion, the responsible technical owner or workers compare the actual result with the original request and acceptance cases using the permitted activity's evidence standards.
-The autonomous root ratifies reported coverage and returns gaps to their technical owners rather than performing verification itself.
+The autonomous root checks that evidence covers the requested outcome. When it owns integration, it runs its own consumer checks. Return checks and gaps assigned to another owner to that owner; do not replace independent verification.
 Require concrete evidence for every explicit requirement and no required work remaining.
 For completed implementation, apply the review threshold above and [completion review](../completion-audit/SKILL.md) when required.
 For research, writing, planning, and review, the assigned technical owner verifies the requested answer or artifact without executing the proposed work or repairing findings unless separately authorized.

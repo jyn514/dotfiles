@@ -162,11 +162,9 @@ Keep shared working rules in the agent directory's `AGENTS.md` and its existing 
 The instruction-includes extension adds the optional `ROOT.md` beside it only outside managed subagents.
 Managed children identify themselves with `PI_SUBAGENT_ID`; the launcher sets this before loading extensions.
 Put root identity, delegation permission, and its conditional delegation read route in `ROOT.md`, not shared context.
-Root status does not select executive responsibility; neither the common delegation body nor executive guidance is unconditionally included.
-Global `AGENTS.md` tells subagents to read shared coordination when taking an assignment, including generic and skill-routed children.
-Delegation owns common coordination and bounded-helper instructions, and routes dedicated executives to one executive policy.
-The Pi executive template only selects that role and routes into delegation.
-A bounded-helper caller keeps its own task; neither helper use nor specialist participation selects the executive role.
+ROOT.md guides the root’s choice of coordination and integration ownership.
+Global `AGENTS.md` tells subagents to read delegation when taking an assignment, including generic and skill-routed children.
+The coordination and integration templates assign those responsibilities independently. A bounded-helper caller keeps its own task.
 The extension reads ROOT and expands context-file `@` includes before each run, without replacing Pi's base prompt.
 Root context refreshes when the file changes and disappears when it is removed.
 Missing ROOT files are allowed; other read errors and invalid includes use Pi's normal extension-error reporting.

@@ -5,7 +5,7 @@ description: Coordinate development of a new independently invoked tool, CLI, se
 
 # New tool development
 
-When coordinating tool development, act as its executive under [delegation](../delegation/SKILL.md) and the [executive policy](../delegation/references/executive.md).
+When coordinating tool development, follow [delegation](../delegation/SKILL.md) for assignments and handoffs.
 Organize the work around the original requested outcome.
 Delegate substantive work and run independent work in parallel by default.
 

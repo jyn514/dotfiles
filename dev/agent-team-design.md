@@ -1,7 +1,7 @@
 # Agent team roles and lifecycle
 
 This design distributes judgment as well as execution.
-The executive organizes the work; knowledgeable workers retain the decisions in their domains, including after their first reports.
+Coordination organizes the work; integration assembles and checks the combined candidate. Knowledgeable workers retain the decisions in their domains, including after their first reports.
 These are prompt responsibilities and lifecycle guidance, not a scheduler, automatic evidence feed, or demonstrated improvement in judgment.
 
 ## Why change the delegation model
@@ -14,11 +14,37 @@ Calling the same activity “remaining uncertainty,” “integration,” or “
 jyn rejected the model in which workers collect evidence and the parent makes the technical decision or finishes the inquiry.
 The replacement keeps the question with its knowledgeable owner.
 An incomplete priority argument returns to the strategist, an unverified claim to QA, and unfinished creation or integration to the builder.
-The executive names the deficiency without filling it in.
+The root names the deficiency without taking over the assigned work.
 
 [What do executives do, anyway?](https://apenwarr.ca/log/20190926-what-do-executives-do-anyway) motivates ratification rather than technical tie-breaking.
 Here, ratification means checking alignment with jyn's outcome, authority, and explicit trade-offs, then endorsing a proposal or returning it to its owners.
-It does not import corporate mechanisms or give the executive final technical selection authority.
+It does not import corporate mechanisms or give the root final technical selection authority over an assigned owner.
+
+## Scenarios the guidance must support
+
+These cases describe what the root should be able to do and what would count as a failure. They are not results from behavioral trials.
+
+### Make a small coding change directly
+
+jyn asks for a localized bug fix with an established test path. The root inspects the code, makes the fix, and runs the focused regression itself.
+There is no independent question to assign, so the root does not load delegation or recruit a reviewer merely because the change touches code and tests.
+If the failure turns out to need independent evidence or expertise, the root can assign that question while keeping the repair.
+The guidance fails if a routine edit acquires a staffing or approval step with no useful result.
+
+### Research a large question without handing off the synthesis
+
+jyn wants a plan for improving checkout errors. One agent can trace which refusal details reach the client while another checks what the SDK already retries.
+The root sends both questions early because either answer can change the plan. It keeps the synthesis: if the SDK already backs off, the harness work becomes checking for duplicate retries, not adding a second delay.
+If a finding disagrees with another, the root resolves its effect on the conclusion with the relevant owners rather than averaging their reports.
+There is no combined software candidate to assemble. The guidance fails if the root does both inquiries before dispatch or appoints an integrator merely because several agents contributed.
+
+### Coordinate a parallel implementation across repositories
+
+In the Monty work, the runtime produces a classification, the SDK carries it, and the harness decides whether to keep the REPL.
+The harness owner can prepare against an agreed contract while the runtime change is under construction. Final combined verification still needs the exact producer and consumer revisions.
+The integration owner proves early that a tool-raised error leaves a prior variable available in the next feed, while a real VM limit discards the REPL. The coordinator keeps other work moving and allocates scarce build slots.
+The root can keep coordination if workers would otherwise wait on scheduling, or keep integration if the combined candidate needs its technical judgment and someone else can schedule the work.
+The guidance fails if components accumulate without a current consumer result, if workers wait despite having what they need to start, or if separate component passes are reported as combined acceptance.
 
 ## Responsibilities
 
@@ -28,27 +54,23 @@ Extra workers need a concrete useful independent output, required independent ev
 A bounded helper does not prevent its caller from finishing its own task, while already assigned responsibilities retain their owners.
 Peer references name existing assignments, not assumed teammates.
 Workers keep ordinary work and checks within their assignment when no separate owner exists and return questions outside it to their caller.
-A dedicated executive instead arranges a missing technical owner or reports the staffing dependency; it does not become that owner.
-[Delegation](../skills/delegation/SKILL.md) owns shared participation and bounded-helper assignments, and routes dedicated executives to the [executive policy](../skills/delegation/references/executive.md).
+[Delegation](../skills/delegation/SKILL.md) owns shared participation and assignments. [Root guidance](../config/pi-agent/ROOT.md#choose-who-coordinates-and-who-integrates) describes when to separate these responsibilities.
 
-### Executive: organize decisions without taking them over
+### Coordination: keep work moving
 
-Own dispatch, scheduling, dependencies, and getting conflicts resolved by the knowledgeable owners.
-Question the scheduling frame: what really needs to wait, what can overlap, and who needs to work together?
-Preserve the original outcome, authorization, explicit trade-offs, and visible unmet acceptance conditions.
-Root status alone does not assign this responsibility; the [executive template](../config/pi-agent/pi-codex-subagents/agents/executive.md) supports explicitly delegated organization of an authorized workstream.
+The [coordination template](../config/pi-agent/pi-codex-subagents/agents/coordination.md) owns dispatch, scheduling, and dependency follow-through. It gets conflicts resolved by the knowledgeable owners rather than selecting the technical winner.
+For example, “IY is implementable” does not explain why IY is the next work worth doing for ordinary writing. Return that gap to the strategist; do not take over that comparison.
 
-For example, “IY is implementable” does not explain why IY is the next work worth doing for ordinary writing.
-The executive returns that gap to the strategist, rather than research IY, construct an alternative, or decide which patch wins.
-For conflicting technical reports, it brings the claims and their sources to the responsible workers and requires a reconciled proposal.
-Missing verification goes to QA, not a parent check.
-When the workers own all remaining work and no coordination needs attention, the executive waits.
+### Integration: own the combined candidate
+
+The [integration template](../config/pi-agent/pi-codex-subagents/agents/integration.md) assembles exact revisions and checks the resulting operation through its intended consumer. A component test on an older revision does not establish that the current candidate works.
+For example, combine the SDK and harness changes and check that an ordinary tool error leaves a variable available on the next feed. A coordinator can keep unrelated work moving while that check runs.
 
 ### Strategist: decide what work matters next
 
 Own overall next-work priority, not every worker's next command.
 Question whether the current framing identifies an important obstacle to the original outcome.
-Read the original request and evidence rather than inherit an executive's shortlist as the definition of the problem.
+Read the original request and evidence rather than inherit a coordinator's shortlist as the definition of the problem.
 Trace how possible actions improve the requested activity and compare their benefit and remaining costs using [work-selection](../skills/work-selection/SKILL.md).
 A real defect does not by itself deserve priority; a supported comparison can also favor continuing unchanged.
 Question where the picture of the activity comes from, who benefits versus who must do the work, and whose effects were omitted.
@@ -59,7 +81,7 @@ The [strategist template](../config/pi-agent/pi-codex-subagents/agents/strategis
 These examples teach how to examine an assumption, not which conclusion to reach in every task.
 QA supplies failure evidence and the builder supplies implementation knowledge.
 The strategist retains the priority question when a proposal needs revision or later evidence changes its premise.
-It sends a supported decision to the executive for ratification and dispatch, without acquiring mutation or autonomous-run authority.
+It sends a supported decision to its caller for ratification; coordination schedules the resulting work, without acquiring mutation or autonomous-run authority.
 
 ### QA: verify and investigate failures
 
@@ -91,7 +113,7 @@ Address applicable change, diagnosis, upgrade, and removal obligations without i
 Use the strategist's priority reasoning and QA's reproducible failures to challenge the chosen mechanism rather than defend prior investment.
 Own ordinary checks as well as the patch, send concrete candidates to peers, and resolve in-scope problems without returning for permission at every step.
 QA's independent verification does not relieve the builder of its consumer checks.
-The executive's coordination does not take integration away from the builder.
+Coordination does not take integration away from the builder. A separately assigned integrator can own the combined candidate while the builder retains the component.
 
 ### Designer: sustain the interaction and learning model
 
@@ -117,7 +139,7 @@ Naming a designer supplies no expertise or access to people.
 The designer owns its assigned interaction and learning questions, not approval of every local change.
 The builder retains integrated creation and ordinary design choices outside that assignment.
 They resolve feasibility and experience conflicts directly from requirements and evidence; neither silently overrules the other.
-The executive organizes resolution, not design selection.
+The coordinator organizes resolution, not design selection.
 Lifecycle and affected-party questions stay with their existing owners rather than move wholesale to the designer.
 
 ### Temporary specialists
@@ -137,7 +159,7 @@ Explicitly chosen user outcomes and contracts remain binding when a worker quest
 Recommendations and ratification do not authorize implementation, continued autonomous execution, or resuming an inactive goal.
 
 Workers resolve technical disagreements using evidence and governing requirements.
-The executive manages the resolution process and sends an inadequate proposal back; it does not select the technical winner.
+The coordinator manages the resolution process and sends an inadequate proposal back; it does not select the technical winner.
 A genuinely missing consequential user decision goes to jyn.
 Only dependent actions pause while independent authorized work continues.
 A reconciled proposal preserves evidence and residual disagreement; it does not require unanimous agreement.
@@ -157,7 +179,7 @@ Name the bounded question, output, and evidence need in each assignment.
 Share evidence through its current owner, and communicate changed ownership to the affected workers.
 Reroute pending requests during that transition; an in-flight request under an earlier assignment does not show deliberate bypass or duplicate role ownership.
 Distinguish a communication or routing error, a deliberately independent check, and two assignments owning the same question.
-The executive asks whether findings reached their consumers and whether handoffs create conflicting ownership or unacknowledged work.
+The coordinator asks whether findings reached their consumers and whether handoffs create conflicting ownership or unacknowledged work.
 It does not answer the workers' technical questions itself.
 
 Builder checks and independent QA can exercise the same consumer for different purposes: one guides construction, the other challenges governing expectations independently of the implementation.
@@ -170,10 +192,9 @@ Broader experience, maintenance, and affected-party questions should improve eac
 The [Pi configuration entrypoint](../config/pi-agent/README.md#team-roles) describes template selection and deployment boundaries.
 The loader advertises each template's description and caller hint; it adds the selected body to the worker's input.
 Roots read delegation when actually splitting or coordinating joint work.
-Delegation selects whether the caller keeps its technical task with bounded helpers or takes the dedicated executive responsibility.
-The Pi executive template selects that responsibility and routes through delegation to the same executive policy; it contains no separate behavioral rules.
+The role templates assign coordination and integration independently; selecting one does not imply staffing the other.
 Every subagent has a shared-coordination read route through global Pi `AGENTS.md`, including generic, omitted-role, parent, and Luna consumers; the common skill body is not unconditionally included.
-[Autonomous-work](../skills/autonomous-work/SKILL.md) requires every autonomous root to act as executive with delegated technical ownership, not a fully staffed role catalogue.
+[Autonomous-work](../skills/autonomous-work/SKILL.md) governs persistence and acceptance, not which of the two responsibilities the root keeps.
 Ordinary delegated assignments do not inherit autonomous mode; technical owners retain implementation, verification, and local-method judgment.
 Outside that mode, work-selection and delegation preserve direct ownership when no independent responsibility is assigned.
 Delegated questions return to their owners rather than becoming parent verification or final priority selection.

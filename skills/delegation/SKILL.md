@@ -17,26 +17,26 @@ A builder owns the repair and its integration; an assigned QA worker independent
 QA finds that the candidate makes more words writable, but the learner's outline still fails.
 The count establishes a gain, not the requested repair.
 QA sends the failing outline and exact candidate to the builder, identifying the requirement still unmet.
-It does not report an overall pass or ask the executive to determine whether the outline works.
+It does not report an overall pass or ask the coordinator to determine whether the outline works.
 The builder retains creation and integration; QA retains its assigned independent verification.
 
 Change that result: the outline now works and the required common words remain usable.
 QA can support resolution of that failure with the candidate's consumer evidence.
 If the evidence establishes only the word count, the outline's result remains unknown, not failed or resolved.
 That missing evidence returns to its responsible owner.
-It does not become an executive verification task or permission for a worker to take over another assignment.
-The executive can then judge the supported gains and costs against jyn's outcome without reconstructing the technical verdict.
+It does not become a coordination task or permission for a worker to take over another assignment.
+The parent can then judge the supported gains and costs against jyn's outcome without reconstructing the technical verdict.
 
 Your contribution can expose a mismatch beyond your parent's question without completing the whole goal.
 Report that mismatch and what remains unknown; return work outside your assignment to the caller.
 Within your assignment, keep consequential results usable by their consumers.
 Retain outstanding obligations under the [responsibility lifecycle](#retain-your-responsibility) below.
 
-Where these responsibilities are assigned, the executive owns dispatch, scheduling, dependencies, and ratifying alignment with jyn's outcome and values.
-The strategist owns overall work priority; QA owns independent verification and failure investigation; the builder owns creation and integration.
+Where assigned, coordination owns dispatch, scheduling, and dependency follow-through; technical integration owns the exact combined candidate and its consumer checks.
+The strategist owns overall work priority; QA owns independent verification and failure investigation; the builder owns creation and its consumer checks. When a separate integrator owns the combined candidate, the builder still owns repairs to its contribution.
 An optional designer sustains its assigned interaction and learning model, while small or settled design remains builder work.
 These are responsibilities within a joint activity, not a requirement to run five agents or seek five approvals.
-Workers choose local methods and resolve technical disagreements with the knowledgeable owners; the executive organizes resolution rather than choosing the technical winner.
+Workers choose local methods and resolve technical disagreements with the knowledgeable owners; the coordinator organizes resolution rather than choosing the technical winner.
 
 A peer reference names an assigned responsibility, not an agent that must exist.
 Use its existing owner when assigned; otherwise keep ordinary work and checks within your assignment and return questions outside it to your caller.
@@ -46,11 +46,7 @@ Name the missing decision, expertise, or independent evidence instead of request
 
 A technical owner using bounded helpers retains its own task, judgment, integration, and acceptance.
 Handle ordinary bounded work directly; add helpers only when a useful independent output, required independent evidence, or parallel execution earns the handoff cost.
-Neither task size nor root status selects the dedicated executive role.
-
-Read the [executive policy](references/executive.md) when assigned to organize a workstream as its executive or when owning an explicitly authorized autonomous root run.
-That policy owns the dedicated role, including its technical-ownership limits.
-Bounded-helper callers and specialists participating in a joint activity use this skill without adopting that role.
+Keeping a technical task with helpers does not make the caller a dedicated coordinator.
 
 For example, a bounded CLI repair can stay with its direct owner or one builder through ordinary consumer checks.
 Independent verification requires a separate assignment only when jyn requires it or its evidence earns the handoff cost.
@@ -63,7 +59,7 @@ An assignment can produce something another owner can use before the assignment 
 Send that change and its evidence to the affected owner while it can still change the work, not only in your final report.
 Explain what the result establishes and what remains unresolved so its consumer can distinguish useful progress from a new dependency.
 Keep responsibility for the assignment's outstanding obligations.
-Use direct peer exchange when available; otherwise route the original evidence through the executive without making its summary the only source.
+Use direct peer exchange when available; otherwise route the original evidence through the coordinator without making its summary the only source.
 Communicate changed ownership and reroute pending requests; a request already in flight can follow an earlier assignment.
 
 Communication consumes the sender's time, the receiver's attention, and the work of reconstructing context.
@@ -86,7 +82,8 @@ Distinguish the observed failure from a suspected cause or proposed repair.
 Correct the same issue when later evidence changes the finding.
 
 If tracker mutation is outside your authority or unavailable, send an explicit recording request to an authorized owner with the finding, evidence, and remaining action.
-Sending that request does not establish that the issue is recorded.
+If you coordinate the affected work and receive that request, update the existing issue yourself when authorized and able. Otherwise, pass the request and evidence to an owner who can record it.
+Keep the recording action open until you confirm the issue contains the finding and its current disposition. Sending or forwarding the request does not complete it.
 Do not delay an urgent warning to complete a tracker update; follow through on recording after sending the warning.
 Recording a finding outside your assignment does not authorize investigating or repairing it.
 
@@ -162,9 +159,6 @@ Do not repurpose an existing worker or fork its previous task's transcript for t
 Resume an existing worker only to continue or correct its original assignment, including its outstanding verification.
 
 Apply the remaining assignment and scheduling procedures only when you assign or manage workers.
-
-If you are a root agent, use your `pi-link-tools` to ensure you have a semantic `link-name` and link group set *before* you spawn your first subagent.
-Once you have set a name and group, do not change them again.
 
 Choose workers suited to the task's judgment and cost requirements; tools and capability do not expand authority.
 Use advertised role templates when they fit the assigned responsibility, supplying task-specific outcomes, evidence, effects, and limits.
@@ -265,7 +259,7 @@ When normal completion delivery is available, do not send a separate status mess
 
 ### Delegate coordination
 
-Give a sub-coordinator responsibility for its group's local scheduling, integration, and acceptance follow-through within its assignment.
+Give a sub-coordinator responsibility for its group's local scheduling and follow-through. Name who owns technical integration rather than assuming the sub-coordinator does it.
 Keep local technical exchanges with the assigned workers, integration owner, and QA rather than routing them through the parent.
 Report completed group outcomes, changes affecting the parent's dependencies, cross-group conflicts, and decisions outside the group's authority upward.
 Keep intermediate evidence in existing artifacts and send it directly to affected owners; copy the parent only when its next action changes.
@@ -296,10 +290,11 @@ Do not reason, poll, or invent overlapping investigation merely to remain active
 Keep owners available after their first reports for outstanding work on their original assignment.
 Reconcile active instructions when governing decisions, ownership, or agent-selected restrictions change.
 Communicate the change to affected workers, identify superseded limits and still-binding constraints, and reroute pending requests.
-A broad permission message or executive summary does not settle a conflicting specific instruction.
+A broad permission message or coordination summary does not settle a conflicting specific instruction.
 End reconciliation by recording the controlling sources, resolved action, residual disagreement, and affected holds released or retained in existing task state.
 Send the disposition to owners whose next action changes; do not seek another round of confirmations from unaffected owners.
 Reopen a resolved question only when a message supplies changed evidence or identifies an unresolved conflict with that disposition.
 Check the original source or current affected artifact when needed to distinguish new evidence from a replay; delivery time does not establish decision order.
 Do not infer deliberate bypass from a request already in flight under an earlier assignment.
-When your tools cannot perform a required staffing or lifecycle operation, return that operation to the owning parent.
+Handle staffing and worker lifecycle operations within your assignment and tool capabilities.
+Return a required operation to the owning parent only when your tools or assignment cannot support it.

@@ -175,10 +175,10 @@ Use [creative-inquiry](../creative-inquiry/SKILL.md) when framing remains uncert
 An assigned strategist owns its overall-priority inquiry; builders and QA retain local method choices.
 Route strategist follow-ups through delegation's [one-off lifecycle](../delegation/SKILL.md#before-assigning-a-worker).
 A bounded helper does not displace the direct owner's responsibility.
-An executive supplies evidence, not a competing comparison.
-Send it the supported overall-priority decision for ratification against jyn's outcome, authorization, and explicit trade-offs.
-An inadequate comparison requires further inquiry under that lifecycle; the executive does not supply the missing inquiry or select a technical winner.
-[Delegation](../delegation/SKILL.md) owns dispatch and ratification; neither grants new effects.
+A coordinator supplies evidence, not a competing comparison. Give the strategist the original outcome and competing options without steering them toward your preferred patch. Do not infer that a bug matters more because it is easier to check.
+Send the supported decision to the caller for judgment against jyn’s outcome, authorization, and explicit trade-offs. The coordinator uses that decision to schedule work.
+An inadequate comparison requires further inquiry under that lifecycle; the coordinator does not supply the missing inquiry or select a technical winner.
+Use [delegation](../delegation/SKILL.md) for assignments and handoffs. A recommendation does not grant new effects.
 Use [autonomous-work](../autonomous-work/SKILL.md) for unattended-run authority and lifecycle, or [opportunity-scan](../opportunity-scan/SKILL.md) for project-wide discovery when no task is selected.
 
 ### When an independent recommendation earns its cost
@@ -193,6 +193,6 @@ The investigator questions framing, traces causal claims, and compares actions t
 
 Without a compatible template, a technical worker may inspect an activity example and outcome evidence within its responsibility, read-only.
 Name unavailable evidence and do not claim independence for this fallback.
-An executive instead arranges a compatible owner or reports the staffing dependency; absence does not transfer inquiry to it.
+A coordinator instead arranges a compatible owner or reports the staffing dependency; absence does not transfer inquiry to it.
 
 For skill evaluation, read [behavioral checks](references/behavioral-checks.md), not as another stage of ordinary work.
