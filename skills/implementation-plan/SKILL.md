@@ -72,7 +72,7 @@ A useful purpose alone does not justify a separate mechanism.
 If another complete approach is smaller, replace the candidate rather than adding workarounds to preserve it.
 Simplify the work, not the required behavior, selected design, or verification.
 
-When upstream work may already address the bug, compare the caller's pinned version, a usable release, and relevant open PRs before assigning changes.
+When upstream work may already address the bug, use the [version-check guidance](../issue-reporting/SKILL.md#installation-and-source) and [verify the fit through the intended caller](../use-a-library/SKILL.md#verify-the-fit) before assigning changes.
 Use a focused probe when it can tell a missing fix from a missing upgrade.
 For example, if the pinned SDK drops a retry hint but an available release preserves it, plan adoption and verify the caller against that release. Do not plan another SDK fix for the hint.
 Record what already works as evidence, not as a verification-only PR. For overlapping open work, state what it supplies and what would still need to change. Ask if the choice between building on it and making a separate change is consequential and unsettled.
