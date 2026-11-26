@@ -46,6 +46,15 @@ Check every consumer against valid values such as `false`, `0`, and an empty str
 For example, `enabled || true` replaces a configured `false` with the default.
 The value was present; the defaulting expression lost that fact by treating falsehood as absence.
 
+Suppose three replies all say “timeout,” but the client uses a structured failure kind to decide whether it can reuse the session:
+
+- An older producer omits the kind. The client has no classification and can use the existing compatibility fallback. Omission alone does not identify the producer's version.
+- A producer reports `ordinary`, which this protocol defines as leaving the session usable. The client can keep the session without guessing from the message.
+- A future producer sends a kind the client does not recognize. The client knows a classification was sent but cannot use it to establish that the session survived.
+
+If the decoder maps all three replies to `None`, the caller has to guess from the same text again.
+Preserving whether a value was sent and whether it was understood lets the caller apply its recovery policy to each case.
+
 ### One owner for the shared shape
 
 Keep shared types, schemas, or documented record shapes with the contract owner and reuse them across producers, adapters, and tests.
