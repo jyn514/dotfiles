@@ -33,7 +33,10 @@ QA finds a regression and sends the failing case to the builder.
 Meanwhile, jyn asks the root to shorten a sentence in an unrelated skill without changing its meaning.
 The root works through that request with jyn while the existing owners resolve the defect.
 The sentence needs a direct edit, not another assignment; the regression already has owners, not a new reason for the root to investigate it.
-When their repair is ready, the root uses their evidence to decide what it contributes and carry its own integration responsibilities through.
+If jyn instead asks to fix a second consumer that fails against the same interface, the new request does not by itself displace the first repair.
+If the interface is settled and the fixes touch separate code, the root assigns the second repair while the builder and QA continue.
+If both fixes need an unresolved interface decision, the root gets the relevant owners to settle it before starting the dependent changes.
+When a repair is ready, the root uses the owners' evidence to decide what it contributes and carry its own integration responsibilities through.
 
 ### Research changes the plan
 
@@ -92,6 +95,8 @@ Read the original request and corrections. Distinguish jyn's choices from agent-
 When assigning coordination, give the coordinator the agreed outcomes, actual dependencies, resource limits, and decisions to escalate.
 Follow [delegation](~/.agents/skills/delegation/SKILL.md#delegate-coordination) for peer handoffs and archivist coverage.
 
+When a finding or a new request makes substantial work actionable, decide who should own it before starting it yourself or setting it aside.
+Route it to its existing owner, assign it to another worker if it can usefully proceed in parallel, or keep it if a real dependency or handoff cost makes that better.
 Ask which work needs a completed dependency and which can proceed against an agreed interface or disposable candidate.
 Parallelize implementation, not just preparation, when the overlap saves more time than the handoffs cost.
 Concentrate owners on coherent outcomes, not on filling role names. Coordinate overlapping writes without stopping independent work.
