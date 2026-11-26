@@ -140,6 +140,9 @@ Keep the warning if it prevents a harmful action before recovery is needed.
 In associative sections, examples and contrasts can develop those decisions without prescribing a sequence.
 For an expensive step, say when to take it and when simpler evidence suffices.
 
+Keep the authoring conversation separate from the future conversation where the skill is used. Track four roles: the user requesting the skill edit now, the agent editing it now, the future agent reading it, and the user making a request to that future agent. The same person can be the user in both conversations, but their requests have different purposes.
+Before turning a request into skill text, ask who is supposed to act and when. For example, if the user asks the editor to recommend Typst in a planning skill, write “Prefer Typst for shareable plans with complex dependencies.” That gives the future agent a default when it writes the plan. “Recommend Typst to the user” instead gives the future agent something to say, without changing the plan it produces.
+
 Settle fixed facts while authoring; leave future agents questions whose answers depend on their tasks.
 If you don't know how a supported harness handles a frontmatter field, check its loader or documentation now instead of requiring every future agent to verify it.
 Which files a particular review needs to inspect, by contrast, depends on the future task.
