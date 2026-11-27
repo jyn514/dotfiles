@@ -53,6 +53,13 @@ Keep a session's particular answer in an example unless evidence supports it as 
 An illustrative detail does not by itself justify a required check, default concern, or scope restriction.
 If repeated corrections don't help, consider whether the framing of the question or task is wrong, not just the procedure.
 
+If a later agent repeats a mistake the skill was written to prevent, consider teaching a fresh subagent before rewriting the skill.
+Give it your guidance and a different case that turns on the same decision.
+Let it propose an answer before you correct it, then ask what it noticed and how it interpreted the guidance.
+Use the exchange to decide what to rewrite or where to put it.
+Use this optional coaching exchange to develop the draft, not to judge whether an agent can apply the finished skill without coaching.
+For that separate check, follow [Behavioral evidence](#behavioral-evidence-only-on-request).
+
 ## Put discovery where agents can see it
 
 Put task triggers in the description: the agent reads descriptions to choose which bodies to load.
@@ -112,6 +119,9 @@ Use optional fields only when they have operational meaning and every target har
 The main file should let the agent choose and begin the work.
 Use `references/` for detail needed only in some cases, `scripts/` for deterministic helpers, and `assets/` for templates or static inputs.
 Make reference-loading conditions explicit, either in the surrounding step or beside the link.
+Name the question the agent is trying to answer or the action it is considering before it knows it needs the reference.
+“If you're deciding how to make someone acknowledge a warning, read this example” gives the agent a signal it can recognize.
+“Read this when the design is too complex” asks it to know what the example is meant to help it see.
 Delete generated scaffolding; do not add skill READMEs, changelogs, quick references, or process notes.
 
 ### Teach decisions through worked choices

@@ -44,7 +44,9 @@ If the path or a local change suffices, recommend it and stop before proposal-sp
 
 For example, an existing save-and-exit operation and verifiable saved record may preserve sessions through restart without a new receipt protocol.
 They cannot acknowledge a specific save while the session continues running.
-Read the [contrasting examples](references/simplicity-examples.md) when a proposed mechanism obscures the simpler complete path.
+If you're designing an acknowledgment step or a special retry rule for a warning,
+read [An added guarantee creates the machinery](references/simplicity-examples.md#an-added-guarantee-creates-the-machinery).
+For other proposals involving a new protocol, additional state, or a check over more data, read the [contrasting examples](references/simplicity-examples.md).
 
 ## Develop the design alongside evidence
 
