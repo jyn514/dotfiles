@@ -49,8 +49,9 @@ If existing user observations already establish the failure, retain that evidenc
 ## Build the smallest faithful comparison
 
 Use the project's existing preview, story, test harness, or development setup before adding infrastructure.
-For an existing component-based UI, render the real components rather than copying their markup into a parallel mock.
-A static sketch can answer a geometry question or explore a surface with no buildable components; label its fidelity and do not claim it verifies interactions.
+Render the real components when showing current or implemented behavior; don't recreate them in a parallel mock.
+Use a labeled static sketch or sequence when it can answer the design question before the proposed behavior is built.
+A static sequence shows what should happen; it does not verify that the product does it.
 Do not add a mock-site framework, design-contract file, scoring service, or dependency unless the task actually needs it.
 
 When showing alternatives:
@@ -69,9 +70,35 @@ For a destructive action, a static side-by-side image cannot establish the confi
 Exercise those transitions through the real component with a disposable fixture.
 For a typography-only change, a matched rendered comparison may suffice without a new interaction harness.
 
+### Mock up the interaction, not just the screens
+
+Pick one real task and carry the same people, records, and unfinished input through it.
+Render the state before a consequential action and the state after it.
+Show what the user presses or clicks, what that action changes, and what stays put.
+Include the way back when a user can enter a view, and show what happens to a draft or selection if they leave mid-task.
+Use only the frames needed to judge the design; a single frame can be enough for a layout-only question.
+
+When controls change meaning, make each affected frame answer two questions without its caption: **what am I acting on, and where does my next input go?**
+Name the active object and input focus separately when they can differ.
+Put the relevant control and its action beside the receiver or in a consistent header.
+Check the same control in the neighboring frame: if Enter changes from selecting to sending, show the action for the focused control.
+Hide inactive hints for that key or label when they apply, so two panes don't both appear to claim the next press.
+If the user needs to move focus or get back, show the action from the state where they actually need it.
+Check proposed shortcuts against existing actions in that context; preserve established editing and other shortcuts unless changing them is part of the proposal.
+
+For example, opening a worker list can focus it while an existing conversation stays active.
+Highlighting another worker can move the list cursor without changing the reply recipient.
+Selecting that worker changes the active conversation; hiding the list afterward can give that same conversation the full window with its draft and cursor intact.
+Show those as separate changes rather than inventing a mode for each combination of selection, focus, and panel visibility.
+If the task is instead to reduce the width of a read-only preview, show the content at the affected width; don't add a focus sequence that the design doesn't need.
+
+Export the review artifact and open it as the reader will.
+Check that the focus and action labels are legible at the affected widths and that adjacent frames preserve the state the proposal promises to preserve.
+Point to the frames that answer the review question.
+
 ## Verify the rendered result
 
-Choose cases from the task and affected contracts, not an arbitrary number of screenshots or a universal score.
+When assessing a running interface or claiming implemented behavior, choose cases from the task and affected contracts, not an arbitrary number of screenshots or a universal score.
 Inspect the result through the product's actual rendering surface: a browser for web interfaces, or a terminal or native TUI renderer for terminal interfaces.
 If that check is unavailable, identify what remains unverified rather than treating a source inspection as a rendered pass.
 
@@ -79,6 +106,10 @@ Check the affected user path, including relevant loading, empty, error, success,
 Exercise clicks, typing, focus changes, and keyboard controls when those interactions matter.
 Check responsive behavior at the widths the product supports, including where the proposed layout changes or overflows.
 Verify each affected shipped theme or mode; use existing tokens rather than hardcoded replacements.
+
+When implementing an approved mockup, compare the rendered candidate with it in a matching state.
+Check the visual decisions that made the mockup usable—grouping, hierarchy, and focus—not just whether the text appears and the keys work.
+Flag material departures before handoff.
 
 Evaluate applicable accessibility requirements: semantics, accessible names, reading and focus order, visible focus, keyboard access, contrast, zoom, and reduced motion.
 Use the project's automated checks where available, then inspect what they do not establish through manual checks or appropriate assistive technology.
@@ -90,6 +121,11 @@ Fix the highest-impact in-scope issue first when repairs are authorized, then re
 Stop when the requested outcome and required checks are met, not when every imaginable preference has been satisfied.
 
 ## Present and preserve the result
+
+Before handing off a runnable UI, follow the launch or navigation steps you plan to give the user.
+Start with the state they’ll actually encounter, before adding demo data or dismissing ordinary startup notices.
+Inspect that first screen: what draws attention, where focus is, and what the user can do next.
+If you can’t reproduce their launch path, say which path you inspected and what remains unverified.
 
 Show a runnable preview when the human needs to judge interaction and one is available; use images for visual comparison when sufficient.
 Name each alternative, its important trade-off, the basis for the recommendation, and checks or decisions still missing.
