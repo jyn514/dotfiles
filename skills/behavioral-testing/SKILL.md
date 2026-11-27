@@ -15,7 +15,12 @@ This skill develops fixtures and minimizes failures when requested.
 ## Choose the case and claim
 
 Name the decision the evaluation should inform and the observation that would change it.
-Choose the requested trial before designing its fixture:
+Before arranging a new run, check whether existing sessions already answer the question.
+Verify what instructions the agent received, what decision it faced, and what it actually did.
+A later success can show that a lesson carried over to that case; it does not show that the revision caused the improvement.
+If the decision depends on attributing the improvement to the revision, use a matched comparison.
+
+When a new trial is needed, choose its type before designing the fixture:
 
 - **Historical reproduction:** establish the original baseline through the trial protocol before simplifying it.
 - **New evaluation:** a synthetic case inspired by an incident tests a new condition, not the original baseline.
