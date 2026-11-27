@@ -7,6 +7,9 @@ description: Write or review commit messages, split work into atomic commits, an
 
 Write for the next person who will debug or review the change. Use a concise, imperative subject that names the affected behavior; do not merely label the diff.
 
+When drafting, revising, or reviewing a commit message, follow [holistic-writing's shared editorial pass](../holistic-writing/references/editorial-pass.md).
+Use the commit's diff, intended reader, and scope established here rather than restarting task setup.
+
 If the diff does not make the reason, failure mode, constraints, or verification obvious, explain the relevant points in the body:
 
 - the user-visible or operational problem;
