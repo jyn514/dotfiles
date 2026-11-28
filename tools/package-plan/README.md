@@ -8,7 +8,7 @@
 
 Run commands from the repository root. The launcher needs `uname`, `tar`, a downloader (`curl` or `wget`), and a SHA-256 tool (`sha256sum` or `shasum`). Minimal Debian/Ubuntu images generally need `ca-certificates` and `curl`; arm64 Alpine/Chimera also needs `gcompat`, and Chimera needs `libarchive-progs`.
 
-No manual Babashka or mise installation is required. The launcher downloads checksum-pinned releases from the [bootstrap manifest](../../install/bootstrap.edn) into `${XDG_CACHE_HOME:-$HOME/.cache}/dotfiles/package-plan/`. For development, `PACKAGE_PLAN_BB=/path/to/bb` uses an existing [Babashka](https://babashka.org/) binary. Applying as a non-root user requires `sudo`; Chimera requires `doas` and the vendored sudo shim.
+The package plan uses `mise` from PATH when its version meets the minimum in the [bootstrap manifest](../../install/bootstrap.edn). Otherwise it uses the checksum-pinned release, downloading it into `${XDG_CACHE_HOME:-$HOME/.cache}/dotfiles/package-plan/` if needed. The launcher also bootstraps Babashka. Set `PACKAGE_PLAN_MISE=/path/to/mise` or `PACKAGE_PLAN_BB=/path/to/bb` to select either executable explicitly. Applying as a non-root user requires `sudo`. Chimera requires `doas` and the vendored sudo shim.
 
 ## Common commands
 

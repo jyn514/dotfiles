@@ -4,6 +4,19 @@
 
 (def policy (planner/validate-policy (planner/read-policy)))
 
+(deftest host-mise-must-meet-the-bootstrap-version
+  (with-redefs [fs/which (constantly "/host/bin/mise")]
+    (doseq [[exit output expected] [[0 "2026.8.0 macos-arm64\n" nil]
+                                    [0 "2026.11.14 macos-arm64\n" "/host/bin/mise"]
+                                    [0 "2026.11.9 linux-x64\n" nil]
+                                    [0 "2027.1.0 linux-x64\n" "/host/bin/mise"]
+                                    [1 "2026.11.14 macos-arm64\n" nil]
+                                    [0 "unrecognized\n" nil]]]
+      (with-redefs [babashka.process/shell (constantly {:exit exit :out output})]
+        (is (= expected (planner/compatible-host-mise "2026.11.14")) output))))
+  (with-redefs [fs/which (constantly nil)]
+    (is (nil? (planner/compatible-host-mise "2026.11.14")))))
+
 (deftest policy-evaluation-allows-data-shaping-but-denies-effects
   (is (= {:common [:one :two]}
          (planner/evaluate-policy-source

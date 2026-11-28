@@ -72,6 +72,18 @@
       (keyword (str "linux-" architecture "-"
                     (if (#{:alpine :chimera} target) "musl" "glibc"))))))
 
+(defn version-parts [version]
+  (when-let [[_ major minor patch] (re-find #"^(\d{1,9})\.(\d{1,9})\.(\d{1,9})(?:\s|$)" version)]
+    (mapv parse-long [major minor patch])))
+
+(defn compatible-host-mise [minimum]
+  (when-let [executable (fs/which "mise")]
+    (let [{:keys [exit out]} (process/shell {:out :string :err :string :continue true}
+                                           (str executable) "--version")]
+      (when-let [version (and (zero? exit) (version-parts out))]
+        (when-not (neg? (compare version (version-parts minimum)))
+          (str executable))))))
+
 (defn ensure-mise! [host]
   (if-let [mise (System/getenv "PACKAGE_PLAN_MISE")]
     mise
@@ -82,7 +94,7 @@
           artifact (get-in manifest [:mise :artifacts (bootstrap-key host)])
           url (:url artifact)
           expected-sha256 (:sha256 artifact)
-          _ (when-not (and (string? version)
+          _ (when-not (and (string? version) (version-parts version)
                            (re-matches #"https://github\.com/.+" (or url ""))
                            (re-matches #"[0-9a-f]{64}" (or expected-sha256 "")))
               (fail! (str "invalid mise bootstrap artifact for " (bootstrap-key host))))
@@ -90,8 +102,8 @@
                          (some-> (System/getenv "HOME") (str "/.cache"))
                          (str (System/getProperty "user.home") "/.cache"))
           destination (fs/path cache-root "dotfiles" "package-plan" "mise" version "mise")]
-      (if (fs/executable? destination)
-        (str destination)
+      (or (compatible-host-mise version)
+          (when (fs/executable? destination) (str destination))
         (let [parent (fs/parent destination)
               _ (fs/create-dirs parent)
               temporary (fs/create-temp-dir {:dir parent :prefix ".mise-"})

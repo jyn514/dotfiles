@@ -71,7 +71,7 @@ def main() -> None:
             image,
             f"{prepare} && HOME=/tmp/home XDG_CACHE_HOME=/tmp/cache "
             "PACKAGE_PLAN_UID=0 dev/package-plan apply --dry-run --yes >/tmp/plan && "
-            "/tmp/cache/dotfiles/package-plan/mise/2026.8.0/mise --version && "
+            "/tmp/cache/dotfiles/package-plan/mise/*/mise --version && "
             "grep 'packages apk:' /tmp/plan",
         )
         require(result, f"complete musl dry run on {image}")
