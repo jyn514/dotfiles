@@ -105,6 +105,8 @@ Legacy continuations without objective blocks remain readable; saved session ent
 
 Inactive goals stop automatic goal continuation, not ordinary authorized requests or their tool calls.
 Handling an ordinary request does not by itself reactivate the saved goal.
+When you reopen a saved conversation in Pi’s terminal UI (for example, `pi --session <saved-file>` or `/resume`), Pi asks before restarting a paused goal.
+Decline or cancel to open the conversation with the goal still paused. Use `/goal resume` to resume it later.
 
 While a goal is active, the extension:
 
@@ -114,7 +116,6 @@ While a goal is active, the extension:
 - Leaves threshold and overflow compaction decisions to Pi. The user's effective compaction settings remain authoritative while goal accounting and continuation follow host compaction events.
 - Pauses when an active assistant turn is aborted, such as when you press Esc.
 - Recovers from provider assistant errors without immediate hidden continuation loops. Context-window overflow triggers automatic compaction and then resumes the active goal; transient errors use bounded backoff retries; recognized provider usage-limit pauses schedule a conservative auto-resume retry. Use `/goal resume cancel` to stop the scheduled retry.
-- Prompts on session resume before reactivating a paused goal when a UI is available, and supports explicit `/goal resume`.
 - Pauses a hidden continuation that only inspects goal status with `get_goal` without doing actionable work.
 - Rejects `/goal pause` unless the goal is active or blocked and rejects `/goal resume` unless the goal is paused, blocked, or complete.
   After host overflow recovery, an active goal can receive another continuation without changing status.

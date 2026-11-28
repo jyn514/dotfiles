@@ -9,6 +9,7 @@ import type {
   ExtensionContext,
   ExtensionToolContext,
   SessionMessageEntry,
+  SessionStartEvent,
 } from "@earendil-works/pi-coding-agent";
 
 import goalExtension from "../../src/index.ts";
@@ -111,7 +112,10 @@ export function sessionShutdownEvent(
  */
 export function createRuntimeHarness(options: {
   editor?: ExtensionCommandContext["ui"]["editor"];
+  confirm?: ExtensionCommandContext["ui"]["confirm"];
   hasUI?: boolean;
+  mode?: ExtensionContext["mode"];
+  session?: { file: string; id: string; parentSession?: string };
   idle?: boolean;
   pendingMessages?: boolean;
   compactBehavior?: "success" | "error" | "unavailable";
@@ -264,20 +268,27 @@ export function createRuntimeHarness(options: {
     getCwd: () => "/tmp",
     getEntries: () => entries,
     getEntry: () => undefined,
-    getHeader: () => null,
+    getHeader: () => options.session ? {
+      type: "session",
+      version: 3,
+      timestamp: new Date(0).toISOString(),
+      cwd: "/tmp",
+      id: options.session.id,
+      ...(options.session.parentSession ? { parentSession: options.session.parentSession } : {}),
+    } : null,
     getLabel: () => undefined,
     getLeafEntry: () => undefined,
     getLeafId: () => null,
     getSessionDir: () => "/tmp",
-    getSessionFile: () => undefined,
-    getSessionId: () => "session",
+    getSessionFile: () => options.session?.file,
+    getSessionId: () => options.session?.id ?? "session",
     getSessionName: () => undefined,
     getTree: () => [],
   };
 
   const ui: ExtensionCommandContext["ui"] = {
     addAutocompleteProvider() {},
-    confirm: async () => true,
+    confirm: options.confirm ?? (async () => true),
     custom: async () => {
       throw new Error("custom UI is not implemented in this test harness.");
     },
@@ -372,7 +383,7 @@ export function createRuntimeHarness(options: {
     hasPendingMessages: () => runtime.pendingMessages,
     isIdle: () => runtime.idle,
     isProjectTrusted: () => true,
-    mode: "tui",
+    mode: options.mode ?? "tui",
     model: undefined,
     scopedModels: [],
     modelRegistry: {} as ExtensionCommandContext["modelRegistry"],
@@ -402,7 +413,7 @@ export function createRuntimeHarness(options: {
     goalExtension(pi);
   }
 
-  async function reloadSession(reason: "startup" | "reload" | "resume" = "startup"): Promise<void> {
+  async function reloadSession(reason: SessionStartEvent["reason"] = "startup"): Promise<void> {
     reloadExtension();
     await emit("session_start", { type: "session_start", reason });
   }

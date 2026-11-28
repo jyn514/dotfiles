@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
 import type { AssistantMessage } from "@earendil-works/pi-ai";
+import type { ExtensionContext, SessionStartEvent } from "@earendil-works/pi-coding-agent";
 
 import { formatFooterStatus } from "../src/format.ts";
 import { isGoalCustomEntry, setEntry } from "../src/state.ts";
@@ -154,6 +155,73 @@ test("session resume prompt can reactivate a paused goal", async () => {
   assert.match(content, /<untrusted_objective>\nship it\n<\/untrusted_objective>/);
   assert.match(content, /<pi_goal_continuation goal_id="/);
 });
+
+test("external interactive reopen of a saved session resumes only with confirmation", async (t) => {
+  const file = "/tmp/saved-conversation.jsonl";
+  t.mock.property(process, "argv", ["node", "pi", "--session", file]);
+  for (const confirmed of [true, false]) {
+    await t.test(confirmed ? "confirm" : "decline", async () => {
+      const confirm = mock.fn(async () => confirmed);
+      const harness = createRuntimeHarness({ confirm, session: { file, id: "saved" } });
+      await harness.runTool("create_goal", { objective: "ship it" });
+      await harness.runCommand("pause");
+      harness.sentMessages.length = 0;
+
+      await harness.reloadSession("startup");
+
+      assert.equal(confirm.mock.callCount(), 1);
+      assert.equal(harness.snapshot().goal?.status, confirmed ? "active" : "paused");
+      assert.equal(harness.sentMessages.length, confirmed ? 1 : 0);
+      assert.equal(harness.sentUserMessages.length, 0);
+    });
+  }
+});
+
+test("fresh interactive startup has no paused-goal dialog", async () => {
+  const confirm = mock.fn(async () => true);
+  const harness = createRuntimeHarness({ confirm, session: { file: "/tmp/new.jsonl", id: "new" } });
+  await harness.reloadSession("startup");
+  assert.equal(confirm.mock.callCount(), 0);
+  assert.equal(harness.sentMessages.length, 0);
+});
+
+const resumeDialogCases: {
+  name: string;
+  reason: SessionStartEvent["reason"];
+  mode?: ExtensionContext["mode"];
+  hasUI?: boolean;
+  cli?: string[];
+  asks?: true;
+}[] = [
+  { name: "reload", reason: "reload" },
+  { name: "in-TUI fork", reason: "fork" },
+  { name: "headless reopen", reason: "startup", mode: "print", hasUI: false },
+  { name: "RPC reopen", reason: "startup", mode: "rpc" },
+  { name: "CLI fork", reason: "startup", cli: ["--fork", "/tmp/source.jsonl"] },
+  { name: "cross-project CLI fork", reason: "startup", cli: ["--session", "session"] },
+  { name: "reopening a previously forked file", reason: "startup", cli: ["--session", "/tmp/saved.jsonl"], asks: true },
+  { name: "reopening a previously forked ID", reason: "startup", cli: ["--session", "session-copy"], asks: true },
+];
+
+for (const { name, reason, mode = "tui", hasUI = true, cli = [], asks = false } of resumeDialogCases) {
+  test(`${name} ${asks ? "offers" : "does not offer"} goal resume`, async (t) => {
+    t.mock.property(process, "argv", ["node", "pi", ...cli]);
+    const confirm = mock.fn(async () => false);
+    const harness = createRuntimeHarness({
+      confirm, mode, hasUI,
+      session: { file: "/tmp/saved.jsonl", id: "session-copy", parentSession: "/tmp/source.jsonl" },
+    });
+    await harness.runTool("create_goal", { objective: "ship it" });
+    await harness.runCommand("pause");
+    harness.sentMessages.length = 0;
+
+    await harness.reloadSession(reason);
+
+    assert.equal(confirm.mock.callCount(), asks ? 1 : 0);
+    assert.equal(harness.snapshot().goal?.status, "paused");
+    assert.equal(harness.sentMessages.length, 0);
+  });
+}
 
 test("completed turns count input plus output and continue active goals", async () => {
   const harness = createRuntimeHarness();

@@ -1,3 +1,4 @@
+import { parseArgs } from "@earendil-works/pi-coding-agent";
 import type {
   ExtensionContext,
   ExtensionHandler,
@@ -17,6 +18,32 @@ import { applyStaleQueuedWorkEffects, runStaleQueuedWorkPlan } from "./goal-runt
 import type { GoalRuntimeSessionHandlerContext } from "./goal-runtime-event-handler-types.ts";
 import type { GoalRecoveryMachineState } from "./recovery-machine.ts";
 import type { ThreadGoal } from "./types.ts";
+
+function isInteractiveSessionResume(event: SessionStartEvent, ctx: ExtensionContext): boolean {
+  if (event.reason === "resume") {
+    return true;
+  }
+  if (event.reason !== "startup" || ctx.mode !== "tui" || !ctx.sessionManager.getSessionFile()) {
+    return false;
+  }
+
+  // Pi reports process-start reopens and CLI forks as startup. A paused goal
+  // restored from a saved branch distinguishes a reopen from a fresh session.
+  const args = parseArgs(process.argv.slice(2));
+  if (args.fork) {
+    return false;
+  }
+
+  // Pi can turn a cross-project --session ID lookup into a fork. An explicit
+  // file path is opened directly; for an ID lookup on a session with a parent,
+  // require an exact ID: a copied session can share the source's ID prefix.
+  const selector = args.session;
+  if (selector && ctx.sessionManager.getHeader()?.parentSession) {
+    const isPath = selector.includes("/") || selector.includes("\\") || selector.endsWith(".jsonl");
+    return isPath || selector === ctx.sessionManager.getSessionId();
+  }
+  return true;
+}
 
 export function createSessionEventHandlers(deps: GoalRuntimeSessionHandlerContext) {
   const {
@@ -65,7 +92,7 @@ export function createSessionEventHandlers(deps: GoalRuntimeSessionHandlerContex
       goalAccounting.beginAccounting();
       const goal = stateController.getGoal();
       const pausedGoal = goal?.status === "paused" ? goal : null;
-      if (event.reason === "resume" && pausedGoal && ctx.hasUI) {
+      if (pausedGoal && ctx.hasUI && isInteractiveSessionResume(event, ctx)) {
         const shouldResume = await ctx.ui.confirm(
           "Resume paused goal?",
           `Goal: ${pausedGoal.objective}`,
