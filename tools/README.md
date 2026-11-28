@@ -36,6 +36,7 @@ Keep this index current when adding, renaming, or removing a helper.
 - [`pi-codex-subagents`](pi-codex-subagents/README.md) spawns and manages child Pi sessions, including durable pause; children can execute their configured tools.
 - [`pi-session-search`](../bin/pi-session-search) searches and reads local Pi and Codex transcripts without resuming sessions; see the [CLI reference](pi-session-search/docs/cli-interface.md).
 - [`pi-link`](pi-link/README.md) provides live-session messaging with message IDs and reply references; new sessions connect automatically.
+- [Voff in Pi interaction spec](voff-pi/live-team-spec.typ) describes switching conversations and toggling the team overview.
 
 ### Sandbox runtimes and proxies
 
