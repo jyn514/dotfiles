@@ -1,6 +1,6 @@
 ---
 name: ui-design
-description: "Design, implement, debug, or review concrete rendered interfaces and controls, including browser and terminal output. Use for layout, styling, mockups, and rendering or interaction verification, including server-rendered HTML, Markdown displays, and UI claims in completion audits or session closeout. Ground checks in real components, styles, fixtures, and supported viewports. Not for backend-only work, prose-only edits, or mechanical changes that require no rendered-behavior judgment. Review and mockup requests do not authorize production changes."
+description: "Design, implement, debug, or review concrete rendered interfaces and controls, including browser and terminal output. Use for layout, styling, mockups, and rendering or interaction verification, including rendered architecture diagrams (such as Mermaid), server-rendered HTML, Markdown displays, and UI claims in completion audits or session closeout. Ground checks in real components, styles, fixtures, and supported viewports. Not for backend-only work, prose-only edits, or mechanical changes that require no rendered-behavior judgment. Review and mockup requests do not authorize production changes."
 license: MIT
 ---
 
@@ -53,6 +53,11 @@ Render the real components when showing current or implemented behavior; don't r
 Use a labeled static sketch or sequence when it can answer the design question before the proposed behavior is built.
 A static sequence shows what should happen; it does not verify that the product does it.
 Do not add a mock-site framework, design-contract file, scoring service, or dependency unless the task actually needs it.
+
+Before laying out or simplifying an architecture diagram, establish its boundaries and arrow meanings with the [architecture diagram guide](../references/architecture-diagrams.md).
+Keep component names in boxes and put interactions on edges.
+For example, replacing a checker and its report generator with one box labeled “checker starts generator and reads its report” hides both the subprocess launch and the file handoff.
+Keep the two boxes and the file node; shorten labels or reroute the edges before removing a relationship the reader came to see.
 
 When showing alternatives:
 

@@ -28,7 +28,10 @@ If a figure does not add relationships, remove it and keep the prose.
 
 ## Construction Rules
 
-Prefer Fletcher for node-edge diagrams:
+Before laying out a diagram of dependencies or process boundaries, follow the [architecture diagram guide](../references/architecture-diagrams.md).
+Check the path and arrow meanings before applying format-specific syntax or styling.
+
+Prefer Fletcher for Typst node-edge diagrams:
 
 ```typst
 #import "@preview/fletcher:0.5.8" as fletcher: diagram, edge, node
