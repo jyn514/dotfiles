@@ -45,10 +45,13 @@ class WaylandEnvironmentTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, f"{result.args!r}\n{result.stderr}")
         return result
 
-    def attach(self, display: str | None) -> None:
+    def attach(self, display: str | None, terminal_program: str | None = None) -> None:
         environment = self.environment.copy()
         if display is not None:
             environment["WAYLAND_DISPLAY"] = display
+        environment.pop("TERM_PROGRAM", None)
+        if terminal_program is not None:
+            environment["TERM_PROGRAM"] = terminal_program
         client = subprocess.Popen(
             ["tmux", "-L", self.socket, "-C", "attach-session", "-t", "test"],
             env=environment, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -120,6 +123,20 @@ class WaylandEnvironmentTest(unittest.TestCase):
                   environment=self.environment | {"WAYLAND_DISPLAY": "wayland-1"})
         self.assertEqual("WAYLAND_DISPLAY=wayland-1\n", self.tmux(
             "show-environment", "-t", "desktop", "WAYLAND_DISPLAY"
+        ).stdout)
+
+    def test_reattach_refreshes_terminal_program_and_missing_value_preserves_latest(self) -> None:
+        self.attach(None, "iTerm.app")
+        self.assertEqual("TERM_PROGRAM=iTerm.app\n", self.tmux(
+            "show-environment", "-t", "test", "TERM_PROGRAM"
+        ).stdout)
+        self.attach(None)
+        self.assertEqual("TERM_PROGRAM=iTerm.app\n", self.tmux(
+            "show-environment", "-t", "test", "TERM_PROGRAM"
+        ).stdout)
+        self.attach(None, "kitty")
+        self.assertEqual("TERM_PROGRAM=kitty\n", self.tmux(
+            "show-environment", "-t", "test", "TERM_PROGRAM"
         ).stdout)
 
 
