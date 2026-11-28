@@ -28,6 +28,7 @@ These checks do not authorize changing command behavior or guarantees.
    Join, split, or rewrite sentences when they read better, not merely to shorten them.
    Prefer familiar words and verbs that name the action.
    Avoid [telegraphic compression](../holistic-writing/references/reading-examples.md#compression-can-hide-the-condition-and-actor) that leaves necessary relationships implicit.
+   If a sentence reads easily only after you know where it is going, [test the first reading](#test-the-first-reading).
    Preserve useful emphasis, precise domain terms, deliberate casing, fragments, and idiom.
    Apply vocabulary bans by meaning rather than word matching.
    When a sentence hides an action in a noun, try naming who does what.
@@ -61,6 +62,15 @@ Compare the resulting paragraph with the original; do not impose this order wher
 Choose subject and voice partly by what the reader is already following.
 Passive voice can preserve that connection; changing to active voice does not automatically improve the passage.
 See the [early-cutoff comparison](../holistic-writing/references/reading-examples.md#follow-the-unchanged-output) for a paragraph that follows the output from one sentence to the next.
+
+### Test the first reading
+
+Read the sentence from the beginning and notice where a reader could take it the wrong way.
+In “The files copied to the staging directory replaced the originals,” *copied* can look like the main verb until *replaced* arrives.
+Compare “The files **that were** copied to the staging directory replaced the originals.”
+The extra words tell the reader how to read *copied* before they reach *replaced*.
+Try restoring a cue or reordering the sentence, then compare both versions in context.
+Keep a shorter form when it reads cleanly the first time, as in “Open the files listed below.”
 
 ### Explore an adequate word
 

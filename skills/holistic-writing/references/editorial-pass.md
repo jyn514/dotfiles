@@ -135,6 +135,9 @@ Cut repeated claims, investigation narration, defensive qualifications, announce
 Keep the request, concrete motivation, decisive evidence, and qualifications that change the conclusion or next action.
 Keep rationale, rejected alternatives, and examples that guide a future choice or prevent a likely mistake.
 Restore anything whose loss makes the reader reconstruct a necessary connection.
+If several sentences read well on their own but leave the reader piecing together the explanation, revise the order or emphasis instead of cutting further.
+Try moving a condition before the actions it governs, repeating the name of what the reader is following, or giving a distinction its own sentence.
+Compare the passage from the start to see where the reader can first make the connection.
 Do not make prose telegraphic by cutting subjects, verbs, articles, or words that express necessary conditions or causes.
 Listing facts or joining them with punctuation does not explain their relationship.
 Preserve deliberate fragments and voice, and keep labels and headings concise where they serve the reader.
