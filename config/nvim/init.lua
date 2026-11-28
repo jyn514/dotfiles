@@ -286,6 +286,7 @@ vim.g['conjure#client#clojure#nrepl#connection#auto_repl#cmd'] = 'clojure -M:nre
 -- Bootstrap lazy.nvim
 if first_run then
 	local lazypath = vim.fn.stdpath("data") .. "/lazy/lazy.nvim"
+	local beautiful_mermaid_dir = vim.fn.expand("~/src/tools/nvim-beautiful-mermaid")
 	vim.opt.rtp:prepend(lazypath)
 
 	require("lazy").setup({
@@ -371,6 +372,38 @@ if first_run then
 			opts = {
 				auto_list_renumber = false,
 			},
+		},
+		{
+			"3rd/image.nvim",
+			config = function()
+				local terminal_program = vim.env.TERM_PROGRAM
+				if vim.env.TMUX then
+					-- tmux identifies the pane as "tmux"; its session environment retains
+					-- the latest attaching client's terminal through update-environment.
+					local result = vim.system({ "tmux", "show-environment", "TERM_PROGRAM" },
+						{ text = true }):wait()
+					if result.code == 0 then
+						terminal_program = result.stdout:match('^TERM_PROGRAM=([^\r\n]+)')
+					end
+				end
+				local image_backend = terminal_program == "iTerm.app" and "sixel" or "kitty"
+				require("image").setup({
+					backend = image_backend,
+					editor_only_render_when_focused = true,  -- Recommended for tmux
+					integrations = { markdown = { enabled = false } },
+				})
+			end,
+		},
+		{
+			"ruslan-kurchenko/nvim-beautiful-mermaid",
+			dir = vim.fn.isdirectory(beautiful_mermaid_dir) == 1 and beautiful_mermaid_dir or nil,
+			dependencies = { "3rd/image.nvim" },
+			config = function()
+				require("beautiful_mermaid").setup({
+					mermaid = { options = { bg = "#40346c", transparent = false } },
+					render = { target = "in_buffer", format = "svg", backend = "image" },
+				})
+			end,
 		},
 		{
 			"HakonHarnes/img-clip.nvim",
