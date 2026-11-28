@@ -231,6 +231,13 @@ setup_dotfiles () {
 		return "$result"
 	}
 	unset JJ_CONFIG_PATH
+	if [ -L "$HOME/.pi/agent/pi-link" ]; then
+		if exists npm; then
+			npm ci --prefix tools/pi-link --ignore-scripts --no-audit --no-fund || return
+		else
+			echo "pi-link dependencies need npm; rerun ./setup dotfiles with npm on PATH" >&2
+		fi
+	fi
 }
 
 setup_basics () {

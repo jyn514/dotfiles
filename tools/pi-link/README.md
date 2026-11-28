@@ -53,14 +53,9 @@ Pi's package installation does not check the host version, so `pi install` succe
 
 The minimum install — enables every in-Pi feature (`/link`, `link_send`, `/link-connect`, `--link` flag, auto-resume, and all LLM tools):
 
-From the dotfiles repository root, install this fork's locked dependencies and refresh configuration links:
-
-```bash
-npm ci --prefix tools/pi-link --ignore-scripts --no-audit --no-fund
-./setup dotfiles
-```
-
-Setup links `~/.pi/agent/pi-link` to this directory.
+From the dotfiles repository root, run `./setup dotfiles` with npm on PATH.
+Setup links `~/.pi/agent/pi-link` to this directory and installs the fork's locked dependencies.
+If npm is unavailable during setup, rerun the command once npm is on PATH.
 The tracked Pi settings select `./pi-link` as a local package, loading both the extension and its skill on startup.
 Run `/reload` in existing Pi sessions after refreshing the links.
 For sandbox sessions, start a fresh sandbox once to expose the package's skill to guest tools.

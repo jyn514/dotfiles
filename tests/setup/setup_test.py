@@ -31,6 +31,9 @@ class DotfileSetupTests(unittest.TestCase):
             "fi\n"
         )
         jj.chmod(0o755)
+        npm = self.bin / "npm"
+        npm.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$HOME/npm-args"\n')
+        npm.chmod(0o755)
 
     def tearDown(self) -> None:
         self.tempdir.cleanup()
@@ -112,6 +115,10 @@ class DotfileSetupTests(unittest.TestCase):
         self.assertFalse(agent.is_symlink())
         self.assertTrue((agent / "pi-link").is_symlink())
         self.assertEqual((ROOT / "tools/pi-link").resolve(), (agent / "pi-link").resolve())
+        self.assertEqual(
+            ["ci", "--prefix", "tools/pi-link", "--ignore-scripts", "--no-audit", "--no-fund"],
+            (self.home / "npm-args").read_text().splitlines(),
+        )
         for package in ("pi-codex-subagents", "pi-codex-goal", "pi-session-search"):
             installed = agent / "packages" / package
             self.assertTrue(installed.is_symlink(), installed)
@@ -124,6 +131,10 @@ class DotfileSetupTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertTrue((agent / name).is_symlink())
                 self.assertEqual((ROOT / "config/pi-agent" / name).resolve(), (agent / name).resolve())
+
+    def test_dotfiles_setup_reports_pi_link_install_failure(self) -> None:
+        (self.bin / "npm").write_text("#!/bin/sh\nexit 23\n")
+        self.assertEqual(23, self.run_setup().returncode)
 
     @unittest.skipUnless(os.environ.get("PI_PACKAGE_DIR"), "installed Pi SDK required")
     def test_portable_pi_packages_load_through_setup_aliases(self) -> None:
