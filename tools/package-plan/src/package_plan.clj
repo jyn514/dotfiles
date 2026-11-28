@@ -158,11 +158,12 @@
   (when-not (= resources (set (:resources policy)))
     (fail! "package policy resource set is incomplete or unknown"))
   (doseq [[package fallback] (:fallbacks policy)]
-    (when-not (= :brew (:manager fallback))
-      (fail! (str "unsupported fallback provider for " (name package))))
-    (when-not (set/subset? (set (:targets fallback))
-                           #{:debian :ubuntu :fedora})
-      (fail! (str "unsupported Brew fallback target for " (name package)))))
+    (let [supported-targets (case (:manager fallback)
+                              :brew #{:debian :ubuntu :fedora}
+                              :brew-cask #{:macos-arm64}
+                              (fail! (str "unsupported fallback provider for " (name package))))]
+      (when-not (set/subset? (set (:targets fallback)) supported-targets)
+        (fail! (str "unsupported Brew fallback target for " (name package))))))
   (doseq [package (logical-packages policy)
           target targets]
     (let [{:keys [kind packages reason]} (disposition policy target package)]

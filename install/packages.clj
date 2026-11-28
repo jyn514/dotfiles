@@ -118,8 +118,12 @@
   :macos-arm64
   {:manager :brew
    :rename {:ninja-build [:ninja]
+            :nvim [:neovim]
+            :pkg-config [:pkgconf]
             :python3-pylsp [:python-lsp-server]
             :openjdk21 ["openjdk@21"]
+            :qemu-system-x86 [:qemu]
+            :sane [:sane-backends]
             :fd-find [:fd]}
    :skip {:build-essential "Supplied by Xcode Command Line Tools"
           :powershell "Debian-family repository operation"
@@ -133,13 +137,27 @@
           :unzip "Supplied by Xcode Command Line Tools"
           :curl "Supplied by macOS" :clangd "Supplied by Xcode Command Line Tools"
           :python3-pip "Supplied by Xcode Command Line Tools"
+          :ipp-usb "No Homebrew formula"
+          :perl-file-which "No Homebrew formula"
+          :qemu-img "Included with qemu"
+          :sane-airscan "No Homebrew formula"
+          :skanpage "No Homebrew formula"
+          :virtiofsd "Linux only"
           :traceroute "Supplied by macOS"}}}
 
  :fallbacks
  {:bacon {:targets [:debian :ubuntu :fedora]
           :manager :brew
           :packages [:bacon]
-          :reason "No suitable native package"}}
+          :reason "No suitable native package"}
+  :kitty {:targets [:macos-arm64]
+          :manager :brew-cask
+          :packages [:kitty]
+          :reason "Distributed as a Homebrew cask"}
+  :signal-desktop {:targets [:macos-arm64]
+                   :manager :brew-cask
+                   :packages [:signal]
+                   :reason "Distributed as a Homebrew cask"}}
 
  :resources
  [:chimera-user :ubuntu-universe :powershell-repository :vscode-deb :git-ppa
