@@ -11,6 +11,7 @@ tmp
 temp
 node_modules/
 target/
+pi-session-*.html
 work/
 *.swp
 *.kate-swp
