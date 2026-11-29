@@ -97,7 +97,10 @@ on the host.
 At startup, derive the connector operation from the admitted runtime and selected worker.
 Stage its self-contained host connector in launcher-owned host-only scratch, outside guest-writable mounts, until final attachment release.
 Each tool call opens an independent channel using that fixed operation; it does not rediscover or readmit a runtime.
-Preserve per-call cancellation and model/session snapshots, and report worker loss without replay or fallback.
+Preserve per-call cancellation and model/session snapshots.
+Worker loss keeps host Pi and its conversation alive.
+Fail the affected and later guest tool calls promptly with worker-unavailable errors until a new worker is explicitly attached.
+Do not replay a call whose outcome may be unknown, and do not fall back to host-local tools.
 Each new tool request also snapshots the invoking Pi cwd through the attachment’s host-to-guest mappings, including an ordinary child’s cwd override.
 Use that directory for structured tools and human shell commands without changing worker-global cwd; concurrent calls may use different directories.
 Explicit cwd must name an existing absolute guest directory; invalid values fail before tool execution rather than selecting the launch directory.
@@ -207,9 +210,10 @@ invoking Pi and do not independently retain the workload.
 On pane exit, existing Pi/child shutdown and tool cancellation precede attachment
 release. `/cd` releases only the invoking attachment; peers keep the old worker.
 Final release uses existing workload and trusted-service cleanup.
-Failed startup cleans only that attempt; worker loss
-affects all panes. Reuse existing owner-loss recovery and unknown-write-outcome
-handling; add no cancellation protocol or automatic worker replacement.
+Failed startup cleans only that attempt. Worker loss leaves all panes running but
+makes their guest tool calls unavailable. Reuse existing owner-loss recovery and
+unknown-write-outcome handling; add no cancellation protocol or automatic worker
+replacement.
 
 Explicit restart commands include every registered Pi attachment in the selected repositories within the current tmux server, including split panes.
 Validate every saved conversation before stopping any attachment.
@@ -287,8 +291,9 @@ Required acceptance checks are:
 
 - Built-in read, write, edit, shell, and human `!` calls use the guest during
   normal operation and after a successful `/reload`.
-- A child or model-requested fork inherits the guest attachment; worker loss
-  interrupts its owner, and disconnect cancels outstanding guest work.
+- A child or model-requested fork inherits the guest attachment; worker loss leaves
+  its owner running, fails affected and later guest tool calls without host-local
+  fallback, and disconnects outstanding guest work without replay.
 - Forked reads and shell commands use the guest during normal operation, including
   with supported child templates and flags; a host-only fixture is inaccessible.
 - A fork creates a new session ID without modifying its source or transferring

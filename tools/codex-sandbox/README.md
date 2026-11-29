@@ -405,9 +405,8 @@ Either pane may close first: the container, relays, and shared-session lock rema
 until the final Pi attachment exits. Ordinary subagents remain owned by their Pi.
 See [startup terminal ownership](development.md#startup-terminal-ownership) before changing
 launcher stdio or process ownership.
-Failed startup leaves existing panes running; worker loss affects all attached
-panes. `/split` is a human command and is unavailable outside
-an interactive sandbox.
+Failed startup leaves existing panes running.
+`/split` is a human command and is unavailable outside an interactive sandbox.
 
 `/cd DIRECTORY` validates an existing Jujutsu workspace and prepares the destination sandbox images and enabled TicGit artifacts while the current Pi session stays open.
 TicGit preparation uses the normal source-key cache and checks the trusted destination context without starting a broker or relay; explicit `tic: false` skips it.

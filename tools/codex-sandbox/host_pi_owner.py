@@ -15,6 +15,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import termios
 import threading
 import time
 
@@ -381,6 +382,10 @@ def run_interactive(command: list[str]) -> int:
     if os.environ.get("PI_STARTUP_BENCHMARK"):
         print(f"Startup boundary: host Pi launch begin @ {time.monotonic()}",
               file=sys.stderr, flush=True)
+    try:
+        terminal_mode = termios.tcgetattr(0)
+    except termios.error:
+        terminal_mode = None  # Non-TTY input has no terminal mode to restore.
     child = subprocess.Popen(command, preexec_fn=_parent_death_signal())
     if os.environ.get("PI_STARTUP_BENCHMARK"):
         print(f"Startup boundary: host Pi launch end @ {time.monotonic()}",
@@ -421,6 +426,15 @@ def run_interactive(command: list[str]) -> int:
         previous[signum] = signal.signal(signum, forward)
     try:
         result = child.wait()
+        if result < 0 and terminal_mode is not None:
+            # A signal can bypass Pi's raw-mode cleanup. Restore the invoking
+            # terminal before waiting for the detached owner's cleanup ACK.
+            try:
+                if termios.tcgetattr(0) != terminal_mode:
+                    termios.tcsetattr(0, termios.TCSANOW, terminal_mode)
+            except termios.error:
+                # A closed pane has no terminal to restore. Still release its lease.
+                pass
         # Capture handoff before the final ACK removes private attachment files.
         handoff = None
         request_path = os.environ.get("CODEX_SANDBOX_CD_REQUEST")

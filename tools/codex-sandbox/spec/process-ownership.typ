@@ -121,8 +121,11 @@ service supervisor retains only services in #link("trusted-service-lifecycle.typ
 
 Each tool call uses a separate socket to the persistent guest worker; closing it
 aborts that call's Pi tool signal. The host Pi wrapper gives children the same
-worker binding. Worker loss interrupts host Pi and existing workload cleanup
-removes the container; the multi-pane owner reports loss to every attachment.
+worker binding. Worker loss keeps host Pi and its conversation alive. The affected
+call and later guest tool calls fail promptly without replay or host-local fallback
+until a new worker is explicitly attached. Existing workload cleanup removes the
+container; the multi-pane owner reports loss to every attachment without terminating
+their Pi processes.
 
 Cancellation and transport loss do not roll back a possible write; never replay a
 call automatically after an unknown outcome. Side panes reuse existing Pi/child
