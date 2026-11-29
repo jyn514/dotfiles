@@ -2369,6 +2369,7 @@ class ManifestTest(unittest.TestCase):
         command = self.command()
         image = "sha256:" + "0" * 64
         runtime = mock.Mock(provider="lima-docker")
+        runtime.host_bind_identity.return_value = (0, 0)
         runtime.proxy_forward_record.return_value = {
             "owner": "a" * 32, "target": "/run/sandbox-proxy/socket",
         }
@@ -2432,7 +2433,7 @@ class ManifestTest(unittest.TestCase):
         run_argv = next(call.args for call in run.call_args_list if call.args[0] == "run")
         self.assertEqual("0:0", run_argv[run_argv.index("--user") + 1])
 
-    def test_jj_proxy_uses_agent_identity_for_uidmapped_virtiofs(self) -> None:
+    def test_lima_docker_proxy_uses_rootless_container_root(self) -> None:
         args = SimpleNamespace(prefix="test", state=str(self.repo / "state"), network="sandbox", repo=str(self.repo),
                                container_repo=str(self.container_repo), zuliprc=None,
                                workspaces=self.workspace_authority_file())
@@ -2446,7 +2447,7 @@ class ManifestTest(unittest.TestCase):
 
         owner = mock.Mock(spec=Docker)
         owner.provider = "lima-docker"
-        owner.record = {"virtiofs_map": {"guest_uid": 100999}}
+        owner.host_bind_identity.return_value = (0, 0)
         owner.proxy_forward_record = mock.Mock(side_effect=lambda _container, service: {"owner": service})
         owner.start_proxy_forward = mock.Mock()
         state = {"proxies": []}
@@ -2463,8 +2464,8 @@ class ManifestTest(unittest.TestCase):
                                             state, threading.Lock(), "jj", command)
 
         run_argv = next(call.args for call in run.call_args_list if call.args[0] == "run")
-        self.assertEqual(f"{os.getuid()}:{os.getgid()}", run_argv[run_argv.index("--user") + 1])
-        self.assertEqual({"uid": os.getuid(), "gid": os.getgid(), "network": "none"},
+        self.assertEqual("0:0", run_argv[run_argv.index("--user") + 1])
+        self.assertEqual({"uid": 0, "gid": 0, "network": "none"},
                          state["proxies"][0]["identity-parameters"])
 
     def test_failed_alias_cleanup_retains_recovery_and_blocks_resource_removal(self) -> None:

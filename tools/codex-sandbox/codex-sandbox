@@ -1289,8 +1289,7 @@ def prepare_host_pi_resources(state: State) -> None:
 
 
 def prepare_agent_mountpoints(state: State) -> None:
-    # Linux uidmapped virtiofs leaves rootless runc unable to create a nested
-    # mountpoint inside this host-owned, private bind. Create them beforehand.
+    # Nested file binds need existing mountpoints inside this private bind.
     agent = Path("/home/codex/.pi/agent")
     for role, (_, destination) in STAGED_CONFIG.items():
         target = Path(destination)
@@ -1494,8 +1493,10 @@ def build_agent_command(
     """Construct and validate the agent container command without starting it."""
     project_work = workspace_work_root(state.workspaces[0])
     user_cache = USER_CACHE_PATH
+    container_uid, container_gid = OUTER_RUNTIME.host_bind_identity()
     command = [
         "docker", "run", "--name", state.codex_container,
+        "--user", f"{container_uid}:{container_gid}",
         "--cap-drop=NET_RAW",
         "--network", SANDBOX_NETWORK, *proxy_flags(),
         *(["--mount", f"type=bind,src={state.github_credential},dst=/run/secrets/github-token,readonly",

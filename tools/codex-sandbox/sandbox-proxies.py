@@ -1636,11 +1636,9 @@ class CommandProxyHandle:
 
 
 def proxy_container_identity(name: str, uid: int | None, gid: int | None) -> tuple[int | None, int | None]:
-    # macOS VZ presents private host binds to rootless container root. Linux
-    # uidmapped virtiofs presents them to the agent UID instead.
-    mapped = (OUTER_RUNTIME.provider == "lima-docker" and
-              OUTER_RUNTIME.record.get("virtiofs_map") is not None)
-    return (0, 0) if name == "jj" and not mapped else (uid, gid)
+    if OUTER_RUNTIME.provider == "lima-docker":
+        return OUTER_RUNTIME.host_bind_identity()
+    return (0, 0) if name == "jj" else (uid, gid)
 
 
 def start_one_proxy(
@@ -1683,7 +1681,7 @@ def start_one_proxy(
             helper_name=helper_name, socket_volume=socket_name,
             configuration_path=config_path, configuration=config_bytes,
             caddy_image=caddy_identity, helper_image=helper_image,
-            uid=os.getuid(), gid=os.getgid(),
+            uid=container_uid, gid=container_gid,
             application_network=zulip_network, helper_network="none",
             public_networks=(("network", "application", zulip_network),),
             helper_mounts=(zuliprc_mount_args(Path(args.zuliprc))[1],),

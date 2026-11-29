@@ -440,7 +440,6 @@ class DockerRuntimeTest(unittest.TestCase):
             host.record = Mock(return_value=record)
             host.locked = lambda: nullcontext()
             host.runtime_epoch = Mock(return_value='a' * 32)
-            host.verify_virtiofs = Mock()
             host.verify = Mock()
             host.reclaim_status = Mock(return_value={})
             host.install_snapshot = Mock(side_effect=AssertionError('doctor installed files'))
@@ -476,52 +475,26 @@ class DockerRuntimeTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'installed policy drift'):
                 run()
 
-    def test_linux_virtiofs_registration_and_bind_check_use_mapped_identity(self):
-        source = ROOT / 'lima/docker/uidmapped-virtiofsd.sh'
-        with tempfile.TemporaryDirectory() as temporary:
-            host = DockerHost(Path(temporary) / 'state')
-            record = {'vm_type': 'qemu', 'mount_type': 'virtiofs', 'virtiofs_map': {
-                'host_uid': 1000, 'host_gid': 1000,
-                'guest_uid': 100999, 'guest_gid': 100999,
-                'wrapper_digest': hashlib.sha256(source.read_bytes()).hexdigest()}}
-            with patch('lima.docker_host.shutil.which', return_value=sys.executable), \
-                    patch('lima.docker_host.os.access', return_value=True):
-                environment = host.prepare_virtiofs(record)
-            self.assertEqual(':100999:1000:1:', environment['CODEX_SANDBOX_UID_MAP'])
-            self.assertEqual(':100999:1000:1:', environment['CODEX_SANDBOX_GID_MAP'])
-            registration = Path(temporary) / 'state/virtiofs/share/qemu/vhost-user/50-codex-sandbox-virtiofs.json'
-            self.assertEqual(str(Path(temporary) / 'state/virtiofs/uidmapped-virtiofsd'),
-                             json.loads(registration.read_text())['binary'])
-            self.assertEqual(('sudo', 'setpriv', '--reuid=100999', '--regid=100999',
-                              '--clear-groups'), host.bind_check_argv(record)[:5])
-            self.assertEqual('python3', host.bind_check_argv({'vm_type': 'vz'})[0])
-            host.runtime_epoch = Mock(return_value='a' * 32)
-            # Ownership/map failures are exercised by the standalone helper
-            # regressions in lima_bind_checks_test, not mocked command output.
-            with patch.object(host, 'verify_virtiofs') as mapping_check:
-                host.verify_runtime(record)
-                host.runtime_epoch.assert_called_once_with(record)
-                mapping_check.assert_called_once_with(record)
-
-    def test_linux_virtiofs_reports_the_missing_host_executable(self):
-        host = object.__new__(DockerHost)
-        record = {'vm_type': 'qemu', 'virtiofs_map': {'host_uid': 1000}}
-        with patch('lima.docker_host.shutil.which', return_value=None), \
-                patch('lima.docker_host.os.access', return_value=True):
-            with self.assertRaisesRegex(ValueError, 'qemu-system-x86_64 in PATH'):
-                host.prepare_virtiofs(record)
-        with patch('lima.docker_host.shutil.which', return_value='/usr/bin/qemu-system-x86_64'), \
-                patch('lima.docker_host.os.access', return_value=False):
-            with self.assertRaisesRegex(ValueError, '/usr/libexec/virtiofsd or /usr/lib/virtiofsd'):
-                host.prepare_virtiofs(record)
-
-    def test_old_linux_vm_cannot_bypass_mapping_with_legacy_record(self):
+    def test_plain_virtiofs_uses_container_root_and_guest_user_bind_checks(self):
+        runtime = object.__new__(Docker)
+        self.assertEqual((0, 0), runtime.host_bind_identity())
         host = object.__new__(DockerHost)
         host.runtime_epoch = Mock(return_value='a' * 32)
-        host.guest = Mock()
-        with self.assertRaisesRegex(ValueError, 'predates UID mapping'):
-            host.verify_runtime({'vm_identity_source': 'guest-machine-id', 'mount_type': 'virtiofs'})
-        host.guest.assert_not_called()
+        record = {'vm_identity_source': 'guest-machine-id', 'mount_type': 'virtiofs'}
+        host.verify_runtime(record)
+        host.runtime_epoch.assert_called_once_with(record)
+        self.assertEqual('python3', host.bind_check_argv(record)[0])
+        self.assertEqual('--defer-access', host.bind_check_argv(record)[-1])
+
+    def test_start_uses_standard_lima_environment(self):
+        host = object.__new__(DockerHost)
+        record = {'phase': 'ready', 'instance': 'sandbox-host-docker'}
+        host.record = Mock(return_value=record)
+        host.machine = Mock()
+        host.verify_runtime = Mock()
+        with patch('lima.docker_host.command') as command:
+            self.assertIs(record, host.start())
+        command.assert_called_once_with('limactl', 'start', '--tty=false', 'sandbox-host-docker')
 
     def test_admitted_runtime_does_not_recheck_service_for_commands_or_metadata(self):
         runtime = backend()
@@ -748,6 +721,16 @@ class DockerRuntimeTest(unittest.TestCase):
                         self.assertEqual(runtime.build_platform(), 'linux/' + expected)
                     query.assert_called_once_with('/owned/sock/docker.sock', '/info', ['docker', 'info'])
                     host.verify_runtime.assert_called_once_with(host.record.return_value)
+
+    def test_relocated_lima_directory_keeps_the_recorded_engine_socket(self):
+        host = self.admission_host('/recorded')
+        host.machine.return_value = {'dir': '/resolved-symlink-target'}
+        info = {'ID': 'owned-engine', 'SecurityOptions': ['name=rootless'],
+                'OSType': 'linux', 'Architecture': 'aarch64'}
+        with patch('docker_runtime.DockerHost', return_value=host), patch(
+                'docker_runtime.inspect_docker', return_value=info) as query:
+            Docker(Path('/owned'))
+        query.assert_called_once_with('/recorded/sock/docker.sock', '/info', ['docker', 'info'])
 
     def test_separate_runtime_admissions_bind_their_own_engine_platform(self):
         first_host = self.admission_host('/first', 'first-engine')

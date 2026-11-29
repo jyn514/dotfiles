@@ -187,6 +187,10 @@ class ContainerRuntime:
     nonrecursive_bind = 'bind-nonrecursive=true'
     environment_file_in_guest = False
 
+    def host_bind_identity(self):
+        """Return the container identity that owns ordinary host bind contents."""
+        return os.getuid(), os.getgid()
+
     def builder_image(self, reference):
         return digest(reference)
 

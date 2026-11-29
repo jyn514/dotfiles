@@ -261,6 +261,11 @@ class Docker(VMRuntime):
     host_loopback_access = True
     nonrecursive_bind = 'bind-recursive=disabled'
 
+    def host_bind_identity(self):
+        # Rootless Docker maps container root to the Lima user that owns plain
+        # virtiofs shares, preserving host ownership without a custom UID map.
+        return 0, 0
+
     def __init__(self, state, *, recovery=False):
         self.host = DockerHost(state)
         self.record = self.host.record()
@@ -277,16 +282,14 @@ class Docker(VMRuntime):
     def check_binds(self, sources):
         if self.recovery:
             raise RuntimeError('Docker recovery permits inspection and cleanup only')
-        # Construction already checked engine identity, service policy readiness,
-        # and UID mapping. Like ordinary Docker commands, later bind checks use
+        # Construction already checked engine identity and service policy readiness.
+        # Like ordinary Docker commands, later bind checks use
         # this admitted runtime, not another admission poll for every batch.
         return self.host._check_bind_sources(self.record, sources)
 
     def verify_identity(self):
         """Recovery needs the same engine, even when its admission policy is broken."""
-        machine = self.host.machine(self.record)
-        if self.record['socket'] != str(Path(machine['dir']) / 'sock/docker.sock'):
-            raise RuntimeError('Docker socket differs from recorded VM')
+        self.host.machine(self.record)
         if self.record.get('vm_identity_source') == 'guest-machine-id':
             machine_id = self.host.guest(
                 self.record, 'cat', '/etc/machine-id', capture_output=True, text=True,

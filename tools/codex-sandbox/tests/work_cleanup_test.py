@@ -218,6 +218,7 @@ class WorkCleanupTest(unittest.TestCase):
             resource_owner_label=lambda kind: 'owner',
             run=lambda args, **kwargs: SimpleNamespace(stdout=(
                 json.dumps([{'Labels': {'owner': owner}}]) if args[0] == 'volume' else '')),
+            host_bind_identity=lambda: (0, 0),
             inspect_image=lambda image: image,
             workload=workload,
         )
@@ -226,6 +227,7 @@ class WorkCleanupTest(unittest.TestCase):
         cleanup_work_storage(runtime, [self.layout], 'fixture-image', lambda staging: mounts, self.directory)
         options, authority = launches[0]
         self.assertIn(mounts[1], options)
+        self.assertEqual('0:0', options[options.index('--user') + 1])
         self.assertEqual(str(destination), authority[0]['volume'])
         self.assertEqual(str(self.layout.guest_root), authority[0]['root'])
         self.assertFalse(destination.is_relative_to(self.layout.guest_root))

@@ -31,23 +31,16 @@ The Linux path requires a real Docker CLI and Buildx plugin because the setup
 pins both host executables into private state. A Podman alias is rejected; pass
 `--client PATH` to `setup` when the Docker CLI is outside the usual search path.
 It also requires the host `virtiofsd` at `/usr/libexec/virtiofsd` or
-`/usr/lib/virtiofsd`. The launcher maps the host user's UID and GID to the
-corresponding subordinate IDs in the guest (host 1000 → guest 100999 by
-default). Rootless Docker then presents those files to agent UID/GID 1000;
-ordinary guest processes see the subordinate owner. The launcher checks this
-ownership and Docker's namespace map before admitting a sandbox, then runs bind
-preflight as that owner.
-Guest root and container root do not own a private host checkout.
-The `jj` proxy and Codex credential pair therefore run as the mapped agent
-UID/GID on Linux; macOS retains container root. The launcher pre-creates file
-mountpoints inside private Pi state because the rootless guest runtime cannot
-create them beneath a host-owned 0700 bind.
+`/usr/lib/virtiofsd`. Plain VirtioFS presents host files as the Lima user.
+Rootless Docker maps container root to that user, so the agent and every helper
+that consumes a host bind run as container UID/GID 0. Files they create retain
+the host user's ownership. This is container root only: it has neither guest
+root nor host root authority, and each container keeps its existing capability,
+mount, and network restrictions.
 
-Linux VMs created before this mapping need a new VM and state directory;
-`upgrade` cannot change the mount daemon of a running VM. To keep the old VM
-intact while trying the new one, use `--state DIRECTORY` and
-`--instance sandbox-host-docker-NAME` as described below, then point launches
-at that state with `CODEX_SANDBOX_DOCKER_STATE=DIRECTORY`.
+The VM uses Lima's standard QEMU and VirtioFS startup. `limactl start` and the
+lifecycle command below are equivalent for mount identity; no private QEMU or
+VirtioFS wrapper is required.
 
 Setup creates `sandbox-host-docker` with 8 CPUs, 8 GiB RAM, and a 100 GiB disk.
 `./setup sandbox` also selects this VM as the default Docker endpoint through
@@ -124,7 +117,7 @@ Explicit `--share-read PATH` / `--share-write PATH` options replace home sharing
 setup adds its private scratch share automatically.
 
 Each Docker runtime admits the recorded engine once, including service policy
-readiness and Linux VirtioFS UID/GID mapping. Later launcher bind batches reuse
+readiness. Later launcher bind batches reuse
 that admitted runtime; they do not poll service readiness again. Bind checks
 retain canonical-path/share containment, configured share write authority,
 source type, and guest/host file digest equality. They do not predict ordinary
@@ -165,7 +158,7 @@ python3 tools/codex-sandbox/lima/install-autostart.py
 ```
 
 The installer enables and starts `sandbox-host-docker.service` and `agent-build-docker.service` in user systemd when their VMs are provisioned.
-They invoke the existing lifecycle controllers independently, preserving UID mapping and refreshing nested-build connection settings.
+They invoke the existing lifecycle controllers independently and refresh nested-build connection settings.
 The services record this checkout and the current Python and Lima paths; keep them available while enabled.
 They start VMs only; sandbox sessions still start through Pi.
 Inspect failures with `journalctl --user -u sandbox-host-docker -u agent-build-docker`.

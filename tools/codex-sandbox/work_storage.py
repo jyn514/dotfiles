@@ -8,7 +8,6 @@ from contextlib import contextmanager, ExitStack
 from dataclasses import replace
 import fcntl
 import json
-import os
 from pathlib import Path
 import tempfile
 import uuid
@@ -80,8 +79,9 @@ def cleanup_work_storage(runtime, workspaces, image, mount_arguments, scratch):
         with tempfile.TemporaryDirectory(prefix="work-maintenance-", dir=scratch) as staging:
             temporary = Path(staging) / 'tmp'
             temporary.mkdir(mode=0o700)
+            container_uid, container_gid = runtime.host_bind_identity()
             options = ["--network", "none", "--cap-drop=ALL", "--security-opt=no-new-privileges",
-                       "--read-only", "--user", f"{os.getuid()}:{os.getgid()}",
+                       "--read-only", "--user", f"{container_uid}:{container_gid}",
                        "--mount", f"type=bind,src={temporary},dst=/tmp",
                        "--entrypoint", "python3", "--workdir", "/tmp",
                        "--env", "JJ_REAL=/opt/agent-tools/libexec/jj",

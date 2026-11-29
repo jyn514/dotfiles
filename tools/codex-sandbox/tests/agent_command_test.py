@@ -123,7 +123,10 @@ class AgentCommandTest(unittest.TestCase):
 
             resource_paths = launcher["host_pi_resource_paths"](state)
             with mock.patch.dict(build.__globals__, {
-                "OUTER_RUNTIME": SimpleNamespace(nonrecursive_bind="bind-nonrecursive"),
+                "OUTER_RUNTIME": SimpleNamespace(
+                    nonrecursive_bind="bind-nonrecursive",
+                    host_bind_identity=lambda: (0, 0),
+                ),
                 "proxy_flags": lambda: [],
                 "staged_config_path": lambda _state, _role: root / "config",
                 "installed_config_source": lambda _path: root / "installed-config",
@@ -136,9 +139,13 @@ class AgentCommandTest(unittest.TestCase):
                 )
 
             self.assertIn("PI_MODEL_FILE=/home/codex/.pi/agent/runtime-model.json", command)
+            self.assertEqual("0:0", command[command.index("--user") + 1])
             self.assertEqual("bun", command[command.index("--entrypoint") + 1])
             with mock.patch.dict(build.__globals__, {
-                "OUTER_RUNTIME": SimpleNamespace(nonrecursive_bind="bind-nonrecursive"),
+                "OUTER_RUNTIME": SimpleNamespace(
+                    nonrecursive_bind="bind-nonrecursive",
+                    host_bind_identity=lambda: (0, 0),
+                ),
                 "TOOL_WORKER_COMMAND": ("fixture-runtime", "/opt/fixture-worker.mjs"),
                 "proxy_flags": lambda: [],
                 "staged_config_path": lambda _state, _role: root / "config",
