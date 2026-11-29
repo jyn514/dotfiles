@@ -74,7 +74,14 @@ Test the supported forwarding contract through the invoked wrapper, not only its
 
 Default CLI output must be human-scannable.
 Show the action, material inputs, current phase, result, and next action; keep hashes and internal data in receipts or explicit machine-readable output.
-Report failures once, stating what failed, why, cleanup/publication status, and recovery action.
+When asked to quiet a command, first identify what the caller needs to decide after it finishes.
+Keep the evidence for that decision in the default output and move supporting detail to verbose output.
+A shorter list of subprocess results is not a summary.
+
+If a command retries or applies several fixes, summarize the final state: what changed, what still needs action, and what you could not verify.
+Say a problem was fixed only when you have evidence it was present before and absent afterward.
+Include a failed intermediate attempt in the default output only if it explains something still unresolved.
+Report unresolved failures once, stating what failed, why, cleanup/publication status, and recovery action.
 Use stdout for results and stderr for progress or diagnostics.
 Do not describe partial progress or an unknown outcome as completed work; use the failure owner's distinctions when choosing what to report.
 
@@ -86,6 +93,8 @@ Use distinct exit statuses only when callers need to handle those outcomes diffe
 Avoid color-only distinctions and keep redirected results free of progress noise.
 
 Test representative success and failure output as a user-facing contract.
+For example, a dependency updater first fails to patch one package, later fixes it, and leaves a different advisory open.
+From just the default output, can the caller tell which advisory cleared and which still needs action, without rerunning the updater?
 For help changes, exercise the supported help entrypoint in an unprepared disposable environment and check output, exit status, and absence of ordinary effects.
 For noninteractive changes, close or redirect stdin as the supported caller does and verify that execution cannot wait for an unexpected prompt.
 For an automation contract, assert the promised output and statuses through its actual consumer boundary.
