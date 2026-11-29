@@ -10,6 +10,7 @@ import hostBash from "./host-bash.ts";
 import hostOS from "./host-os.ts";
 import skillReferenceAutocomplete from "./skill-reference-autocomplete.ts";
 import instructionIncludes from "./pi-instruction-includes.ts";
+import localTime from "./local-time.ts";
 import lunaCompaction from "./luna-compaction.ts";
 import notifyWhenSettled from "./pi-notify.ts";
 import openRouterOutputCap from "./openrouter-output-cap.ts";
@@ -32,6 +33,7 @@ export default function dotfilesExtensions(pi: ExtensionAPI) {
   contextBreakdown(pi);
   editSuggestions(pi);
   currentDate(pi);
+  localTime(pi);
   detailedReasoning(pi);
   footer(pi);
   hostBash(pi);
