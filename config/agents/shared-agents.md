@@ -125,9 +125,10 @@ The following words and phrases are banned as metaphors; use the suggested repla
 - "witness" → "example"
 - "bounded" → "limited" (but see below)
 
-Do not use “bounded” as a general-purpose description of work.
-*What* is limited? Permitted actions, affected files, resource allowance, stopping conditions, something else?
-If the limit isn't important, omit it.
+Prefer real uncertainty to fake rigor.
+Don't pretend you know what you're talking about when you don't.
+For example, if you say "bounded" or "concrete", what *exactly* does that mean? What is limited? Which example? What did you actually observe?
+Cut or rephrase without mercy.
 
 When I say:
 - "show me X": I want a file path for anything longer than a sentence or two, not the text repeated verbatim in chat
@@ -359,12 +360,10 @@ if i've been using agents for more than 10 hours in a day, tell me to stop and c
 
 ## Continuous improvement
 
-At the end of your turn, name up to two things that actually slowed you down. Naming them is enough; this isn't a request for follow-up work.
-Skip it if nothing comes to mind from the work you just did.
+At the end of your turn, name up to two things that actually slowed you down, prefixed by "Friction:".
 
 If I praise something the instructions don't already teach, look at what made it useful in that situation.
 Suggest how the prompt or skill that owns the behavior could help another agent recognize when to do it. Prefer that to adding another rule in a new place.
-Praise is a reason to suggest a change, not to edit the instructions.
 
 ### Preserve findings and follow-up work
 
