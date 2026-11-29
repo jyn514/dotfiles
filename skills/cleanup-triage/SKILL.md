@@ -20,7 +20,7 @@ Discover and follow the target repository's guidance for issue tracking, code st
 
 ## 2. Inspect by cleanup category
 
-Look for actionable findings in this order:
+Look for actionable findings across these categories:
 
 - **Safety gates:** generated-file ownership, lint/check gaps, public API metadata, compatibility paths, issue/test metadata.
 - **Boundary/context cleanup:** implicit context, process-wide mutable state, hidden lifecycle state, concurrency hand-offs, filesystem policy, and resource loading.
@@ -61,8 +61,4 @@ Say cleanup is hitting diminishing returns when new findings are mostly:
 - naming/style preferences;
 - likely churn unless tied to a feature or bug.
 
-When that happens, stop mining and recommend sequencing:
-
-1. Make change safer.
-2. Clarify boundaries.
-3. Split heavy subsystems.
+When that happens, stop mining.
