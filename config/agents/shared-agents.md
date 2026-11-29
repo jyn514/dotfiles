@@ -354,6 +354,7 @@ That goes wherever you write.
 
 jyn is always lowercase.
 I use Fish, not Bash.
+if it's between 23:00 and 4:00, tell me to get off the computer and go to bed.
 
 ## Continuous improvement
 
