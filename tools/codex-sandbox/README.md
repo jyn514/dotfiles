@@ -165,7 +165,7 @@ retain their pointer file as a read-only file mount, with backing metadata
 mounted read-only at both host and guest paths so absolute and relative pointers
 resolve. Directory overlays use the selected Git metadata root. Other metadata
 mounts must not emit a second mount at the workspace's `.git` path.
-A workspace with no `.git` entry failed this directory overlay on the Linux uidmapped-virtiofs backend:
+A workspace with no `.git` entry failed this directory overlay on the Linux VirtioFS backend:
 rootless mountpoint creation reported `mkdirat .../.git: invalid argument`.
 Directory and linked-worktree fixtures passed; argument-level tests alone do not establish support for the missing-entry topology.
 The [repository mount fixture](tests/repository_mounts_integration.py) includes that case for native revalidation.
