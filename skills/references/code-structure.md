@@ -147,6 +147,18 @@ Do not hide ordinary control flow or error handling in a macro merely to shorten
 
 Before adding a helper, search for existing behavior by its shape and purpose, not just the proposed name.
 Share mechanics when callers have a real shared invariant; superficial similarity does not establish one.
+Two importers implementing the same format can share a validator so that a correction reaches both.
+If they implement independently versioned formats, today's matching rules do not establish that future changes belong to both.
+Keeping those policies separate avoids format-specific branches in a shared helper, but leaves genuinely common corrections to be made in both places.
+The reasons for change, not matching code alone, determine whether consistent corrections outweigh that coupling.[^metz]
+
+A cross-check has a different reason for independence.
+Suppose a parser and its reference checker both call the same field-parsing helper.
+A defect in that helper can make both agree on a wrong answer; sharing has removed the check's ability to reveal that defect.
+An independent decoder or another consumer can supply a different route to the answer, at the cost of another implementation or integration.
+Independence concerns the mistakes the check can expose, not whether every supporting line differs.
+One authoritative format contract can have deliberately independent implementations without creating competing authorities.
+
 A small helper can name a domain concept, isolate effects, or expose a useful contract even with one caller.
 Remove obsolete wrappers, aliases, ignored arguments, and duplicate definitions after moving behavior, subject to required compatibility.
 
@@ -159,8 +171,18 @@ Make optional results, conversions, effects, and failure behavior clear through 
 
 Identify the changes the next editor is likely to make, using the task and existing editing patterns.
 Keep things that change together together, and separate independently changing material from the machinery that interprets it.
-Give each expected change a clear, authoritative editing location that does not require understanding unrelated implementation details.
+Make the editing location and governing contract clear, so the next editor can distinguish a local policy change from one that must reach several consumers.
 Use appropriate native formats and existing mechanisms; avoid speculative abstractions.
+
+An interface can be easy to understand while making later changes unnecessarily difficult.
+For a new record API whose callers need every record but no particular sequence, promising arrival order restricts storage choices for no caller benefit.
+An implementation that yields records sorted by key would meet those callers' needs but violate that promise.
+Leaving order unspecified preserves the implementation choice without an ordering parameter or extension point.
+If arrival order is required, the restriction serves the caller and belongs in the contract.[^parnas]
+
+Keeping a future change affordable differs from implementing a guessed future feature.
+Leaving storage details private can permit a later replacement without building support for several backends now.
+Yagni defers unneeded capabilities while relying on the code remaining easy to change.[^yagni]
 
 Follow one likely next change.
 What understanding can its author reuse, and what must they reconstruct?
@@ -180,7 +202,8 @@ When reviewing, ask: does a small, expected change require tracing or modifying 
 - Move existing implementation bodies behind the selected interface.
   Do not preserve duplicate owners by wrapping legacy entrypoints through imports or subprocesses; retain compatibility only as a thin re-export or remove the old path.
 - After selecting a new owner, search for the old orchestrator and parallel implementations.
-  The refactor is incomplete while two modules can independently make the same decision.
+  The refactor is incomplete while the old and new owners can issue conflicting authoritative decisions.
+  A deliberately independent cross-check verifies the decision rather than competing to own it.
 
 ## Justify new mechanisms
 
@@ -188,19 +211,20 @@ Require a current requirement, independent consumer, reproduced failure, or pre-
 Compare the existing path and the smallest direct solution first.
 Treat every added process, container, network, daemon, cache, store, or lifecycle owner as a design change, even when it is easy to express in code.
 
-Before proposing a new runtime resource, inventory nearby existing owners, including resources on the same trust, connectivity, and ownership path.
-Give each plausible candidate one disposition: `reuse`, `extend`, `reuse when both features are selected`, or `reject`.
-For a rejection, name the concrete requirement the resource cannot meet.
+An existing owner may already supply the required access, identity, and lifetime.
+Suppose a gateway serves one optional feature and can also handle a second feature's requests.
+When both are enabled and can share the connection's lifetime, another sidecar would repeat connection setup and lifecycle work without adding a needed capability.
+Extending the gateway requires a contract and lifetime that work in both feature modes; its absence when the first feature is disabled does not by itself justify two instances when both are enabled.
 
-A conditionally created resource remains a reuse candidate.
-Absence in some modes does not justify a parallel resource in modes where both exist.
-For example, compare extending a gateway only when two capabilities overlap before assigning the second capability its own sidecar.
-Do not design or implement the new resource until every closer existing owner has a supported rejection grounded in concrete required behavior.
+If one feature must retain its connection while the other's gateway restarts, separate instances preserve that isolation at the cost of repeated setup and maintenance.
+The required independence can justify another owner even when some mechanics are the same.
 
 When consumers or required variability remain unclear, use the detailed [complexity-justification checks](complexity-justification.md).
 Do not turn a proposed mechanism into its own requirement.
 
 [^wirth]: Niklaus Wirth, [*Program Development by Stepwise Refinement*](https://web.cs.wpi.edu/~heineman/html/teaching_/CS525_2007/papers/wirth.pdf) (1971), pp. 221 and 223: developing operations and data together, with representation choices constrained by the operations they must support.
 [^dijkstra]: Edsger W. Dijkstra, [*Notes on Structured Programming*, EWD249](https://www.cs.utexas.edu/~EWD/transcriptions/EWD02xx/EWD249/EWD249.html), “On the validity of proofs versus the validity of implementations” and “On understanding programs”: reasoning depends on properties the implementation actually supplies.
-[^parnas]: David L. Parnas, [*On the Criteria To Be Used in Decomposing Systems into Modules*](https://john.cs.olemiss.edu/~hcc/csci555/notes/localcopy/Parnas_Criteria_Decomposing.pdf) (1972), pp. 1055–1056: interfaces can hide design decisions so understanding one module does not require reconstructing the others.
+[^parnas]: David L. Parnas, [*On the Criteria To Be Used in Decomposing Systems into Modules*](https://john.cs.olemiss.edu/~hcc/csci555/notes/localcopy/Parnas_Criteria_Decomposing.pdf) (1972), pp. 1055–1056: interfaces can hide changeable design decisions; an unnecessary ordering promise can exclude an otherwise valid implementation.
 [^naur]: Peter Naur, [*Programming as Theory Building*](https://gwern.net/doc/cs/algorithm/1985-naur.pdf) (1985), reprinted pp. 397–400: knowing a program includes relating it to its purpose, justifying its choices, and adapting it to new demands.
+[^metz]: Sandi Metz, [*The Wrong Abstraction*](https://sandimetz.com/blog/2016/1/20/the-wrong-abstraction): callers' distinct needs can turn shared code into conditional paths; separating them can reveal the responsibilities a better abstraction would serve.
+[^yagni]: Martin Fowler, [*Yagni*](https://martinfowler.com/bliki/Yagni.html): deferring speculative capabilities depends on keeping the code easy to change; refactoring and other work that preserves that ability are not automatically violations of Yagni.

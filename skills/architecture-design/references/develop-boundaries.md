@@ -34,7 +34,9 @@ Use [complexity justification](../../references/complexity-justification.md) for
 Apply the shared [boundary and caller-contract rules](../../references/code-structure.md#distinguish-guarantees-from-details).
 These principles also apply to critique without a full design workflow.
 
-When possible, let one owner decide and pass its result across systems rather than making consumers decide again.
+Give an authoritative selection one owner and pass its result across systems rather than having consumers select again.
+An [independent cross-check or separately evolving policy](../../references/code-structure.md#choose-functions-helpers-and-modules) serves a different purpose; merging it can remove useful error detection or force unrelated changes together.
+
 Expose caller intent rather than callee details, separate policy from effects as declarative data, and group responsibilities by their reasons to change.
 Keep single-consumer policy with its domain owner.
 A coherent lifecycle or shared contract makes a stronger owner than convenient helpers.
