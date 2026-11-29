@@ -24,6 +24,25 @@ For a request crossing services, if logs cannot show which hop stalls, propagate
 Do not add correlation fields, structured formats, or telemetry types merely because the example uses them.
 For human-facing CLI output, follow the [CLI output guidance](../references/cli-design.md#human-output-and-automation); operational telemetry need not replace readable output.
 
+## Which distinctions does the question need?
+
+Suppose a check reports the same lint rule in two files.
+An operator wants to compare violation volume by rule category across runs.
+A metric grouped by a small known set of rule categories combines occurrences into useful totals.
+Giving every source location its own series retains more identity, but adds collection and storage cost without improving that grouping.
+Omitting locations limits recorded detail; it also gives up the ability to name the particular file from that metric.
+
+Now remove the violation in one file and introduce the same violation in a third.
+The total can remain unchanged while a [ratchet's baseline](../ratchet/SKILL.md) must reject the new occurrence under its no-new-debt policy.
+The aggregate can answer the operator's volume question while being insufficient to decide which violations are permitted.
+These are [different observations of the same events](../references/data-and-effects.md#equal-for-which-observer).
+Preserving occurrence identity serves enforcement; discarding it from the metric serves aggregation.
+
+If the operator instead needs to find the file to repair, the aggregate alone no longer answers the question.
+An existing diagnostic may already supply the location; otherwise needed case detail belongs in an appropriately protected inspection path, not an unbounded metric label.
+More detail can make that failure identifiable while increasing collection volume and disclosure; a useful summary accepts the loss of distinctions its question does not need.
+The required observation determines which cost is justified, without requiring metrics, logs, and traces for every task.
+
 ## Make the chosen signals usable
 
 - Select fields that answer the question, using the project's conventions and stable event names where useful.
