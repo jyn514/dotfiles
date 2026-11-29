@@ -1,18 +1,19 @@
 # Refactoring to Expose a Property
 
-"This code has no algebraic shape" is often a fact about how the code is *arranged*
-rather than about what it does. A function that mixes a pure calculation with a database
-write has a property; it just does not have a seam to assert it through. These are possible rearrangements; choose the smallest one justified by the
-requested contract.
+"This code has no algebraic shape" is often a fact about how the code is *arranged* rather than about what it does.
+A function that mixes a pure calculation with a database write may have a property without a convenient seam for asserting it.
 
-Suggest the refactor, name the property it unlocks, and let the author decide. A change
-to production code to make a test possible is their call, not yours — the same rule that
-governs adding a PBT dependency at all.
+A rearrangement can expose a property or make an existing assertion easier to understand.
+For example, returning a sorted list can make a test clearer even though a test can already observe the in-place result.
+That clarity is a real benefit, but changing the API may disrupt callers; an extra abstraction can also add complexity and maintenance.
+An existing observation path can provide the same evidence without those costs.
+
+Choose a rearrangement in light of the requested contract and authorized scope.
+When production changes are outside that scope, suggest the refactor and explain its benefit instead.
 
 ## 1. Extract the pure core
 
-The highest-value one by a wide margin, and the reason most "untestable" code is
-testable. I/O at the edges, calculation in the middle, assert against the middle.
+Separate I/O at the edges from calculation in the middle, then assert against the calculation.
 
 ```python
 # Before: the arithmetic is real but unreachable without a database
@@ -30,14 +31,11 @@ def process_order(order_id: str) -> None:
     db.save(order_id, order_total(order, get_discount_rules()))
 ```
 
-`order_total` now supports invariants (never negative, never above the undiscounted
-total), monotonicity in the discount rate, and an oracle against a reference
-calculation. `process_order` keeps example tests with a mocked `db`, which is the right
-tool for a two-line wrapper.
+`order_total` now supports invariants (never negative, never above the undiscounted total), monotonicity in the discount rate, and an oracle against a reference calculation.
+A mocked `db` can check that `process_order` passes the calculated total to the database; it cannot establish that the real database saves it correctly.
 
-The same move applies to anything whose observable is a side effect: build the message,
-the request, the query object — then send it. Construction is testable; delivery is
-mocked.
+The same move can separate construction of a message, request, or query from its delivery.
+Test construction directly when its content is the concern; a delivery double can check what is sent, while actual delivery behavior needs a test through the real delivery path.
 
 ## 2. Add the missing inverse
 
@@ -56,9 +54,9 @@ interoperability matters: mutually wrong implementations can agree.
 
 ## 3. Structured representation plus a renderer
 
-If an existing parser or native consumer can inspect the constructed string, test
-through it first. Split structure from rendering only when that exposes a needed
-property and is within the authorized production scope.
+If an existing parser or native consumer can inspect the constructed string, test through it first.
+A separate structure can expose a needed property or make assertions clearer, but also adds an abstraction to maintain.
+Weigh that benefit against testing through the existing interface and the cost of changing production code.
 
 ```python
 # Before
@@ -76,9 +74,7 @@ def render(q: Query) -> str: ...
 def parse(sql: str) -> Query: ...   # now render/parse is a roundtrip
 ```
 
-This is pattern 2 wearing different clothes, and it is where escaping bugs live: a
-roundtrip over generated filter values finds quoting errors that no hand-written example
-will.
+This is pattern 2 wearing different clothes, and it is where escaping bugs live: a roundtrip over generated filter values can uncover quoting combinations omitted by the selected examples.
 
 ## 4. Return a value instead of mutating
 
@@ -87,8 +83,8 @@ A returned value may simplify a test, but mutation alone does not require an API
 
 ```python
 def sort_tasks(tasks: list[Task]) -> None: ...      # snapshot before calling
-def sorted_tasks(tasks: list[Task]) -> list[Task]:  # unlocks is_sorted, permutation,
-    ...                                             # idempotence, length preservation
+def sorted_tasks(tasks: list[Task]) -> list[Task]:  # returns a value for the same checks
+    ...                                             # (sorted, permutation, idempotence, length)
 ```
 
 If the mutating signature has to stay, a wrapper that copies and returns is enough for
@@ -96,9 +92,9 @@ the test to have something to hold.
 
 ## 5. Inject the dependency
 
-First check whether an isolated fixture can vary the global, module constant, or environment through the existing interface.
-Use that path when it reaches the required input classes without changing production code.
-Suggest injection when the existing interface cannot safely vary the dependency and a parameter would expose the required property.
+An isolated fixture may vary the global, module constant, or environment through the existing interface.
+When it reaches the required input classes, it can avoid a production change.
+Injection can expose input classes that interface cannot safely reach, or make tests clearer; weigh that benefit against changing the interface.
 
 ```python
 def validate(data: str) -> bool:          return len(data) <= CONFIG.max_length
@@ -110,10 +106,10 @@ Choose these boundaries from the validator's contract.
 
 ## When not to suggest this
 
-- **The rearrangement adds little useful evidence.** If malformed bytes already reach a decoder through its public input,
+- **The rearrangement adds little benefit.** If malformed bytes already reach a decoder through its public input,
   a generated check for documented rejection rather than internal exceptions needs no production rearrangement.
-  No-crash behavior can be part of the requested contract; judge the proposed change by the additional property it exposes,
-  not a universal ranking of property names.
+  No-crash behavior can be part of the requested contract.
+  A clearer test can also justify a change even when it exposes no new property; weigh that clarity against the cost of the rearrangement, not a universal ranking of property names.
 - **The module needs wholesale restructuring.** Say that once, plainly. Twenty
   individually-reasonable suggestions on one file is noise, and it reads as a rewrite
   request rather than a testing recommendation.
