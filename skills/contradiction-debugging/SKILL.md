@@ -5,43 +5,63 @@ description: Investigate failures that seem impossible under the current model o
 
 # Debug apparent contradictions
 
+**What have I observed together, and what am I joining in my head?**
+
+An inferred connection needs its own support, even when the observations are sound.
 Find which premise fails before choosing a repair.
 Start with the disputed event; include related events only when they distinguish explanations.
 Investigation alone does not authorize fixes, live reloads, messages to agents, or external replays.
 
 ## State the contradiction precisely
 
-Write the observation and the rule that appears to exclude it, using the original event or artifact when available.
-Identify the evidence and observation point for each of three claims:
+An apparent contradiction challenges a conjunction, not necessarily the implementation.
+State the observation and excluding rule, using the original event or artifact when available; identify evidence and observation points for three claims:
 
-- The implementation excludes this result under stated conditions.
-- Those conditions held during the failing event.
+- The implementation excludes the result under stated conditions.
+- Those conditions held during the failure.
 - The observation accurately represents the result.
 
-Retain the full scope of a multi-session or multi-process failure; explaining its easiest instance is not enough.
-The unsupported claim determines what to inspect next.
-An unlikely timing, fallback, or model choice remains possible; improbability does not establish an invariant.
-In a nondeterministic system, different outputs alone do not establish different inputs.
+A gap in any of these claims can direct the next inspection.
+Retain the full multi-session or multi-process failure, not merely its easiest instance.
+Unlikely timing, fallbacks, or model choices remain possible; improbability is not an invariant.
+Different outputs in a nondeterministic system need not imply different inputs.
 
-Suppose a process logs an old configuration value while the file contains the new value.
-The file contradicts the log only if this process loaded those bytes and activated them before the operation.
-Track when the bytes reached disk, when the process loaded them, and when they became active after reload, restart, or reboot.
-Inspect the loaded value and activation boundary to distinguish stale process state from a bad file or log.
-A session summary or metadata file may lag the active runtime; verify the live value at the failing boundary before using it as a premise.
-Before ranking changes that share an activation boundary, list each input, the boundary that made it effective, and the symptom it could directly explain.
+A process logs an old value while its configuration file contains the new one.
+The file contradicts the log only if the process loaded and activated those bytes before the operation.
+Disk contents, loaded state, and active state are different observations.
+Trace their reload, restart, or reboot boundaries; verify the live value rather than substituting a lagging summary or metadata file.
+Before ranking changes sharing an activation boundary, list each input, its activation boundary, and the symptom it could directly explain.
 A shared reboot does not make them one cause.
 
 ## Locate the first unsupported connection
 
-Trace the disputed value from its source to the consumer that acted on it, including transformations, cached or persisted copies, fallbacks, and failure paths.
-Locate each decisive observation in its process or session, machine or namespace, resource, and time.
-Check the failing process's executable and configuration where retained evidence permits; today's installation cannot establish what it ran.
-Likewise, a guest installation or limit cannot rule out a failure elsewhere.
+Work back from the symptom, learning the causal path as you go.
+You need a concrete mechanism to explain the result, but need not know it before choosing the next inspection.
 
-Start at the visible symptom and work back to the earliest failed prerequisite on which later symptoms depend.
-When cases differ, find their first divergent branch or boundary.
-A failed load or bind can distinguish causes that the final user-visible breakage cannot.
-Read the producer and consumer around that boundary.
+In a [coverage investigation](https://www.youtube.com/watch?v=P9lmSc4oLFs&t=372s), a report marks a function as having no executable lines, although a call to it is covered.
+Reading how the report is generated reveals a merged profile (`.profdata`), exported to an `.info` file and then rendered as HTML.
+Does the function disappear before or during export?
+If absent from the profile, investigate how the profile was produced; if present there but absent from `.info`, investigate export.
+This locates where that function disappears; it does not establish that the whole profile is correct.
+
+Inspecting the actual export command reveals unfamiliar arguments.
+Its help identifies them as covered executables or object files: the exporter reads compiled binaries as well as the profile.
+Following how those arguments are built reveals that shared libraries (`.so` files) are excluded, although some code under test lives there.
+Code present only in an excluded library can disappear from coverage even when it ran.
+Inlining copies into an included executable changes which functions the report can see.
+The trace gained an input, and that input exposed a mechanism for the missing coverage.
+
+**Which missing fact prevents me from explaining this effect, and where could I learn it?**
+
+An inspection can discover a part or connection needed to form explanations, rather than test an existing candidate.
+Choose it for the fact it could supply and how its possible results would change the next step.
+Producers, transformations, caches, persisted copies, fallbacks, and failure paths are places to look, not a list to exhaust.
+Revise the model as evidence changes which parts and interactions matter.
+
+Measurement validity limits which premise evidence can challenge.
+Locate decisive observations by process/session, machine/namespace, resource, and time.
+Use retained executable/configuration evidence: today's installation, guest state, or guest limits cannot establish what ran elsewhere or historically.
+Compare differing cases at their first divergent boundary and read both producer and consumer there.
 
 Choose evidence by what its observer can see:
 
@@ -50,57 +70,74 @@ Choose evidence by what its observer can see:
 - A rendered tool call may abbreviate an argument that differs in the raw record.
 - An agent's quotation of its instructions is a report, not a capture of its received request.
 
-Keep reports as evidence with those limits, rather than treating them as direct captures or fabrication.
-When observations disagree, prefer a capture at the last observable boundary before consumption.
-Verify coverage of the relevant event, field, and ordering before interpreting an empty or successful capture.
+Keep reports as limited evidence, not direct captures or presumed fabrication.
+When observations disagree, prefer the last observable boundary before consumption.
+Check event, field, and ordering coverage before interpreting an empty or successful capture.
 Pair input and action from the same operation where possible.
 A correct request in one operation and a bad action in another do not establish a correct-input/bad-action pair.
 
-## Choose a check that separates explanations
+## Choose the next check
 
-Keep a small set of mechanisms that fit the event, including a mistaken premise or measurement when plausible.
-Keep related defects separate until evidence connects them to the event.
-For each serious candidate, identify the cheapest observation that would contradict it.
-Choose an available check that separates the leading explanations instead of extending the candidate list.
-Use work-selection before adding another substantive diagnostic round.
+A check can reveal part of the causal path or distinguish explanations about it.
+Causal identification depends on which explanations a comparison separates.
+When you have candidate explanations, keep a small set fitting the event, including faulty premises or measurements.
+For that set, identify each serious candidate's cheapest contradicting observation, then choose an available check separating the leading explanations.
+Leave unrelated defects separate.
+Use [work-selection](../work-selection/SKILL.md) before another substantive diagnostic round.
 
-When two plausible changes precede failure, test an off-diagonal case before blaming either.
-For example, run the old binary with the new configuration rather than comparing only the old and new pairs.
-If it produces the same failure, the upgrade is not a necessary trigger; if it succeeds, the upgrade or an interaction remains plausible.
-The reverse pairing or another cheap split may separate the candidates better.
-Choose the smallest case whose outcomes would change which explanation survives.
+For example, a binary upgrade and configuration change give two variables:
 
-When tests pass but the failure persists, inspect what they replace, omit, or assume at the disputed boundary.
-Component success need not survive composition, and a test of a proposed fix need not explain the incident.
-Trace the failing operation before extending the fix; reproduce it on the unchanged implementation when feasible.
+| | Old configuration | New configuration |
+|---|---|---|
+| **Old binary** | Old/old | Old/new |
+| **New binary** | New/old | New/new |
 
-Before a live probe or replay, check authorization for the actor, target, mutation, and external destination.
-Historical approval and another agent's permission do not grant new authority.
-Use disposable state; copied credentials can still rotate or invalidate a shared server-side grant.
-Bound instrumentation by target, fields, count or duration, and cleanup condition.
-Collect distinguishing data rather than entire transcripts or credentials by default.
+Comparing only the diagonal, old/old against new/new, confounds their effects: both variables changed.
+The off-diagonal cells show the mixed pairings.
+More variables add axes: imagine a tensor of possible combinations.
+Use the picture to notice missing comparisons, not to require every cell; new evidence may reveal a variable the picture omits.
+
+An old-binary/new-configuration case can help: reproducing the disputed failure shows that the upgrade is not necessary to produce it.
+Success leaves the upgrade or an interaction plausible; a different failure needs its own interpretation.
+The reverse pairing or another cheap split may distinguish more.
+Establish the effective state reached, not merely the nominal inputs.
+If only the new binary fails to activate the configuration, that failure can itself support an upgrade-dependent mechanism.
+Successful activation is required only for conclusions that assume it.
+
+Passing component tests may omit, replace, or assume the disputed boundary; composition can still fail.
+Trace the original operation before extending a fix; reproduce it on the unchanged implementation when feasible.
+A test of a proposed fix need not explain the incident.
+
+Before live probes or replays, check authority for actor, target, mutation, and external destination.
+Historical approval or another agent's permission does not grant new authority.
+Use disposable state; copied credentials can still rotate or invalidate shared server-side grants.
+Limit instrumentation by target, fields, count or duration, and cleanup condition; collect distinguishing evidence rather than whole transcripts or credentials by default.
 
 ## Interpret replays without rewriting history
 
-Distinguish an exact captured request from a reconstruction using historical messages and current machinery.
-Identify differences that could affect the disputed behavior, such as instructions, versions, state, truncation, model, or serialization.
-Use the actual consumer interface when practical: a substitute may test a different contract.
-For agent requests, inspect final instructions and proposed action together; quoting a path and trying to read it test different behavior.
+Historical reconstruction is an inverse problem: several histories can fit surviving observations.
+A successful reconstruction does not select which history occurred.
 
-Current success establishes that the tested path works now; a successful reconstruction establishes that its reconstructed conditions can succeed.
+Distinguish an exact captured request from historical messages reconstructed through current machinery.
+Identify consequential differences: instructions, versions, state, truncation, model, serialization.
+Use the actual consumer interface when practical; substitutes can exercise another contract.
+For agent requests, inspect final instructions and proposed action together: quoting a path and trying to read it test different behavior.
+
+A reconstruction now logging the new value shows that its conditions can succeed.
+Current success establishes that the tested path works now.
 Neither establishes the historical cause, disproves the report, or demonstrates a fix without evidence of a relevant change.
 A synthetic failure establishes a possible mechanism; check whether its triggering conditions existed in the incident.
 Retain failed experiments and inspect their failures before replacing the setup.
 
 ## Finish at the strongest supported conclusion
 
-Report the observed failure, explanations eliminated within their tested scope, and remaining discriminating evidence.
-Distinguish a reproduced cause, a supported but unconfirmed mechanism, current success with historical cause unresolved, and insufficient evidence.
+Report the failure, explanations eliminated within tested scope, and remaining discriminating evidence.
 Separate observations, textual reasoning, and untested hypotheses.
-Withdraw claims contradicted by new evidence and reassess the next action.
-After an authorized fix or workaround, re-check the original symptom before carrying the diagnosis forward.
-If it survives, demote that cause and reopen the explanation; partial improvement may identify a contributor without explaining the incident.
+Distinguish reproduced cause, supported but unconfirmed mechanism, current success with historical cause unresolved, and insufficient evidence.
+Withdraw contradicted claims and reassess the next action.
+After an authorized fix or workaround, re-check the original symptom; if it persists, demote the cause and reopen the explanation.
+Partial improvement can identify a contributor without explaining the incident.
 
-When the original request, state, or timing is irrecoverable, stop trying to prove it from later success.
-Preserve useful findings in the project's established tracker and identify the smallest capture needed on recurrence.
+When historical request, state, or timing is irrecoverable, stop trying to prove it from later success.
+Preserve useful findings in the established tracker and identify the smallest capture needed on recurrence.
 Remove temporary instrumentation and verify cleanup; leaving a future capture armed requires authorization.
