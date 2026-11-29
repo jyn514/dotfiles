@@ -42,7 +42,7 @@ Use [work-selection](../../skills/work-selection/SKILL.md) for priority comparis
 When assigned, the [strategist](pi-codex-subagents/agents/strategist.md) owns overall next-work priority.
 Give it the original task, motivation, corrections, current evidence, and permitted effects rather than prescribe its next action.
 Include a complete path to a current use example when available so ignored files remain reachable.
-All callers follow delegation's [fresh-task rule](../../skills/delegation/SKILL.md#before-assigning-a-worker), including bounded-helper callers and coordinators.
+All callers follow delegation's [fresh-task rule](../../skills/delegation/SKILL.md#explicit-local-protocols), including bounded-helper callers and coordinators.
 Investigation and recommendations do not activate autonomous execution or grant implementation permission.
 The former `goal-scout` template is removed; its comparative reasoning belongs to the strategist.
 Separately packaged goal continuations route through autonomous-work and do not select the team's technical strategy.
@@ -68,7 +68,7 @@ The specialized templates are:
 - [`builder`](pi-codex-subagents/agents/builder.md): creation and integration, questioning unnecessary implementation assumptions and restrictions.
 - [`archivist`](pi-codex-subagents/agents/archivist.md): sourced reconciliation of current instructions, decisions, ownership, status, and evidence; not policy selection or technical acceptance.
 
-Use the [self-contained assignment procedure](../../skills/delegation/SKILL.md#give-a-self-contained-assignment) for common packet requirements; each advertised role hint names its specific inputs.
+Use the [self-contained assignment procedure](../../skills/delegation/SKILL.md#information-asymmetry-lossy-compression-and-verification) for common packet requirements; each advertised role hint names its specific inputs.
 The templates supply stable procedures.
 Select the named `agent_type` explicitly rather than rely on generic or skill-based routing.
 These role templates omit model and thinking defaults, so omitted caller settings inherit from the parent.
@@ -79,7 +79,7 @@ Thinking remains independent and follows caller, template, then parent precedenc
 Strategist replaces the former detective template; callers must select `strategist`.
 Historical detective reports and the detective-only commit retain their original names.
 All templates, including `parent`, `luna`, and `archivist`, allow bounded supporting helpers within the assignment's authority and resource limits.
-Delegation's [shared procedure](../../skills/delegation/SKILL.md#before-assigning-a-worker) governs helper selection and coordination.
+Delegation's [shared procedure](../../skills/delegation/SKILL.md#explicit-local-protocols) governs helper selection and coordination.
 The caller retains its assigned judgment, integration, and acceptance; permission to use helpers does not require them.
 For example, a builder can give Luna a caller inventory while keeping implementation and consumer checks.
 Instruction ownership:

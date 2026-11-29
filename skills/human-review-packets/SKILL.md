@@ -41,7 +41,7 @@ If a decision still requires jyn's judgment or authority, ask her as the fallbac
 If a strategist is unavailable, explain the unavailability and ask jyn as the fallback.
 Do not skip consultation because you expect the question to require human judgment or expect the strategist to be unhelpful.
 A builder's findings or the caller's own comparison do not substitute for this consultation.
-Follow delegation's [one-off strategist lifecycle](../delegation/SKILL.md#before-assigning-a-worker).
+Follow delegation's [one-off strategist lifecycle](../delegation/SKILL.md#explicit-local-protocols).
 Simple preferences, routine confirmations, and missing-fact questions remain outside this requirement.
 
 Before asking jyn a question, imagine plausible follow-up questions she could ask about its premises: “Why is that necessary?”, “Didn't we already decide this?”, or “Why doesn't the existing mechanism handle it?”

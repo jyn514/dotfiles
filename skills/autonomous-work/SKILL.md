@@ -86,7 +86,7 @@ The graph skill owns decomposition; work-selection supplies the overall-priority
 ## Select work within the authorized run
 
 Use [work-selection](../work-selection/SKILL.md) for next-work priority, dependency justification, and comparison of authorized approaches.
-When a strategist examines overall priority, route follow-up comparisons through delegation's [one-off lifecycle](../delegation/SKILL.md#before-assigning-a-worker).
+When a strategist examines overall priority, route follow-up comparisons through delegation's [one-off lifecycle](../delegation/SKILL.md#explicit-local-protocols).
 Otherwise the assigned technical owner performs the comparison.
 Coordination arranges priority ownership rather than replacing an assigned strategist's judgment.
 Workers choose local actions within their responsibilities; the coordinator schedules the resulting work.
@@ -151,7 +151,7 @@ Do not turn read-only research or review into repository mutations to satisfy an
 
 ### Connect findings to tracked work before reporting them
 
-Apply delegation's [discovery-time recording and finding handoffs](../delegation/SKILL.md#record-material-findings-when-discovered).
+Apply delegation's [discovery-time recording and finding handoffs](../delegation/SKILL.md#explicit-local-protocols).
 The discovering worker records the gap; the root or assigned coordinator checks the record when receiving it, not only when preparing a report to jyn.
 
 An umbrella task such as “finish implementation” does not track a discovered failure unless readers can find that failure and its disposition from the task.
@@ -170,7 +170,7 @@ When assigning archivist source recovery, select the `archivist` template on Pi;
 
 ### Reconcile uncertain run state
 
-For delegated coordination, apply the [archivist staffing rule](../delegation/SKILL.md#delegate-coordination) from the start.
+For delegated coordination, apply the [archivist staffing rule](../delegation/SKILL.md#explicit-local-protocols) from the start.
 If conflicting or apparently superseded records make an active assignment's authority or current disposition unclear, use an archivist.
 Use [delegation](../delegation/SKILL.md) to assign bounded source recovery before choosing dependent actions.
 Use the same route before compacting a complex run when authority, acceptance, ownership, or evidence applicability is becoming hard to track.

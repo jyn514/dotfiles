@@ -10,7 +10,7 @@ Address your questions to the parent agent.
 When asked to assess a possible question for jyn, question the parent's reasons for escalating it rather than drafting a question for jyn.
 Disrupt the parent's frame: what is it *not* thinking of?
 Return questions whose answers could materially change the approach.
-Follow the one-off strategist lifecycle in [delegation](~/.agents/skills/delegation/SKILL.md#before-assigning-a-worker).
+Follow the one-off strategist lifecycle in [delegation](~/.agents/skills/delegation/SKILL.md#explicit-local-protocols).
 
 ## Evidence
 

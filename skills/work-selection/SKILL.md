@@ -5,194 +5,138 @@ description: Reassess the next action or an existing recommendation when follow-
 
 # Work selection
 
-Choose work by what it contributes to the requested outcome from the current state.
-A supporting step can succeed while the original obstacle remains: a document renders and its links resolve, but a reader still cannot work out how to begin.
-Compare complete routes to the useful result, including delivery and verification.
+Choose by contribution to the requested outcome, within [decision authority](~/.agents/shared.md#before-selecting-a-substantial-approach).
+A rendered README can still leave its reader unable to begin.
+Use the [actual-use judgment](~/.agents/shared.md#trace-a-proposed-change-through-actual-use); name missing evidence rather than inventing a failure.
+The direct owner compares actions unless priority is assigned elsewhere; see [Responsibilities](#responsibilities).
 
-Work within the user's authorization and the shared [decision-authority rule](~/.agents/shared.md#before-selecting-a-substantial-approach).
-The direct task owner compares actions unless priority is assigned elsewhere; in a team, read [Responsibilities](#responsibilities) before taking up the comparison.
+## Opportunity cost, marginal analysis, sunk costs
 
-## Follow the activity through the evidence
-
-Use the [shared actual-use judgment](~/.agents/shared.md#trace-a-proposed-change-through-actual-use) to identify what someone is trying to do, what already works, and what still prevents a useful result.
-A successful intermediate operation matters only through its contribution to that result.
-If an actual example is unavailable, name the evidence gap rather than inventing a failure.
-
-Consider a user who needs an importer to read CSV from a network response, including quoted fields containing commas.
-An agent plans a regression test through a fixture server, but the server does not start and fixing it appears to require a process manager.
-The server is a chosen way to exercise the importer; correct network import is the user's outcome.
-A working process manager might make the test runnable, yet leave the import bug untouched.
-Before adding it, compare that route with what the existing importer can already do.
-
-Suppose the importer also accepts a local file, and a saved response body imported through that supported input splits `"a,b"` into two fields.
-That result gives a route to investigating the failure without the fixture server; it does not yet identify which part of the import code is at fault.
-A correction that makes the file import produce one field supplies early evidence, but it does not establish that network import works.
-The route to the full result still includes exercising the required network operation and its acceptance conditions.
-A smaller check can remove a dependency from the next diagnostic without removing the user's requirement from delivery.
-
-Now change the evidence: the same response body imports correctly from a file but splits the field when fetched over the network.
-The file check no longer reproduces the reported failure, so extending that check alone would leave the consequential difference unexplored.
-The difference points to something on the network path, so a test through that path becomes more valuable.
-Compare repairing the fixture with other supported ways to exercise network import, including their remaining setup and verification costs; the changed observation does not by itself prove which network component is at fault.
-If the required network check needs the fixture and no less costly route can establish it, repairing the fixture may be worth its cost.
-
-The same proposed step can therefore lose or win as the evidence changes.
-The deciding question is not whether the step can be made to work, but what it would establish about the remaining obstacle and what the alternatives would still leave to do.
-Existing implementation, established patterns, and representative results can support a comparison without a new trial.
-Approval establishes permission, not usefulness; prior investment does not show that a route works.
-Repair an obvious mechanical failure directly when it restores an understood path without adding a mechanism or assumption.
-A growing workaround needs comparison even when earlier steps succeeded.
-
-## Compare complete routes
-
-Compare continuing with the strongest credible alternative before elaborating more supporting work.
-Include implementation, coordination, integration, delivery, and verification in the remaining cost.
-Each route must meet the full outcome, required compatibility, and acceptance evidence; moving an obligation to another owner or stage does not remove it.
-When a smaller route falls short, identify the missing behavior rather than treating unrelated bugs or hypothetical failures as prerequisites.
-
-The CSV case distinguishes an outcome from one way of testing it.
-The same distinction changes other choices: a stale file left by an upgrade can call for one authorized cleanup, while a file recreated by each supported setup points toward its recurring producer.
-An existing operation may already provide the needed capability, making a new coordinating workflow unnecessary.
-And a constraint chosen for a tool or draft can create dependencies that the user's task does not require; see [how a tool limitation becomes a user's obligation](../references/common-misconceptions.md#when-a-tools-limitation-becomes-the-users-obligation).
-Cite sources for consequential constraints and distinguish required outcomes from selected mechanisms.
-
-Give competing routes comparable treatment, including their scope limits, supported advantages, and equivalent opportunities for repair.
-A fixed-sample review with a stopping condition does not become open-ended because a competing repair has a clear test.
-Compare expected contribution and remaining cost, not certainty of completing a step against uncertainty about its usefulness.
-Use existing evidence and rough estimates rather than invented scores or probabilities.
-A source/table/test disagreement establishes a discrepancy, not which component is wrong or what a generator repair will improve.
-
-### Example: a chosen single-file constraint
-
-A user permits an introductory README with supporting documents.
-The writer chooses one file, keeping migration records and every configuration option after a stronger introduction.
-More prose passes improve passages without making the whole satisfying to follow.
-Compare that route with an introduction linked to a migration record and option reference: the single-file constraint belongs to the writer, not the user.
-
-For authorized extraction and navigation changes, use [reorganize-docs](../reorganize-docs/SKILL.md).
-Keep prerequisites, hazards, and limitations needed for the introductory action beside it.
-Create or verify the supporting pages; invented links do not preserve access.
-Read the introduction alone, then follow its routes to check later tasks.
-The desired result is a better reader experience, not fewer README words or more files.
-
-### Find the deciding difference
-
-A fixed sample of unchecked outputs may reveal reusable corrections; a certain repair may have no demonstrated effect on their use.
-If the defect blocks the required workflow, the repair can win instead.
-Scope limits and measurements matter through contribution or cost; research earns priority when it can change a consequential decision.
-
-Check the premise deciding the ranking.
-Does a governing requirement demand the guarantee, or only the design you chose?
-What observed fact rules out the strongest competitor?
+Opportunity cost includes the strongest useful alternative delayed by continuing.
+Marginal analysis compares future gains and remaining costs; past effort is sunk, but reusable work, evidence, and outstanding obligations still affect that comparison.
 Would the remaining costs and evidence favor this route if you had not started it?
-If corrected evidence removes the reason for a preference, reconsider the ranking rather than preserving it with a caveat.
-Continuing can win; do not invent an alternative merely to force a change.
+Count implementation, coordination, integration, delivery, and verification.
+Moving an obligation to another owner or stage does not eliminate it.
 
-## Reconsider a recommendation
+Competing routes must meet the same full outcome, compatibility requirements, and acceptance conditions.
+When a smaller route falls short, identify the missing behavior rather than treating unrelated bugs or hypothetical failures as prerequisites.
+Give competing routes comparable treatment, including their scope limits, supported advantages, and equivalent opportunities for repair.
+A fixed-sample review is not open-ended merely because a competing repair has a clear test.
+A review may reveal reusable corrections, while an easy-to-verify repair may have little effect on use.
+A defect that blocks the required workflow can reverse that ranking.
+Certainty that a step can finish does not establish its contribution.
+Use evidence and rough estimates, not invented scores or probabilities.
+Continuing can win; no alternative needs inventing to force a change.
 
-Use this comparison before endorsing a replacement when follow-up discussion calls an existing recommendation into question.
-A factual clarification or explanation of an unchanged recommendation needs no new selection exercise.
+## Value of information; causal discrimination
 
-1. Identify what the message establishes: a question, corrected fact, preference, or requirement.
-   Do not infer a preference from a question or turn a suggested alternative into a requirement.
-2. Recover the intended outcome and the deciding reason for the current recommendation.
-   Identify which premise the new information changes; a flaw in the explanation need not invalidate the design.
-3. Compare the complete replacement with the current route before endorsing it.
-   Account for responsibilities the old route fulfilled, including work moved to another owner or stage.
-   Moving a cost does not eliminate it, and a smaller proposal must still meet the full outcome.
-4. Retain, qualify, or replace the recommendation according to that comparison.
-   Explain the deciding difference when the recommendation changes; do not preserve a bad choice merely for consistency.
+The value of a diagnostic depends on which decision its possible results could change.
+A user needs an importer to read network CSV, including quoted fields containing commas.
+A planned regression test uses a fixture server that will not start; fixing it appears to require a process manager.
+Making the server run could enable the test while leaving the import bug untouched.
+Compare that setup with what the importer can already do.
+
+Suppose the importer also supports local files, and importing the saved response body splits `"a,b"` into two fields.
+This reproduces a failure without the server, not its cause, and allows investigation to begin without that setup.
+Making file import produce one field supplies early evidence; delivery still requires the network operation and its acceptance conditions.
+A smaller diagnostic removes a dependency from investigation, not a requirement from delivery.
+
+Change the observation: the same bytes work from a file but fail over the network.
+The file check no longer reproduces the reported failure, so more file-only checks leave the consequential difference unexplored.
+A network-path check becomes more valuable, though the contrast does not identify which component is wrong.
+Compare repairing the fixture with other supported ways to exercise network import, including their setup and verification costs.
+Repairing the fixture can win if no less costly supported route can establish the required network result.
+The same proposed step can lose or win as the evidence changes.
+
+Name the unmet requirement, the decision a proposed check can change, and the results that would change the next action.
+Compare observation with expectation before extending the approach.
+Existing implementation, patterns, or evidence may suffice without another trial.
+Restore an understood path's obvious mechanical failure directly; a growing workaround needs comparison even when earlier steps succeeded.
+
+Missing historical artifacts need not prevent a current baseline/candidate comparison from the same explicit inputs.
+Recover source selection and provenance; retain historical reproduction when required or when a fresh comparison cannot isolate the change.
+Leave unsupported historical claims unverified.
+
+## Belief revision and chosen constraints
+
+When follow-up challenges a recommendation, first distinguish a question, corrected fact, preference, and requirement.
+A question does not establish a preference, and a suggested alternative does not establish a requirement.
+Recover the intended outcome and deciding reason for the current recommendation, then locate which premise changed; a flawed explanation need not invalidate its design.
+Compare the complete replacement with the current route, including responsibilities the old route fulfilled.
+Retain, qualify, or replace the recommendation according to that comparison; if corrected evidence removes the reason for a preference, revise the ranking rather than attaching a caveat.
+A source/table/test disagreement establishes a discrepancy, not which component is wrong or what repairing it would improve.
 
 For example, a short coding entrypoint supplies common obligations and routes to detailed guidance.
 A question about its hidden topic triggers suggests advertising separate skills in the catalog.
 Before recommending removal of the entrypoint, account for how an ordinary edit still receives the common obligations.
-If the separate-skills design still needs a common read, compare that complete loading path rather than crediting it with eliminating the read.
+If separate skills still need a common read, compare that complete loading path rather than crediting it with eliminating the read.
 The comparison may support either design; the question alone settles neither.
 
-Keep this reasoning in the working context and answer the question directly.
-Do not turn every follow-up into a checklist report or ask the user to restate goals already established.
+Cite sources for consequential constraints.
+A stale upgrade artifact may need one authorized cleanup; an artifact recreated by supported setup points toward its recurring producer.
+The same distinction separates a user's requirement from a chosen tool's limitation; see [mechanisms mistaken for requirements](../references/common-misconceptions.md#when-a-tools-limitation-becomes-the-users-obligation).
 
-## Make the next check useful
+A user permits an introductory README with supporting documents, but the writer chooses one file and keeps migration records and every configuration option after the introduction.
+More prose passes can improve individual passages without making the whole easier to follow.
+Compare that route with an introduction linked to a migration record and option reference: the single-file constraint belongs to the writer, not the user.
+For authorized [extraction and navigation changes](../reorganize-docs/SKILL.md), keep prerequisites, hazards, and limitations beside the introductory action.
+Create or verify supporting pages; read the introduction alone and follow its routes to later tasks.
+Fewer words or more files do not establish a better reader experience.
 
-Connect the proposed supporting step to an unmet requirement and the dependency it addresses.
-For uncertain work, say what it should resolve and which results would change the next action.
-Compare the result with that expectation before extending the approach.
+## Critical paths and feedback latency
 
-Missing historical artifacts need not block measuring a current change.
-A fresh baseline and candidate built from the same explicit inputs may answer that question.
-If so, recover the source selection and provenance needed for the comparison, not exact historical build identity.
-Leave unsupported historical claims unverified.
-Retain historical reproduction when required or when a fresh comparison cannot isolate the change; identify the missing evidence.
+Feedback latency limits how soon evidence can correct the next decision.
+The CSV diagnosis can have a critical path through fixture repair, network reproduction, and the next correction.
+Reproducing the failure through file input can let correction begin before fixture repair finishes.
+When only network input fails, that shortcut no longer supplies the needed evidence.
 
-### Keep feedback fast
+A healthy 45-minute acceptance run can make publication wait without requiring every independent edit to wait too.
+Preserving its exact candidate separately has isolation and integration costs; compare those with the useful work the separation permits.
+Smaller checks guide development; they do not replace required full-population or end-to-end acceptance.
 
-Before a costly check, identify the decision its possible results can change and when they should arrive.
-Aim for actionable development feedback within about two minutes unless the user or task sets another budget.
-This is a reconsideration threshold, not a command timeout or permission to weaken acceptance.
+Before a costly check, identify its decision and expected feedback time.
+Aim for actionable development feedback within about two minutes unless the task or user sets another budget.
+This is a reconsideration threshold, not a command timeout or weaker acceptance.
 
-Before repeating uncertain work, try a small representative case that can challenge the assumption behind it.
-State what would justify expanding, revising, or stopping, and check the intended outcome rather than completion of steps.
-For a caller migration, exercise the uncertain compatibility behavior through its intended consumer.
-For a prose rewrite, have a fresh reader follow a complete workflow; easier scanning alone does not establish a useful explanation.
+On loading during a slow loop, or after a latency correction, identify the delay and choices keeping it on the critical path.
+Compare continuing, stopping with evidence preserved, and isolating development from the running check.
+Hold only conflicting mutations; reuse existing facilities.
+Do not automatically stop acceptance or circumvent an unexamined constraint.
+
+Before repeating uncertain work, use a representative case that challenges its assumption and establishes whether to expand, revise, or stop.
+For migrations, exercise uncertain compatibility through the intended consumer; for prose, a fresh reader following a complete workflow establishes more than easier scanning.
 Reuse applicable evidence for established work.
 
-On loading this skill during a slow loop or receiving a feedback-latency correction, identify the delay and choices keeping it on the critical path.
-Compare continuing, stopping with evidence preserved, and isolating development from the running check.
-Judge remaining cost and useful results, not sunk time.
-
-For example, a required acceptance run takes 45 minutes and needs unchanged source bytes.
-Copying its candidate and later integrating changes costs something, but so does blocking development for 45 minutes while producing receipts.
-Compare those costs and find a smaller intended-consumer check to guide the next edit.
-Keep required full acceptance; preserve its candidate independently when that permits useful authorized work.
-Expected, progressing execution can still give feedback too slowly.
-
-Small checks guide development; they do not replace required full-population or end-to-end acceptance.
-When feedback will take longer, compare a representative workload, targeted consumer check, and different approach.
-Isolate slow acceptance when the useful work it permits outweighs isolation and integration costs.
-Hold only conflicting mutations and reuse existing facilities rather than adding workflow obligations unnecessarily.
-Do not automatically stop acceptance or route work around an unexamined constraint.
-
-Reassess when the feedback budget passes without a decision-changing result, or several minutes produce only preparation, reports, or receipts.
-Choose the nearest useful outcome check or change the approach instead of adding another supporting round.
-Long checks remain appropriate when smaller checks cannot settle the decision and the cost is justified.
-Use [performance-investigation](../performance-investigation/SKILL.md) to diagnose execution cost or resource behavior; healthy execution does not settle priority.
-
-## Choose and act
-
-For a substantive recommendation, explain why it wins against the strongest available alternative, including continuing current work.
-Name the deciding difference in contribution or remaining cost and its evidence or explicit assumption.
-A finding, completed batch, or investigator's report does not itself establish priority.
-Missing evidence is not demonstrated failure, and investigation need not justify follow-up work.
-
-Continue when the existing approach wins.
-Keep comparisons in working reasoning by default and explanations within recommendations, not routine checklists, prediction ledgers, or separate reports.
-When abandoning a route, remove its prerequisites without claiming its unmet criteria passed.
-
-Use [creative-inquiry](../creative-inquiry/SKILL.md) when framing remains uncertain, or [design alternatives](../architecture-design/references/alternatives.md) for a genuine software-design fork, not as default phases.
+Reassess when the feedback budget passes without a decision-changing result, or several minutes yield only preparation and receipts.
+Choose a useful outcome check or change approach rather than add another supporting round.
+Long checks remain appropriate when smaller ones cannot settle the decision and their cost is justified.
+[Performance investigation](../performance-investigation/SKILL.md) diagnoses execution cost; healthy execution does not establish priority.
 
 ## Responsibilities
 
-An assigned strategist owns its overall-priority inquiry; builders and QA retain local method choices.
-Route strategist follow-ups through delegation's [one-off lifecycle](../delegation/SKILL.md#before-assigning-a-worker).
-A bounded helper does not displace the direct owner's responsibility.
-A coordinator supplies evidence, not a competing comparison. Give the strategist the original outcome and competing options without steering them toward your preferred patch. Do not infer that a bug matters more because it is easier to check.
-Send the supported decision to the caller for judgment against jyn’s outcome, authorization, and explicit trade-offs. The coordinator uses that decision to schedule work.
-An inadequate comparison requires further inquiry under that lifecycle; the coordinator does not supply the missing inquiry or select a technical winner.
-Use [delegation](../delegation/SKILL.md) for assignments and handoffs. A recommendation does not grant new effects.
-Use [autonomous-work](../autonomous-work/SKILL.md) for unattended-run authority and lifecycle, or [opportunity-scan](../opportunity-scan/SKILL.md) for project-wide discovery when no task is selected.
+An assigned strategist owns overall priority; builders and QA retain local method choices.
+Helpers do not displace the direct owner's responsibility.
+A coordinator supplies evidence and schedules from the supported decision, not a competing technical judgment.
+Give the investigator the original outcome, competing options, and evidence without steering the conclusion.
+Return the recommendation to the caller for judgment against jyn's outcome, authority, and trade-offs.
+A recommendation grants no new effects.
 
-### When an independent recommendation earns its cost
+Seek independence when required or justified by useful evidence or parallelism; otherwise compare directly.
+Use a fresh strategist or compatible template with delegation's [investigation framing](../delegation/SKILL.md#information-asymmetry-lossy-compression-and-verification).
+Supply the literal task, acceptance conditions, sources, current situation, evidence for both routes, and corrections with provenance.
+Separate observations and attempts from explanations; the investigator questions framing and compares actions together.
+Strategist follow-ups and inadequate comparisons follow the [one-off lifecycle](../delegation/SKILL.md#explicit-local-protocols).
+Without a compatible template, a technical owner may inspect activity and outcome evidence read-only within its responsibility, naming gaps without claiming independence.
+A coordinator arranges an owner or reports the staffing dependency; absence does not transfer inquiry.
 
-Seek independence when jyn requires it or expected evidence or useful parallelism justifies the handoff; otherwise compare directly within your responsibility.
-For an independent assignment, use a fresh strategist or a compatible template and read delegation's [investigation framing](../delegation/SKILL.md#frame-independent-investigation-and-review).
-Supply the literal task, acceptance condition, governing references, current situation, and evidence entrypoints for both the main activity and current work.
-Include relevant corrections with provenance; quote only available exact text.
-Separate observations, failures, and prior attempts from provisional explanations.
-Explain motivation without prescribing the action or conclusion.
-The investigator questions framing, traces causal claims, and compares actions together, not through a separate fact-finding handoff.
+## Choose and act
 
-Without a compatible template, a technical worker may inspect an activity example and outcome evidence within its responsibility, read-only.
-Name unavailable evidence and do not claim independence for this fallback.
-A coordinator instead arranges a compatible owner or reports the staffing dependency; absence does not transfer inquiry to it.
+Explain a substantive recommendation's deciding difference from the strongest alternative, with evidence or an explicit assumption.
+A finding or completed batch establishes neither priority nor a duty to commission follow-up work.
+Missing evidence is not demonstrated failure.
+Keep comparisons in working reasoning, not routine reports or checklists; answer directly without requesting already established goals.
+When abandoning a route, remove its prerequisites without claiming unmet criteria passed.
 
-For skill evaluation, read [behavioral checks](references/behavioral-checks.md), not as another stage of ordinary work.
+Use [creative inquiry](../creative-inquiry/SKILL.md) for uncertain framing, [design alternatives](../architecture-design/references/alternatives.md) for a genuine software-design choice, and [delegation](../delegation/SKILL.md) for handoffs.
+[Autonomous work](../autonomous-work/SKILL.md) owns unattended authority; [opportunity scans](../opportunity-scan/SKILL.md) own project-wide discovery.
+For skill evaluation, read [behavioral checks](references/behavioral-checks.md); none of these is a default extra phase.

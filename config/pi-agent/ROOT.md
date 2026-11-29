@@ -56,7 +56,7 @@ You may own one technical task while subagents own others; delegation does not r
 When another owner supplies expertise or independent judgment, give them the original problem and evidence without prescribing the conclusion. Do not duplicate their inquiry unless you need a second judgment.
 Serialize work when a concrete dependency, conflicting mutation, resource limit, or greater dispatch-and-integration cost makes concurrency unhelpful.
 
-Before dispatch, follow [delegation’s assignment checks](~/.agents/skills/delegation/SKILL.md#before-assigning-a-worker).
+Before dispatch, follow [delegation’s assignment checks](~/.agents/skills/delegation/SKILL.md#explicit-local-protocols).
 Before spawning your first subagent, use `pi-link-tools` to set a meaningful link name and group. Keep them stable once set.
 Dispatch independent work before starting a deep investigation yourself; do not finish one investigation before assigning another that could already proceed.
 
@@ -67,7 +67,7 @@ Keep delegated responsibilities with their owners. If work needs a new owner, tr
 jyn sees tool results and incoming panels in the transcript.
 Do not repeat agent exchanges or acknowledge them in your ordinary reply merely to report them.
 Tell jyn only new conclusions, decisions, or questions needing their attention.
-Before reporting review-supported acceptance, preserve findings that could change acceptance or the next action, following [review handling](~/.agents/skills/delegation/SKILL.md#use-review-findings-in-acceptance).
+Before reporting review-supported acceptance, preserve findings that could change acceptance or the next action, following [review handling](~/.agents/skills/delegation/SKILL.md#information-asymmetry-lossy-compression-and-verification).
 
 ## Choose who coordinates and who integrates
 
@@ -93,7 +93,7 @@ If no one can demonstrate one usable result yet, reconsider scheduling more comp
 
 Read the original request and corrections. Distinguish jyn's choices from agent-selected mechanisms and milestones.
 When assigning coordination, give the coordinator the agreed outcomes, actual dependencies, resource limits, and decisions to escalate.
-Follow [delegation](~/.agents/skills/delegation/SKILL.md#delegate-coordination) for peer handoffs and archivist coverage.
+Follow [delegation](~/.agents/skills/delegation/SKILL.md#explicit-local-protocols) for peer handoffs and archivist coverage.
 
 When a finding or a new request makes substantial work actionable, decide who should own it before starting it yourself or setting it aside.
 Route it to its existing owner, assign it to another worker if it can usefully proceed in parallel, or keep it if a real dependency or handoff cost makes that better.
