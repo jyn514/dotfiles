@@ -53,10 +53,17 @@ Compare showing the batch structure with showing individual messages and making 
 Use short, long, and multiple messages to see whether the grouping still serves that reading task.
 Keep the complete information accessible; in a debugging view, identifying a specific message may make its ID important enough to show beside the body.
 
-The same method applies without a visual interface.
+The same method applies to a command workflow.
 For a recovery command, work through selecting a backup, understanding what it replaces, and recognizing the recovered result.
+**Recognition rather than recall:** dates and project names can make a desired backup identifiable without a memorized internal identifier.
+An accurate command reference can explain how to supply the identifier while leaving that choice unresolved.
 If someone cannot identify the right backup, compare improving the selection information with explaining the existing identifiers.
-An accurate command reference can still leave that decision unresolved; a clearer selection step can remove the need to memorize identifiers.
+
+Visible context has its own cost.
+A list of every stored field can bury the useful date and project among compression settings and storage internals.
+When someone already knows the exact identifier, direct entry can avoid searching that list.
+When they know only the project and recovery point, asking for the identifier leaves the identification work to memory or a separate lookup.
+What belongs immediately in view depends on what the person needs to distinguish, not everything the system can expose.
 Changes to operating behavior remain within the requested scope and its lifecycle owner's responsibility.
 
 ## Check the result and make it usable
