@@ -17,6 +17,17 @@ An atomic change can span several files; an arbitrary small patch can leave a br
 The concepts support choices that the adjective “small” cannot settle.
 
 The useful unit is a connected concept, not a short sentence or a familiar-sounding label.
+“A report ends an episode” summarizes a responsibility rule, but “episode” can evoke television or illness rather than unfinished work.
+“Ownership and lifetimes” can instead recall outstanding obligations, explicit transfer, completion, and release.
+Ask what relevant understanding the phrase makes available beyond the rule it summarizes, and whether its ordinary associations point toward that understanding.
+A concise summary can still serve the passage; brevity and memorability alone do not make it a concept cluster.
+
+A relevant concept can also suggest a wrong inference.
+In programming, ownership and lifetimes can recall aliases, cleanup, and lifetimes tied to lexical scope.
+Applying scope-exit cleanup to a response turn could suggest that returning a report ends the worker's responsibility.
+Here the relevant lifetime belongs to the responsibility, which can outlast the turn.
+The passage can preserve the useful associations while making that limit clear.
+
 “Observational equivalence” becomes useful beside a cache key, unchanged HTML, and a warning whose source location has moved.
 The question “Equal for which observer?” connects those details and extends beyond the particular cache.
 A list of terms without those relationships leaves the reader to invent their relevance.
@@ -29,14 +40,43 @@ A private reference to an earlier conversation cannot supply that context for a 
 
 An association can bring competing values into view without choosing between them in advance.
 “Abstraction” can recall reuse and consistency alongside indirection, coupling, and the effort of finding where behavior lives.
-Two importers repeating one validation rule can gain consistent corrections from a shared validator.
-A reader tracing either importer may now need to follow that boundary to understand its checks.
-Keeping the checks explicit can improve local understanding while making a shared correction harder to keep consistent.
-What changes together, what the interface explains, and which mistakes are costly here affect the choice.
+Two importers implementing one format can gain consistent corrections from a shared validator.
+If they instead implement separately versioned formats, matching rules today may change in different directions later.
+A shared validator may then need conditional paths to preserve one format's behavior while changing the other's.
+Separate policies can keep each change local, while leaving common corrections to maintain in both places.
+
+A checker that derives its expected answer by calling the validator it is checking inherits that validator's mistakes.
+A separate implementation can expose mistakes in that answer; independence serves the check's purpose rather than representing accidental divergence.
+Sharing, separate evolution, and cross-checking concern different relationships between the implementations.
+The passage can develop those relationships so the reader can tell which one matters here.
+
+Local understanding also matters: a reader tracing an importer may need to follow a shared boundary to understand its checks.
+Keeping those checks explicit can make the code easier to follow while making common corrections harder to keep consistent.
+Likewise, returning a sorted list instead of mutating it can make an assertion clearer without exposing a new property.
+The clearer assertion can be easier to review and extend; changing the API may still disrupt callers.
+Develop what each benefit changes rather than requiring it to produce a different benefit before it counts.
 
 Developing these relationships gives the reader competing considerations to hold together, not just reasons to favor one option.
 A sound choice can accept a real cost without making that cost disappear.
 The association can preserve a tension for later judgment rather than resolve it into a slogan.
+
+### Connect domains through the same activity
+
+Concepts from different domains can illuminate the same activity, with each revealing consequences the others leave implicit.
+Their connections become useful when one changes how another applies.
+
+Consider repairing CSV network import when a broken fixture server blocks the planned test.
+Opportunity cost connects that setup to other useful work it delays.
+Value of information connects a check's possible results to the diagnostic decision they could change.
+Feedback latency connects the wait for those results to when correction can begin.
+
+A cheap file-input check has little diagnostic value if the same response body already succeeds locally and fails only over the network.
+An informative network check may still delay correction while the fixture is repaired.
+If the failure also reproduces through supported file input, that route may let correction begin before fixture repair finishes.
+Network acceptance remains required.
+The possible observations change which setup costs are worth paying, and the delay changes the cost of obtaining useful evidence.
+
+The benefit comes from how the concepts change one another's application, not from how many domains the passage names.
 
 ## Relationships rather than disguised commands
 
@@ -127,6 +167,9 @@ A collection of headings such as “ownership,” “evidence,” and “priorit
 The connections between passages matter as much as the associations within them.
 A recurring example can develop those connections by acquiring a different question in each passage.
 
+A conceptual reference can do its work inside a passage without naming the section.
+Choose headings for how the reader will enter and revisit the guidance; reorganizing around concepts can obscure useful task-oriented entry points.
+
 *Example:* A recovery guide arranged by component makes readers reconstruct the order of events.
 A later passage compares a clean restart with one following an export that already delivered some records.
 The contrast raises a question about distinguishing completed work from unfinished work.
@@ -158,6 +201,16 @@ The [shared editorial pass](../../holistic-writing/references/editorial-pass.md)
 In associative guidance, a useful question is what relationship a fresh reader can recognize and use outside the example.
 Remembering a phrase and being able to discriminate between two cases are different results.
 The complete passage matters: a bare heading may contribute little until its example gives it meaning.
+
+Consider:
+
+> The critical path can run through implementation, integration, then consumer verification.
+
+The literal content is that these activities can form a dependency chain.
+For a reader familiar with critical paths, the phrase can also recall dependency graphs, longest chains, slack elsewhere, and limits on parallel speedup.
+Those associations support an unstated consequence: adding builders may increase the integration queue without advancing the usable result.
+Here “critical path” supplies the conceptual reference; the rest of the sentence connects it to the activity.
+The reference recalls understanding beyond what the sentence explicitly explains.
 
 An associative rewrite may make an existing connection easier to notice rather than introduce a concept absent from the original.
 That is a useful possible effect, distinct from supplying new knowledge.

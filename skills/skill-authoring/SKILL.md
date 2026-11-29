@@ -19,12 +19,14 @@ Check existing skills and instructions before creating another owner.
 A skill needs repeated use, a second consumer, or a hard constraint.
 Rules that apply to every task belong in the relevant `AGENTS.md`.
 
-For substantive revisions, recover why the guidance exists.
-Before removing or moving guidance, identify the mistake it prevents and who needs to see it.
-Check that the new instructions still reach that agent at the point of decision, or explain why the safeguard no longer applies.
-Use history in the conversation and past sessions, using `jj-workflow` for file history when needed.
-Separate what had to be achieved from the failure that prompted the rule and the particular solution chosen.
-For example, “leave the live checkout usable” is a requirement; a separate workspace is one way to meet it.
+For substantive revisions, distinguish the required outcome and governing constraints from the methods earlier authors chose.
+When the reason for existing guidance could change the revision, recover it from the conversation or past sessions.
+Use `jj-workflow` for file history when needed.
+A failure can reveal a distinction worth teaching without making its original remedy the right response to every later case.
+For example, “leave the live checkout usable” is a requirement.
+A separate workspace can protect it during an experiment that rewrites files.
+An investigation that only reads stored output can leave it untouched without creating another workspace.
+The example can teach why the work's effects matter, rather than make workspace creation the lesson.
 
 Before creating or substantively revising a skill, turn material inclusion/exclusion decisions into observable criteria for the finished artifact.
 For each decision, state what must appear, must be absent, or must be handled by another owner.
@@ -83,7 +85,7 @@ Choose form passage by passage according to the help the reader needs.
 |---|---|
 | Exact facts, syntax, definitions, or supported operations retrievable independently | Reference material. |
 | Reliable execution with actions and dependencies that can be specified in advance | Procedure, with explicit conditions and reasons for consequential order. |
-| Relationships that help recognize relevant facts, distinguish cases, or reason beyond listed examples | Associative explanation, contrasts, and connected examples. |
+| Relationships that help recognize relevant facts, distinguish cases, or reason beyond listed examples | Concise references to familiar concepts, associative explanation, contrasts, and connected examples. |
 
 These forms can work together within one passage or skill; they are not required sections or reasons to rewrite useful material.
 For developing relationships and worked contrasts, read [Associative form](references/associative-form.md).
@@ -175,6 +177,14 @@ Use `dependency-review` before adding dependencies; keep helper languages in sep
 
 For skill reviews, use the [shared editorial pass](../holistic-writing/references/editorial-pass.md) alongside the checks below.
 
+For passages intended to develop judgment, consider [what understanding the writing makes available](references/associative-form.md#what-the-writing-makes-available).
+What can a reader now recognize or distinguish, and how does the passage make that possible?
+A list can direct the desired steps without explaining why a different case calls for a different choice.
+
+When gathering reading feedback, consider asking what the skill brought to mind: which associations arose, and which helped or distracted.
+Ask without supplying the associations you hoped to evoke.
+Distinguish the reader’s experience from their explanation of it and their proposed edit.
+
 ### Will it load for the right requests?
 
 Read the description alongside each caller that routes work to it.
@@ -252,7 +262,8 @@ Check actual content, not just drafting intention or mechanical validity.
 For creation or substantive revision, obtain an independent artifact review from a fresh reviewer.
 Provide the original request, motivating failure or task, relevant constraints, and proposed changes.
 Label author-selected criteria separately from governing requirements; do not supply the drafter's preferred conclusion.
-Ask the reviewer to predict what agents following the revised guidance are likely to do in the motivating situation, whether that achieves the original goal, and what failure remains possible.
+Use [Review loading and actions](#review-loading-and-actions) to assess the understanding the text develops and the actions it may cause.
+Ask whether the revised guidance serves the original goal in the motivating situation and what failure remains possible.
 The reviewer must challenge criteria that miss the goal and identify unsupported predictions or violations in the finished text.
 Check consistency, preserved constraints, and links separately; passing those checks does not establish that the change achieves the goal.
 Keep predictions distinct from observed behavior; conduct behavioral trials only when requested.
