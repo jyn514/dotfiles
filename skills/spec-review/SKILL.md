@@ -14,38 +14,32 @@ Use the shared [evidence standards](../references/review-evidence.md) for findin
 Read the artifact, its governing decisions, and the project's relevant principles and documentation conventions—not another project's rules.
 Inspect representative consumers when their needs or responsibilities could change the assessment; do not infer those needs from the draft alone.
 
-Judge gaps against the artifact's stated scope and open questions:
+Ask what a reader needs to be able to decide at this stage.
+A sketch can leave the transport open, but still needs to say who owns the result and what users can count on.
+A selected design needs to settle choices that would change the architecture.
+An implementation-ready specification can't leave two implementers free to produce incompatible observable results.
+Judge omissions against the artifact's stated scope and open questions, not a later stage's standard.
 
-- **Sketch:** establish important ownership and guarantees; transport and algorithms may remain open.
-- **Selected design:** settle decisions that change the architecture.
-- **Implementation-ready specification:** leave no incompatible observable behaviors for implementers to choose between.
-
-In a staged new-tool workflow, distinguish decision authority:
-
-- **Product brief:** problem, outcomes, scope, non-goals, and human decisions.
-- **Requirements:** observable, solution-neutral obligations traced to an approved brief.
-- **Implementation specification:** mechanisms, boundaries, and evidence covering those requirements, without new product behavior.
-
-Flag invented product decisions and identify dependent artifacts or evidence invalidated by upstream changes.
+In a staged new-tool workflow, the product brief sets out the problem and intended outcomes and records where the human drew the scope.
+Requirements make the obligations from the approved brief observable without choosing a solution.
+An implementation specification shows how to meet those obligations and what evidence would establish that it does.
+If an implementation choice changes what the product promises, look for the decision that authorizes it rather than treating the draft as its own authority.
+If an upstream decision changes, identify which downstream artifacts or evidence no longer support their conclusions.
 
 ## Follow promises through cases
 
-Check requirements, mechanisms, and acceptance evidence against the intended consumer activity.
-For example, accurately aligned and colored overlays can still fail coordination review if their source drawings have no useful relationship.
-Trace the gap to the governing purpose without inventing a product obligation.
+Start with what someone will actually do, then follow the promise through a case that could change the result.
+Does the contract admit the case? Who acts, and what can the consumer observe in response?
+Suppose a specification promises that cancelling an export prevents publication, but its lifecycle section has the worker publish as soon as computation finishes.
+Cancel after computation finishes but before the worker writes the file. Is the destination left alone, or does the export appear?
+If the two rules require different results, report a contradiction. If neither settles the case, report the missing rule at the depth this artifact needs.
+The reviewer needs to know who controls publication in that case, not to design a new worker.
 
-Identify which promises a finding calls into question and which reviewed contracts it leaves intact.
-Report settled contracts and unresolved dependencies separately; partial review does not establish whole-tool acceptance.
-
-For declared inputs, results, failures, and lifecycle transitions, ask: what is admitted, who acts, what result is promised, and what evidence would establish it?
-Do not demand a full API catalog or implementation plan from a sketch.
-
-For example, suppose a specification promises that cancelling an export prevents publication.
-Its lifecycle section says the worker publishes as soon as computation finishes.
-Follow a cancellation arriving between computation and publication: which rule controls the destination file?
-If both sections require incompatible results, report a contradiction.
-If neither says who decides, report the missing ownership or cancellation rule at the depth this artifact needs.
-The finding concerns the promised behavior; it does not require choosing a new worker architecture.
+If we implement everything in the spec, what will the consumer still be unable to do?
+An overlay can be drawn correctly and still be useless for coordination if it compares drawings with no useful relationship.
+Trace the gap to the governing purpose without inventing a new product obligation.
+Say which promises the finding puts in doubt and which reviewed contracts it leaves intact.
+Distinguish settled contracts from dependencies that are still open. Partial review does not establish whole-tool acceptance.
 
 Turn a material promise into a concrete acceptance scenario before judging a proposed mechanism.
 For example, if an exporter promises resumable downloads with configurable batch sizes,
@@ -54,13 +48,12 @@ Acceptance means the resumed result contains the same records as an uninterrupte
 Check that the specification supports this expected result; an agent-proposed scenario cannot add a requirement the governing decisions omit.
 The scenario tests the outcome without requiring a particular storage format or checkpoint implementation.
 
-For a concrete lifecycle, effect, or failure question, choose the applicable [implementation contract reference](../coding-judgement/SKILL.md#choose-guidance-at-the-decision); reading it does not start an architecture workflow.
-Match it to the contract and maturity; do not start a separate design workflow.
-For requirements and implementation specifications, apply the [non-narrowing check](references/non-narrowing.md): downstream agreement can conceal a shared restriction unsupported upstream.
-
-Trace required features, restrictions, and prescribed mechanisms to governing outcomes or constraints.
-Flag obligations supported only by hypothetical needs or the draft's own assertions.
-An approved implementation choice is not necessarily a product requirement.
+For a concrete lifecycle, effect, or failure question, use the [implementation contract reference](../coding-judgement/SKILL.md#choose-guidance-at-the-decision) that fits the question and the artifact's maturity. That is still a review, not a separate design workflow.
+For requirements and implementation specifications, apply the [non-narrowing check](references/non-narrowing.md): two documents can agree because both imported the same restriction, not because it follows from an approved decision.
+What makes this necessary: a governing requirement, or a dependency created by the design?
+If a draft requires a single worker, ask what promise would break with two.
+The chosen algorithm may need one worker, but that alone doesn't make a single worker part of what the product promises.
+The draft's own assertion or an imagined future need is not enough to justify a new obligation.
 
 ## Compare sections and owners
 

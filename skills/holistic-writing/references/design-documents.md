@@ -6,8 +6,12 @@ Use `new-tool-development` for its lifecycle and human-owned brief restrictions,
 
 ## Explain before machinery
 
-For a nontrivial mechanism, start with the problem and a concrete example or trace.
-Then explain the solution and its invariant.
+When introducing an unfamiliar tool, first say what it is and why someone would use it.
+Compare it briefly with familiar tools when that clarifies what it replaces, keeps, or adds.
+Do not open with usage instructions unless the reader already knows what they are using and why.
+
+Once the reader has that context, use a concrete example or trace to show how the design addresses the problem.
+Explain the solution and its invariant.
 What does the named design mean, and what does it change?
 Readers need that model before solver notation, schemas, hashes, or APIs.
 
@@ -31,6 +35,9 @@ Does one section bundle unrelated decisions, or must a reader reconstruct one co
 Reorganize where needed.
 Make each contract's inputs, required behavior, failure cases, and acceptance evidence easy to locate.
 Distinguish rationale from normative behavior and tie verification to requirements.
+
+Give unresolved decisions a named section when readers need to find them for review.
+Keep settled behavior in its owning section, and state what each open question would change.
 
 Write design documents in Typst by default when the `typst` skill and compiler are available.
 Use Markdown when repository convention, tooling, or the requested destination requires it.

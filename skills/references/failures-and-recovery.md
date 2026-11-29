@@ -1,6 +1,6 @@
 # Failures and recovery
 
-Read when catching errors, choosing defaults or fallback, cleaning up, retrying, publishing, or recovering interrupted work.
+Read when catching errors, choosing defaults or fallback, cleaning up, retrying, publishing, making reruns safe, or recovering interrupted work.
 For optional configuration, also check [absence semantics](data-and-effects.md#absence-is-not-falsehood).
 
 ## Catch and fall back narrowly
@@ -33,6 +33,32 @@ During review, check the precedence requirement even when those tests pass.
 Trace failures between effects and acknowledgments, including remote success with a lost response.
 Establish the applicable outcomes, retry conditions, cleanup, and recovery authority in the owning contract.
 The recovery owner needs evidence distinguishing failure from unknown outcome; a caller error alone cannot justify retry, transactions, or compensation.
+
+### Prefer convergent roll-forward recovery
+
+Before adding rollback, compensation, or cleanup branches, ask whether each completed step can remain valid.
+Ask whether persisted state can show the next unfinished step.
+Prefer a workflow whose repeated invocation converges on the requested result.
+Retain completed effects, resume incomplete work, and make already-complete steps no-ops.
+This is stronger than retrying every command.
+A repeated effect is safe only when its identity and completion evidence prevent duplication, lost updates, or publishing incomplete state.
+
+For example, a filesystem migration can record the source and its migration-specific staging destination.
+It can use a synchronizing copy whose replay converges on the same tree, then rename the source to a retained recovery path.
+It compares the stable source and destination before publishing a symlink.
+Before the rename, a rerun synchronizes from the recorded source.
+After the rename, the retained path and migration record identify which synchronization must finish.
+Once comparison succeeds and the symlink names that destination, a rerun observes completion and stops.
+Each state has one forward action; none requires reconstructing the previous layout.
+
+Use rollback when completed effects cannot safely remain.
+Use it when the contract promises unchanged protected state and restoration has an authoritative source.
+When no durable observation distinguishes completion from an unknown outcome, reconcile first.
+Use an authoritative read, status query, or explicit human decision.
+Neither retry nor rollback is safe merely because the outcome is unknown.
+Do not add rollback merely because a multi-step operation can fail.
+When roll-forward is selected, keep recovery evidence until the final state is independently usable.
+Explicit cleanup must no longer be able to destroy the only complete copy.
 
 For queued work, locate each occurrence's recoverable payload through selection, processing, persistence, and handoff.
 Include selected-but-uncommitted batches and failure between transfer and notification.

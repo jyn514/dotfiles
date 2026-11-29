@@ -1,5 +1,7 @@
 # Associative form
 
+Does a single sentence carry references to other meaning that makes it richer than the literal text?
+
 Associative explanation connects concepts, reasons, examples, and consequences that an agent can carry into another situation.
 It develops relationships that help the reader recognize what matters and choose an action, including in cases the author cannot enumerate.
 Reference material makes exact facts retrievable; a procedure specifies actions and their necessary dependencies.
@@ -35,6 +37,13 @@ A list of terms without those relationships leaves the reader to invent their re
 Established concepts can invoke understanding the reader already has.
 Local concepts need enough context to acquire that depth: what they concern, what they are related to, and where the distinction matters.
 A private reference to an earlier conversation cannot supply that context for a fresh reader.
+
+An allusion can bring a whole account of the work to mind.
+“Man in the arena” can recall the difference between taking responsibility for a result and staying where you can criticize without risking a mistake.
+Suppose an agent finds that its patch solves the wrong problem.
+It could spend the turn defending the patch, or stop extending it and take the next useful step within its assignment.
+“Be bold” doesn't help the agent tell those responses apart.
+The concrete choice makes the distinction clear even for a reader who doesn't know the speech.
 
 ### Hold competing considerations together
 

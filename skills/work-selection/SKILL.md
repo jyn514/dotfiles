@@ -66,11 +66,11 @@ Compare the complete replacement with the current route, including responsibilit
 Retain, qualify, or replace the recommendation according to that comparison; if corrected evidence removes the reason for a preference, revise the ranking rather than attaching a caveat.
 A source/table/test disagreement establishes a discrepancy, not which component is wrong or what repairing it would improve.
 
-For example, a short coding entrypoint supplies common obligations and routes to detailed guidance.
-A question about its hidden topic triggers suggests advertising separate skills in the catalog.
-Before recommending removal of the entrypoint, account for how an ordinary edit still receives the common obligations.
-If separate skills still need a common read, compare that complete loading path rather than crediting it with eliminating the read.
-The comparison may support either design; the question alone settles neither.
+Say a format bump means old releases will reject new snapshots, but the new release still has to open snapshots people already saved.
+The proposed writer still emits an extra field solely so old releases can read what it writes.
+Those releases now reject the snapshot at the version check, before they ever see that field.
+Before carrying the field into the next patch, ask what would break for a reader we still owe support to.
+The bump can remove the reason to write the extra field without removing the obligation to read old snapshots.
 
 Cite sources for consequential constraints.
 A stale upgrade artifact may need one authorized cleanup; an artifact recreated by supported setup points toward its recurring producer.

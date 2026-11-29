@@ -132,11 +132,12 @@ Work through a concrete task the skill should help with and imagine a good resul
 Identify the relevant facts, how to find them, and the action they support.
 Carry the example through to its result so the reader can see why the action serves the task.
 
-For example, a README reader deciding whether to replace pipx brings a familiar workflow.
-A comparison can explain what changes and what stays familiar, helping that reader judge the replacement.
-A reader trying to run their first Python script needs to understand how code, dependencies, and execution fit together.
-A connected example can develop those relationships in the order the reader encounters them.
-The intended understanding gives the writer a reason to select particular material and arrange it that way.
+Say a skill tells agents to ask before requiring a new host tool or a manual setup step.
+An agent changes an offline report generator to call a web service. It adds neither a host tool nor a setup step, so it doesn't ask.
+The agent followed the list and still decided that the user would need a network connection to do work that used to work offline.
+Teach the distinction the list stood in for. The agent can choose how to generate the report.
+If the user hasn't agreed to give up offline use, the agent explains the trade-off and asks before making that change.
+Keep the host-tool example if it helps the reader recognize that distinction. Don't make it a condition the next case has to match.
 
 Change a consequential fact and follow the reasoning again.
 Does the guidance support a different action when the circumstances call for it?
@@ -168,8 +169,7 @@ An audit needs to distinguish inspected files from skipped files;
 a write that can partly succeed needs a way to determine what changed and how to recover.
 For generated output, check what its consumer receives rather than only whether an intermediate file parses.
 
-Explain non-obvious constraints and keep examples that help the agent choose.
-Cut motivational prose, defensive sentences, exhaustive catalogs, duplicated documentation, and development history that does not change the reader's action.
+Cut generic encouragement; keep language that changes how the agent understands the work.
 Prescribe tools available in every target harness or provide an alternative.
 Use `dependency-review` before adding dependencies; keep helper languages in separate files and use the owning package manager.
 
@@ -231,7 +231,6 @@ Check exceptions and qualifiers against that case; do not assume the agent share
 
 For a claim such as “another worker is needed,” what supports it, and what quick check could show otherwise?
 When revising collaboration guidance, use the proposed responsibilities where practical and authorized.
-Remove rules that merely restate normal competence.
 
 ### Behavioral evidence: only on request
 
@@ -257,7 +256,6 @@ Reload an active session before using its behavior as evidence of edited instruc
 
 After creation or substantial rewriting, use the [shared editorial pass](../holistic-writing/references/editorial-pass.md).
 For creation or substantive revision, compare the finished main file and affected references with the inclusion/exclusion criteria.
-Check actual content, not just drafting intention or mechanical validity.
 
 For creation or substantive revision, obtain an independent artifact review from a fresh reviewer.
 Provide the original request, motivating failure or task, relevant constraints, and proposed changes.
