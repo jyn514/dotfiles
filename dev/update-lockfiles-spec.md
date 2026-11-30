@@ -48,6 +48,13 @@ If it cannot find a fix, say whether a known constraint blocks it, an incompatib
 Do not report that no fix exists just because the updater could not find one.
 When reporting a constraint, name the dependency that imposes it and the declaration or source that would need to move.
 
+### Cargo advisory sources
+
+Check both RustSec through `cargo audit` and GitHub's reviewed advisories through OSV on the starting lockfile and every candidate.
+Send OSV only package names and locked versions from the public crates.io registry, not Git or private registry dependencies.
+Count explicit aliases as the same advisory for a package, but keep a finding open if either source still matches any installed copy.
+Treat an unsuccessful OSV check as failed verification, not as an empty result.
+
 ### Git dependencies
 
 Cargo resolves Git dependencies from their manifest declarations.

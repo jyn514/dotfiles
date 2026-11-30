@@ -23,8 +23,30 @@ class UpdateLockfilesTest(unittest.TestCase):
         for file in ("dependency_npm.py", "dependency_cargo.py", "npm_pin_splits.py"):
             shutil.copy2(SCRIPT.with_name(file), self.script.with_name(file))
         self.log = Path(temp.name) / "calls.jsonl"
+        self.osv_log = Path(temp.name) / "osv.jsonl"
         self.env = dict(os.environ, PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}",
-                        CALL_LOG=str(self.log))
+                        CALL_LOG=str(self.log), OSV_LOG=str(self.osv_log), OSV_FINDINGS="{}")
+        # Keep the CLI real and replace only its OSV lookup, like npm and Cargo below.
+        self.script.with_name("dependency_osv.py").write_text('''import json
+import os
+import tomllib
+
+
+class CargoOsvAudit:
+    def findings(self, lockfile):
+        with open(os.environ["OSV_LOG"], "a") as log:
+            print(json.dumps(str(lockfile)), file=log)
+        responses = json.loads(os.environ["OSV_FINDINGS"])
+        if not responses:
+            return []
+        rows = []
+        for package in tomllib.loads(lockfile.read_text())["package"]:
+            response = responses.get(f"{package['name']}@{package['version']}", [])
+            if isinstance(response, str):
+                raise RuntimeError(response)
+            rows.extend(response)
+        return rows
+''')
         subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
         for name in ("Cargo.lock", "package-lock.json", "tool with spaces/package-lock.json",
                      "config/mise.lock", "untracked/Cargo.lock"):
@@ -93,7 +115,7 @@ elif verb == "metadata":
     registry = "registry+https://github.com/rust-lang/crates.io-index"
     print(json.dumps({"packages": [
         {"id": name, "name": name, "version": "0.1.0", "source": registry}
-        for name in ("codec", "parent", "database")
+        for name in ("codec", "parent", "other-parent", "database")
     ] + [{"id": "root", "name": "fixture", "version": "0.1.0"}],
         "workspace_members": ["root"], "resolve": {"nodes": [
             {"id": "root", "dependencies": ["parent"]},
@@ -102,6 +124,9 @@ elif verb == "metadata":
     sys.exit(0)
 elif verb == "update":
     if len(sys.argv) > 2:
+        updates = json.loads(os.environ.get("CARGO_UPDATES", "{}"))
+        if sys.argv[-1] in updates:
+            Path("Cargo.lock").write_text(updates[sys.argv[-1]])
         if os.environ.get("CARGO_FINAL_REPORT"):
             if sys.argv[-1].startswith("codec@"):
                 print("error: failed to select a version", file=sys.stderr)
@@ -122,6 +147,9 @@ if verb == "audit":
     if tool == "cargo" and "# unauditable" in Path("Cargo.lock").read_text():
         print("advisory database unavailable for candidate", file=sys.stderr)
         sys.exit(2)
+    if tool == "cargo" and os.environ.get("CARGO_CLEAN_LOCK") == Path("Cargo.lock").read_text():
+        print(json.dumps(empty))
+        sys.exit(0)
     if tool == "cargo" and "# candidate" in Path("Cargo.lock").read_text() and os.environ.get("CARGO_FINAL_REPORT"):
         report = json.loads(os.environ["CARGO_FINAL_REPORT"])
         print(json.dumps(report))
@@ -154,6 +182,7 @@ if tool in os.environ.get("FAIL_TOOLS", "").split(","):
         self.assertEqual(self.calls(), [["checkout", "cargo", "update"], ["checkout", *npm],
                                        ["tool with spaces", *npm]])
         self.assertIn("tool with spaces/package-lock.json: updated package-lock.json", result.stdout)
+        self.assertFalse(self.osv_log.exists())
         for path in ("config/mise.lock", "untracked/Cargo.lock"):
             self.assertEqual((self.root / path).read_text(), "original\n")
 
@@ -200,18 +229,135 @@ if tool in os.environ.get("FAIL_TOOLS", "").split(","):
         self.assertEqual([call for call in self.calls() if call[1] == 'cargo'],
                          [['checkout', 'cargo', 'audit', '--json']])
 
-    def write_cargo_graph(self):
-        source = 'registry+https://github.com/rust-lang/crates.io-index'
+    cargo_registry = 'registry+https://github.com/rust-lang/crates.io-index'
+
+    def cargo_graph(self, codecs=('0.1.0',), database='0.1.0'):
+        parents = [('parent', '0.1.0', ['codec'])] if len(codecs) == 1 else [
+            ('parent', '0.1.0', [f'codec {codecs[0]}']),
+            ('other-parent', '0.1.0', [f'codec {codecs[1]}']),
+        ]
         lines = ['version = 4']
-        for name, deps in [('fixture', ['parent', 'database']), ('parent', ['codec']),
-                           ('codec', []), ('database', [])]:
-            lines.extend(['[[package]]', f'name = "{name}"', 'version = "0.1.0"',
+        for name, version, deps in [('fixture', '0.1.0', [p[0] for p in parents] + ['database']),
+                                    *parents, *[('codec', version, []) for version in codecs],
+                                    ('database', database, [])]:
+            lines.extend(['[[package]]', f'name = "{name}"', f'version = "{version}"',
                           f'dependencies = {json.dumps(deps)}'])
             if name != 'fixture':
-                lines.append(f'source = "{source}"')
+                lines.append(f'source = "{self.cargo_registry}"')
+        return '\n'.join(lines) + '\n'
+
+    def write_cargo_graph(self, codecs=('0.1.0',)):
         path = self.root / 'Cargo.lock'
-        path.write_text('\n'.join(lines) + '\n')
+        path.write_text(self.cargo_graph(codecs=codecs))
         return path
+
+    def cargo_advisory(self, name, version, identifier, *, aliases=(), patched=()):
+        return {"package": {"name": name, "version": version, "source": self.cargo_registry},
+                "advisory": {"id": identifier, "aliases": list(aliases)},
+                "versions": {"patched": list(patched)}}
+
+    def test_ghsa_only_findings_are_reported_and_candidates_reaudited(self):
+        lock = self.write_cargo_graph()
+        before = lock.read_bytes()
+        ghsa = "GHSA-2345-6789-cfgh"
+        osv_findings = json.dumps({
+            "codec@0.1.0": [self.cargo_advisory("codec", "0.1.0", ghsa, patched=("0.1.1",))],
+        })
+        result = self.run_updater("advisories", OSV_FINDINGS=osv_findings)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(f"codec 0.1.0 ({ghsa}): OSV lists fix at 0.1.1", result.stdout)
+        self.assertEqual(lock.read_bytes(), before)
+
+        fixed = self.cargo_graph(codecs=("0.1.1",))
+        result = self.run_updater("advisories", OSV_FINDINGS=osv_findings,
+                                  CARGO_UPDATES=json.dumps({"codec@0.1.0": fixed}))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Cargo.lock: vulnerabilities cleared; updated Cargo.lock", result.stdout)
+        self.assertIn("Cleared 1 advisory: codec", result.stdout)
+        self.assertEqual(lock.read_text(), fixed)
+        self.assertNotIn(ghsa, result.stdout)
+
+    def test_cargo_and_osv_aliases_do_not_duplicate_findings(self):
+        self.write_cargo_graph()
+        rustsec = "RUSTSEC-2026-0001"
+        ghsa = "GHSA-2345-6789-cfgh"
+        cve = "CVE-2026-12345"
+        cargo_row = self.cargo_advisory("codec", "0.1.0", rustsec, aliases=(cve,))
+        osv_row = self.cargo_advisory("codec", "0.1.0", ghsa, aliases=(cve,))
+        result = self.run_updater("advisories", FAIL_TOOLS="cargo",
+                                  CARGO_REPORT=json.dumps({"vulnerabilities": {"list": [cargo_row]},
+                                                           "warnings": {}}),
+                                  OSV_FINDINGS=json.dumps({"codec@0.1.0": [osv_row]}))
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        findings = [line.strip() for line in result.stdout.splitlines() if "codec 0.1.0 (" in line]
+        self.assertEqual(findings, [f"codec 0.1.0 ({rustsec}): no patched version listed"])
+
+    def test_uses_initial_alias_to_compare_candidate_when_only_osv_still_reports_it(self):
+        lock = self.write_cargo_graph()
+        rustsec, ghsa = "RUSTSEC-2026-0001", "GHSA-2345-6789-cfgh"
+        database_ghsa = "GHSA-2345-6789-jmpq"
+        cargo_row = self.cargo_advisory("codec", "0.1.0", rustsec, aliases=(ghsa,))
+        # RustSec considers the new codec fixed, but GHSA still applies. The
+        # same candidate clears the separate database advisory and should stick.
+        candidate = self.cargo_graph(codecs=("0.1.1",), database="0.1.1")
+        result = self.run_updater(
+            "advisories", CARGO_CLEAN_LOCK=candidate,
+            CARGO_UPDATES=json.dumps({"codec@0.1.0": candidate}),
+            CARGO_REPORT=json.dumps({"vulnerabilities": {"list": [cargo_row]}, "warnings": {}}),
+            OSV_FINDINGS=json.dumps({
+                "database@0.1.0": [self.cargo_advisory("database", "0.1.0", database_ghsa)],
+                "codec@0.1.1": [self.cargo_advisory("codec", "0.1.1", ghsa)],
+            }),
+        )
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(lock.read_text(), candidate)
+        self.assertIn("Cargo.lock: vulnerabilities still open; updated Cargo.lock", result.stdout)
+        self.assertIn(f"codec 0.1.1 ({ghsa})", result.stdout)
+        self.assertIn("Cleared 1 advisory: database", result.stdout)
+
+    def test_rejects_ghsa_candidate_when_a_second_affected_version_remains(self):
+        lock = self.write_cargo_graph(codecs=("0.1.0", "0.2.0"))
+        before = lock.read_bytes()
+        ghsa = "GHSA-2345-6789-cfgh"
+        result = self.run_updater("advisories", OSV_FINDINGS=json.dumps({
+            f"codec@{version}": [self.cargo_advisory("codec", version, ghsa)]
+            for version in ("0.1.0", "0.2.0")
+        }), CARGO_UPDATES=json.dumps({"codec@0.1.0": self.cargo_graph(codecs=("0.1.1", "0.2.0"))}))
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(["checkout", "cargo", "update", "-p", "codec@0.1.0"], self.calls())
+        self.assertEqual(lock.read_bytes(), before)
+        self.assertIn(f"codec 0.1.0 ({ghsa})", result.stdout)
+        self.assertIn(f"codec 0.2.0 ({ghsa})", result.stdout)
+        self.assertNotIn("Cleared 1 advisory", result.stdout)
+
+    def test_osv_initial_failure_is_not_clean_and_npm_is_not_queried(self):
+        lock = self.write_cargo_graph()
+        before = lock.read_bytes()
+        result = self.run_updater("advisories", OSV_FINDINGS=json.dumps({"codec@0.1.0": "OSV unavailable"}))
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(lock.read_bytes(), before)
+        self.assertIn("Cargo.lock: update failed; project files unchanged", result.stdout)
+        self.assertIn("OSV unavailable", result.stdout)
+        self.assertIn("package-lock.json: no vulnerabilities found", result.stdout)
+        self.assertEqual([json.loads(line) for line in self.osv_log.read_text().splitlines()], [str(lock)])
+
+    def test_osv_candidate_failure_retains_prior_verified_repair(self):
+        lock = self.write_cargo_graph()
+        verified = self.cargo_graph(codecs=("0.1.1",))
+        unauditable = self.cargo_graph(codecs=("0.1.1",), database="0.1.1")
+        fixed, remaining = "GHSA-2345-6789-cfgh", "GHSA-2345-6789-jmpq"
+        result = self.run_updater("advisories", OSV_FINDINGS=json.dumps({
+            "codec@0.1.0": [self.cargo_advisory("codec", "0.1.0", fixed)],
+            "database@0.1.0": [self.cargo_advisory("database", "0.1.0", remaining)],
+            "database@0.1.1": "OSV unavailable for candidate",
+        }), CARGO_UPDATES=json.dumps({"codec@0.1.0": verified, "database@0.1.0": unauditable}))
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(lock.read_text(), verified)
+        self.assertIn("Cargo.lock: update failed; retained verified changes", result.stdout)
+        self.assertIn("OSV unavailable for candidate", result.stdout)
+        self.assertIn("Cleared 1 advisory: codec", result.stdout)
+        self.assertIn(remaining, result.stdout)
+        self.assertNotIn(fixed, result.stdout)
 
     def test_advisories_show_findings_and_fixes_without_dependency_paths(self):
         npm = {"audit": {"vulnerabilities": {

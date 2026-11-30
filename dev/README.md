@@ -18,7 +18,9 @@ For wrapper internals, persistent caches and executable selection, use the [test
 
 Run `dev/update-lockfiles advisories` for targeted security updates.
 The updater tries lockfile-only repairs first, then looks for changes to direct requirements, including parents of vulnerable indirect dependencies.
-This mode uses `cargo audit` for Rust (provided by `cargo-audit` in `config/mise.toml`).
+For Rust, this mode uses `cargo audit` (provided by `cargo-audit` in `config/mise.toml`) and checks GitHub advisories through OSV.
+The OSV check needs network access but no credentials and sends only public crates.io names and locked versions.
+If OSV is unavailable, the updater cannot verify a Cargo repair and keeps only changes it already verified.
 
 Run `dev/update-lockfiles refresh` for a general npm and Cargo update, including direct pins and lockfile entries.
 Add `--major` to either mode to allow SemVer-incompatible direct updates, including breaking `0.x` releases.

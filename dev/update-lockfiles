@@ -10,6 +10,7 @@ from pathlib import Path
 
 import dependency_cargo
 import dependency_npm
+from dependency_osv import CargoOsvAudit
 from npm_pin_splits import new_direct_pin_splits
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -47,14 +48,38 @@ def npm_findings(report: dict, lock_packages: dict | None = None) -> list[str]:
     return findings
 
 
+def cargo_advisory_ids(*reports: dict) -> dict[str, str]:
+    """Use explicit aliases, including aliases known only to the other audit."""
+    identities: dict[str, set[str]] = {}
+    for report in reports:
+        for item in report["vulnerabilities"]["list"]:
+            advisory = item["advisory"]
+            ids = {advisory["id"], *(advisory.get("aliases") or [])}
+            related = ids.union(*(identities.get(advisory_id, ()) for advisory_id in ids))
+            for advisory_id in related:
+                identities[advisory_id] = related
+    return {advisory_id: min(related, key=lambda alias: (not alias.startswith("RUSTSEC-"),
+                                                        not alias.startswith("GHSA-"), alias))
+            for advisory_id, related in identities.items()}
+
+
 def cargo_findings(report: dict) -> list[str]:
+    canonical_ids = cargo_advisory_ids(report)
+    seen = set()
     groups: dict[tuple[str, str], list[str]] = {}
     for item in report["vulnerabilities"]["list"]:
         package = item["package"]
+        name, version = package["name"], package["version"]
+        advisory_id = canonical_ids[item["advisory"]["id"]]
+        if (name, version, advisory_id) in seen:
+            continue
+        seen.add((name, version, advisory_id))
         patched = " or ".join(item["versions"]["patched"])
-        action = f"patched in {patched}" if patched else "no patched version listed"
-        key = (f"{package['name']} {package['version']}", action)
-        groups.setdefault(key, []).append(item["advisory"]["id"])
+        if item["advisory"]["id"].startswith("GHSA-"):
+            action = f"OSV lists fix at {patched}" if patched else "no unambiguous fix version from OSV"
+        else:
+            action = f"patched in {patched}" if patched else "no patched version listed"
+        groups.setdefault((f"{name} {version}", action), []).append(advisory_id)
     return [f"{package} ({', '.join(ids)}): {action}" for (package, action), ids in groups.items()]
 
 
@@ -65,14 +90,24 @@ def cargo_warnings(report: dict) -> list[str]:
     ]
 
 
-def advisory_keys(report: dict, rust: bool) -> set[tuple[str, str]]:
+def advisory_keys(report: dict, rust: bool, cargo_ids: dict[str, str] | None = None) -> set[tuple[str, str]]:
     if rust:
-        return {(item["package"]["name"], item["advisory"]["id"]) for item in report["vulnerabilities"]["list"]}
+        if cargo_ids is None:
+            cargo_ids = cargo_advisory_ids(report)
+        return {(item["package"]["name"], cargo_ids[item["advisory"]["id"]])
+                for item in report["vulnerabilities"]["list"]}
     return {
         (name, str(source.get("source") or source.get("url") or source.get("title") or ""))
         for name, item in report["vulnerabilities"].items()
         for source in item["via"] if isinstance(source, dict)
     }
+
+
+def compare_advisories(
+    before: dict, after: dict, rust: bool
+) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
+    cargo_ids = cargo_advisory_ids(before, after) if rust else None
+    return advisory_keys(before, rust, cargo_ids), advisory_keys(after, rust, cargo_ids)
 
 
 def failure_excerpt(output: str) -> str:
@@ -114,7 +149,8 @@ def restore_project(before: dict[Path, bytes]) -> list[str]:
     return errors
 
 
-def process_lockfile(lockfile: Path, mode: str, major: bool, verbose: bool) -> ProjectResult:
+def process_lockfile(lockfile: Path, mode: str, major: bool, verbose: bool,
+                     osv: CargoOsvAudit | None = None) -> ProjectResult:
     path = ROOT / lockfile
     project = path.parent
     rust = path.name == "Cargo.lock"
@@ -122,6 +158,8 @@ def process_lockfile(lockfile: Path, mode: str, major: bool, verbose: bool) -> P
     adapter = dependency_cargo if rust else dependency_npm
     check = (["cargo", "audit", "--json"] if rust else
              ["npm", "audit", "--package-lock-only", "--json"])
+    if rust and mode == "advisories" and osv is None:
+        osv = CargoOsvAudit()
 
     def run(command: list[str]) -> subprocess.CompletedProcess[str]:
         if verbose:
@@ -142,6 +180,11 @@ def process_lockfile(lockfile: Path, mode: str, major: bool, verbose: bool) -> P
     def audit() -> tuple[dict, list[str], int]:
         result = run(check)
         report, findings = read_audit(result, rust)
+        if rust:
+            assert osv is not None
+            vulnerabilities = report["vulnerabilities"]
+            vulnerabilities["list"] = vulnerabilities["list"] + osv.findings(path)
+            findings = cargo_findings(report)
         return report, findings, result.returncode
 
     try:
@@ -151,7 +194,7 @@ def process_lockfile(lockfile: Path, mode: str, major: bool, verbose: bool) -> P
 
     accepted = before
     report = None
-    initial = set()
+    initial_report = None
 
     def split_details() -> list[str]:
         if rust or accepted == before:
@@ -159,7 +202,10 @@ def process_lockfile(lockfile: Path, mode: str, major: bool, verbose: bool) -> P
         return new_direct_pin_splits(before[manifest], before[path], accepted[manifest], accepted[path])
 
     def cleared_details() -> list[str]:
-        cleared = initial - advisory_keys(report, rust) if report is not None else set()
+        if initial_report is None or report is None:
+            return []
+        initial, remaining = compare_advisories(initial_report, report, rust)
+        cleared = initial - remaining
         if not cleared:
             return []
         packages = ", ".join(sorted({name for name, _ in cleared}))
@@ -176,8 +222,7 @@ def process_lockfile(lockfile: Path, mode: str, major: bool, verbose: bool) -> P
                 return True
             if candidate != accepted:
                 candidate_report, candidate_findings, candidate_status = audit()
-                previous = advisory_keys(report, rust)
-                remaining = advisory_keys(candidate_report, rust)
+                previous, remaining = compare_advisories(report, candidate_report, rust)
                 if previous > remaining:
                     accepted = candidate
                     report, findings, audit_status = candidate_report, candidate_findings, candidate_status
@@ -202,7 +247,7 @@ def process_lockfile(lockfile: Path, mode: str, major: bool, verbose: bool) -> P
             return ProjectResult(changes(snapshot()), True, notes)
 
         report, findings, audit_status = audit()
-        initial = advisory_keys(report, rust)
+        initial_report = report
         notes, blockers = adapter.repair_advisories(project, major, run, lambda: report, attempt) if findings else ([], {})
         status = changes(accepted)
         if rust:
@@ -223,7 +268,7 @@ def process_lockfile(lockfile: Path, mode: str, major: bool, verbose: bool) -> P
             return ProjectResult(f"vulnerabilities still open; {status}", False, details, warnings=warnings)
         if audit_status:
             return ProjectResult(f"audit failed on warnings; {status}", False, details, warnings=warnings)
-        if initial:
+        if advisory_keys(initial_report, rust):
             return ProjectResult(f"vulnerabilities cleared; {status}", True, details, "Cleared", warnings)
         return ProjectResult(f"no vulnerabilities found; {status}", True, details, "Already clean", warnings)
     except (OSError, RuntimeError, ValueError) as error:
@@ -280,7 +325,8 @@ def main() -> int:
 
     if not args.verbose:
         print(f"Processing {len(lockfiles)} lockfiles ({args.mode})…", flush=True)
-    results = [(path, process_lockfile(path, args.mode, args.major, args.verbose)) for path in lockfiles]
+    osv = CargoOsvAudit() if args.mode == "advisories" else None
+    results = [(path, process_lockfile(path, args.mode, args.major, args.verbose, osv)) for path in lockfiles]
     if args.mode == "advisories":
         print("\nSecurity update results:")
         for group in ("Needs action", "Cleared", "Already clean"):
