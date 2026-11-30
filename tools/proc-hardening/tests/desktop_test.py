@@ -42,7 +42,8 @@ class RequestTests(unittest.TestCase):
 
     def test_preserves_argument_boundaries_and_desktop_environment(self):
         request = self.request(argv=["", "a b", "--profile", "/a path", "a\nb", "☃"],
-                               env={"LC_ALL": "C", "WAYLAND_DISPLAY": "wayland-99"})
+                               env={"LC_ALL": "C", "WAYLAND_DISPLAY": "wayland-99",
+                                    "MOZ_APP_LAUNCHER": "/home/desktop/bin/glide-bin"})
         self.assertEqual(request, desktop.parse_request(request))
 
     def test_service_credentials_preserve_primary_gids_and_do_not_grant_root(self):
@@ -112,6 +113,7 @@ class RequestTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             installed = Path(temporary) / "installed"
             with patch.object(desktop, "INSTALLED", installed), \
+                 patch.dict(desktop.os.environ, {}, clear=True), \
                  patch.object(sys, "argv", ["glide-bin", "--new-window", "https://example.invalid"]), \
                  patch.object(desktop.os, "execv", side_effect=SystemExit(0)) as native:
                 with self.assertRaises(SystemExit):
@@ -124,6 +126,12 @@ class RequestTests(unittest.TestCase):
                     desktop.main()
                 native.assert_called_once_with("/usr/bin/python3", ["/usr/bin/python3", "-I", str(installed),
                     "launch", "glide", "--", "--new-window", "https://example.invalid"])
+                self.assertEqual(os.path.abspath("glide-bin"), os.environ["MOZ_APP_LAUNCHER"])
+                os.environ.pop("MOZ_APP_LAUNCHER")
+                sys.argv = ["1password", "--silent"]
+                with self.assertRaises(SystemExit):
+                    desktop.main()
+                self.assertNotIn("MOZ_APP_LAUNCHER", os.environ)
 
     def test_rendered_service_follows_application_authority(self):
         application = desktop.Application("/synthetic/browser", "synthetic-group")
@@ -179,6 +187,7 @@ class TransportTests(unittest.TestCase):
         # Explicitly remove ambient selectors; no real profile, bus or socket is used.
         env = {"PATH": "/usr/bin:/bin", "HOME": str(self.root), "LANG": "C.UTF-8",
                "WAYLAND_DISPLAY": "fixture-wayland", "LC_NUMERIC": "C",
+               "MOZ_APP_LAUNCHER": "/home/desktop/bin/glide-bin",
                "PYTHONPATH": "/untrusted", "LD_LIBRARY_PATH": "/untrusted"}
         return subprocess.run(
             [sys.executable, str(HERE / "desktop_client_fixture.py"), str(SOURCE), str(self.path), *argv],
@@ -197,6 +206,7 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(self.account.pw_dir, report["env"]["HOME"])
         self.assertEqual("fixture-wayland", report["env"]["WAYLAND_DISPLAY"])
         self.assertEqual("C", report["env"]["LC_NUMERIC"])
+        self.assertEqual("/home/desktop/bin/glide-bin", report["env"]["MOZ_APP_LAUNCHER"])
         self.assertNotIn("PYTHONPATH", report["env"])
         self.assertNotIn("LD_LIBRARY_PATH", report["env"])
         self.assertEqual([], report["sockets"])

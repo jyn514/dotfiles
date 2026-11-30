@@ -36,6 +36,7 @@ ENVIRONMENT = frozenset({
     "XDG_DATA_DIRS", "XDG_DATA_HOME", "XDG_CACHE_HOME",
     "XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID", "GDK_BACKEND",
     "GDK_SCALE", "GDK_DPI_SCALE", "QT_QPA_PLATFORM", "SSH_AUTH_SOCK",
+    "MOZ_APP_LAUNCHER",
 })
 
 
@@ -330,6 +331,9 @@ def main() -> int:
             # The tracked PATH wrapper can precede rollout. Once installed,
             # unavailable sockets are errors, never unprotected native launches.
             os.execv(APPLICATIONS[entry].executable, [APPLICATIONS[entry].executable, *sys.argv[1:]])
+        if entry == "glide":
+            # Gecko compares default-handler commands with this path.
+            os.environ["MOZ_APP_LAUNCHER"] = os.path.abspath(sys.argv[0])
         # Client and worker use the same installed protocol version even when
         # this live checkout changes before the next privileged installation.
         os.execv("/usr/bin/python3", ["/usr/bin/python3", "-I", str(INSTALLED), "launch", entry, "--", *sys.argv[1:]])
