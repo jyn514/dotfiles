@@ -199,7 +199,7 @@ export function createRuntimeHarness(options: {
         unsupportedHarnessMethod("pi.events.on");
       },
     },
-    exec: async () => ({ stdout: "", stderr: "", code: 0, killed: false }),
+    exec: async () => ({ stdout: "", stderr: "", code: 0, killed: false, truncated: false }),
     getActiveTools: () => [],
     getAllTools: () => [],
     getCommands: () => [],

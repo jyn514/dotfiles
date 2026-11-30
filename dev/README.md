@@ -14,6 +14,32 @@ They cover file layout, language conventions, test placement, validation, review
 Before running tests or probes, follow [testing and probes](testing.md) for dependencies, suite selection and isolation rules.
 For wrapper internals, persistent caches and executable selection, use the [test-environment reference](test-environment.md).
 
+## npm and Cargo lockfile maintenance
+
+Run `dev/update-lockfiles advisories` for targeted security updates.
+The updater tries lockfile-only repairs first, then looks for changes to direct requirements, including parents of vulnerable indirect dependencies.
+This mode uses `cargo audit` for Rust (provided by `cargo-audit` in `config/mise.toml`).
+
+Run `dev/update-lockfiles refresh` for a general npm and Cargo update, including direct pins and lockfile entries.
+Add `--major` to either mode to allow SemVer-incompatible direct updates, including breaking `0.x` releases.
+Neither mode installs project dependencies or touches mise, Neovim, or bootstrap locks.
+The updater leaves peer requirements and complex or non-registry requirements for separate review.
+A newer incompatible registry release does not prevent the updater from refreshing an exact pin to a compatible release.
+In `refresh`, direct exact pins for the Pi SDK packages (`pi-ai`, `pi-coding-agent`, and `pi-tui`) move together to a shared release within each project.
+The updater reports newly split exact npm pins when it sees both the direct pin and another installed version in the resolved lockfile.
+A split is a prompt to check compatibility, not a resolution failure or proof of a bug.
+Cargo resolves Git dependencies from their manifest declarations.
+The updater does not change Git declarations, even with `--major`.
+
+`advisories` compares audits before and after the update.
+It lists projects that need action first, then projects whose vulnerabilities cleared and projects that were already clean.
+Cargo warnings are listed separately from open vulnerabilities.
+Add `--verbose` to see the raw package-manager output, including intermediate attempts and dependency paths.
+A rejected advisory update rolls back to that project's last accepted manifest and lockfile.
+The command returns nonzero if a project cannot complete or an advisory or audit-policy failure remains; it keeps verified fixes.
+Review `jj diff` and test the affected tools before committing; successful dependency resolution does not prove runtime compatibility.
+See the [target updater specification](update-lockfiles-spec.md) for the intended behavior, including fixes that require updating a parent dependency.
+
 ## Bootstrap maintenance
 
 Run `dev/update-bootstrap-lock --dry-run` to preview newer plugin revisions,

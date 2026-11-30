@@ -1,0 +1,309 @@
+#!/usr/bin/env python3
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import dependency_cargo
+import dependency_npm
+from npm_pin_splits import new_direct_pin_splits
+
+ROOT = Path(__file__).resolve().parent.parent
+LOCKFILES = (":(glob)**/package-lock.json", ":(glob)**/Cargo.lock")
+
+
+@dataclass
+class ProjectResult:
+    status: str
+    ok: bool
+    details: list[str] = field(default_factory=list)
+    group: str = "Needs action"
+    warnings: list[str] = field(default_factory=list)
+
+
+def npm_findings(report: dict, lock_packages: dict | None = None) -> list[str]:
+    advisories = report["vulnerabilities"]
+    primary = [item for item in advisories.values() if any(
+        isinstance(source, dict) for source in item["via"]
+    )]
+    findings = []
+    for item in primary or advisories.values():
+        fix = item["fixAvailable"]
+        if isinstance(fix, dict):
+            action = f"npm proposes {fix['name']}@{fix['version']}"
+        elif fix:
+            action = "npm reports a compatible fix, but the advisory remains"
+        else:
+            action = "npm has no automatic fix"
+        installed = sorted({entry['version'] for node in item.get('nodes', [])
+                            if isinstance(entry := (lock_packages or {}).get(node), dict)
+                            and isinstance(entry.get('version'), str)})
+        version = f" (installed {', '.join(installed)})" if installed else ""
+        findings.append(f"{item['name']} {item['range']} ({item['severity']}){version}: {action}")
+    return findings
+
+
+def cargo_findings(report: dict) -> list[str]:
+    groups: dict[tuple[str, str], list[str]] = {}
+    for item in report["vulnerabilities"]["list"]:
+        package = item["package"]
+        patched = " or ".join(item["versions"]["patched"])
+        action = f"patched in {patched}" if patched else "no patched version listed"
+        key = (f"{package['name']} {package['version']}", action)
+        groups.setdefault(key, []).append(item["advisory"]["id"])
+    return [f"{package} ({', '.join(ids)}): {action}" for (package, action), ids in groups.items()]
+
+
+def cargo_warnings(report: dict) -> list[str]:
+    return [
+        f"{kind}: {', '.join(sorted({item['package']['name'] for item in items}))}"
+        for kind, items in sorted(report["warnings"].items()) if items
+    ]
+
+
+def advisory_keys(report: dict, rust: bool) -> set[tuple[str, str]]:
+    if rust:
+        return {(item["package"]["name"], item["advisory"]["id"]) for item in report["vulnerabilities"]["list"]}
+    return {
+        (name, str(source.get("source") or source.get("url") or source.get("title") or ""))
+        for name, item in report["vulnerabilities"].items()
+        for source in item["via"] if isinstance(source, dict)
+    }
+
+
+def failure_excerpt(output: str) -> str:
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    return "\n".join(lines[-6:])
+
+
+def read_audit(result: subprocess.CompletedProcess[str], rust: bool) -> tuple[dict, list[str]]:
+    try:
+        # Cargo writes one JSON report per line; npm may pretty-print its JSON.
+        report = json.loads(result.stdout.partition("\n")[0] if rust else result.stdout)
+        if not rust and (error := report.get("error")):
+            message = error.get("summary") or error.get("message") or error.get("code")
+            raise RuntimeError(failure_excerpt(message or "npm could not complete the audit"))
+        if not rust and "audit" not in report and report.get("message"):
+            raise RuntimeError(failure_excerpt(report["message"]))
+        # npm audit fix wraps the audit with install counts; npm audit does not.
+        if not rust:
+            report = report.get("audit", report)
+        findings = cargo_findings(report) if rust else npm_findings(report)
+        warnings = cargo_warnings(report) if rust else []
+        advisory_keys(report, rust)  # Validate the identities used to compare audits.
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        reason = failure_excerpt(result.stderr) or "no usable JSON from the package manager"
+        raise RuntimeError(f"audit report unavailable: {reason}") from error
+    if result.returncode not in (0, 1) or (result.returncode and not (findings or warnings)):
+        raise RuntimeError(failure_excerpt(result.stderr) or f"audit exited with status {result.returncode}")
+    return report, findings
+
+
+def restore_project(before: dict[Path, bytes]) -> list[str]:
+    errors = []
+    for path, contents in before.items():
+        try:
+            if not path.exists() or path.read_bytes() != contents:
+                path.write_bytes(contents)
+        except OSError as error:
+            errors.append(f"could not restore {path.name}: {error}")
+    return errors
+
+
+def process_lockfile(lockfile: Path, mode: str, major: bool, verbose: bool) -> ProjectResult:
+    path = ROOT / lockfile
+    project = path.parent
+    rust = path.name == "Cargo.lock"
+    manifest = project / ("Cargo.toml" if rust else "package.json")
+    adapter = dependency_cargo if rust else dependency_npm
+    check = (["cargo", "audit", "--json"] if rust else
+             ["npm", "audit", "--package-lock-only", "--json"])
+
+    def run(command: list[str]) -> subprocess.CompletedProcess[str]:
+        if verbose:
+            print(f"\n{lockfile}: {' '.join(command)}", flush=True)
+        result = subprocess.run(command, cwd=project, capture_output=True, text=True, errors="replace")
+        if verbose:
+            print(result.stdout, end="", flush=True)
+            print(result.stderr, end="", file=sys.stderr, flush=True)
+        return result
+
+    def snapshot() -> dict[Path, bytes]:
+        return {file: file.read_bytes() for file in (manifest, path)}
+
+    def changes(files: dict[Path, bytes]) -> str:
+        changed = [file.name for file, data in before.items() if files[file] != data]
+        return f"updated {', '.join(changed)}" if changed else "unchanged"
+
+    def audit() -> tuple[dict, list[str], int]:
+        result = run(check)
+        report, findings = read_audit(result, rust)
+        return report, findings, result.returncode
+
+    try:
+        before = snapshot()
+    except OSError as error:
+        return ProjectResult("could not read project files", False, [str(error)])
+
+    accepted = before
+    report = None
+    initial = set()
+
+    def split_details() -> list[str]:
+        if rust or accepted == before:
+            return []
+        return new_direct_pin_splits(before[manifest], before[path], accepted[manifest], accepted[path])
+
+    def cleared_details() -> list[str]:
+        cleared = initial - advisory_keys(report, rust) if report is not None else set()
+        if not cleared:
+            return []
+        packages = ", ".join(sorted({name for name, _ in cleared}))
+        count = len(cleared)
+        noun = "advisory" if count == 1 else "advisories"
+        return [f"Cleared {count} {noun}: {packages}"]
+
+    def attempt(apply) -> bool:
+        nonlocal accepted, report, findings, audit_status
+        if apply():
+            candidate = snapshot()
+            if mode == "refresh":
+                accepted = candidate
+                return True
+            if candidate != accepted:
+                candidate_report, candidate_findings, candidate_status = audit()
+                previous = advisory_keys(report, rust)
+                remaining = advisory_keys(candidate_report, rust)
+                if previous > remaining:
+                    accepted = candidate
+                    report, findings, audit_status = candidate_report, candidate_findings, candidate_status
+                    return True
+                if verbose:
+                    print(f"{lockfile}: rejected candidate (no advisory cleared or a new advisory appeared)")
+        errors = restore_project(accepted)
+        if errors:
+            raise RuntimeError("\n".join(errors))
+        return False
+
+    try:
+        if mode == "refresh":
+            if not rust:
+                notes = dependency_npm.refresh_project(project, major, run, attempt)
+                return ProjectResult(changes(accepted), True, notes + split_details())
+            result = run(["cargo", "update"])
+            if result.returncode:
+                reason = failure_excerpt(result.stderr) or failure_excerpt(result.stdout)
+                raise RuntimeError(reason or f"update exited with status {result.returncode}")
+            notes = dependency_cargo.refresh_project(project, major, run)
+            return ProjectResult(changes(snapshot()), True, notes)
+
+        report, findings, audit_status = audit()
+        initial = advisory_keys(report, rust)
+        notes, blockers = adapter.repair_advisories(project, major, run, lambda: report, attempt) if findings else ([], {})
+        status = changes(accepted)
+        if rust:
+            details = list(findings)
+        else:
+            try:
+                packages = json.loads(accepted[path]).get('packages', {})
+            except (ValueError, AttributeError):
+                packages = {}
+            details = npm_findings(report, packages if isinstance(packages, dict) else {})
+        for name in sorted({name for name, _ in advisory_keys(report, rust)}):
+            details.extend(blockers.get(name, []))
+        details.extend(cleared_details())
+        details.extend(notes)
+        details.extend(split_details())
+        warnings = cargo_warnings(report) if rust else []
+        if findings:
+            return ProjectResult(f"vulnerabilities still open; {status}", False, details, warnings=warnings)
+        if audit_status:
+            return ProjectResult(f"audit failed on warnings; {status}", False, details, warnings=warnings)
+        if initial:
+            return ProjectResult(f"vulnerabilities cleared; {status}", True, details, "Cleared", warnings)
+        return ProjectResult(f"no vulnerabilities found; {status}", True, details, "Already clean", warnings)
+    except (OSError, RuntimeError, ValueError) as error:
+        errors = restore_project(accepted)
+        if errors:
+            status = "update failed; check the diff"
+        elif accepted != before:
+            status = f"update failed; retained verified changes ({changes(accepted)})"
+        else:
+            status = "update failed; project files unchanged"
+        details = str(error).splitlines() + errors + cleared_details() + split_details()
+        warnings = cargo_warnings(report) if rust and report is not None else []
+        if report is not None:
+            details.extend(findings)
+        return ProjectResult(status, False, details, warnings=warnings)
+    except KeyboardInterrupt:
+        for error in restore_project(accepted):
+            print(f"{lockfile}: {error}", file=sys.stderr)
+        raise
+
+
+def print_projects(projects: list[tuple[Path, ProjectResult]]) -> None:
+    for path, result in projects:
+        print(f"  {path}: {result.status}")
+        for detail in result.details:
+            print(f"    {detail}")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Update npm and Cargo manifests and lockfiles without installing dependencies."
+    )
+    parser.add_argument(
+        "mode", choices=("advisories", "refresh"),
+        help="advisories: apply targeted security fixes; refresh: update direct and indirect dependencies",
+    )
+    parser.add_argument(
+        "--major", action="store_true",
+        help="allow semver-incompatible direct updates, including breaking 0.x releases",
+    )
+    parser.add_argument(
+        "--verbose", action="store_true",
+        help="show full npm and Cargo output in addition to the lockfile results",
+    )
+    args = parser.parse_args()
+
+    try:
+        tracked = subprocess.check_output(["git", "ls-files", "-z", "--", *LOCKFILES], cwd=ROOT)
+    except (OSError, subprocess.CalledProcessError) as error:
+        parser.exit(1, f"Could not list tracked lockfiles: {error}\n")
+    lockfiles = sorted({Path(os.fsdecode(path)) for path in tracked.split(b"\0") if path})
+    if not lockfiles:
+        parser.exit(1, "No tracked npm or Cargo lockfiles found.\n")
+
+    if not args.verbose:
+        print(f"Processing {len(lockfiles)} lockfiles ({args.mode})…", flush=True)
+    results = [(path, process_lockfile(path, args.mode, args.major, args.verbose)) for path in lockfiles]
+    if args.mode == "advisories":
+        print("\nSecurity update results:")
+        for group in ("Needs action", "Cleared", "Already clean"):
+            projects = [(path, result) for path, result in results if result.group == group]
+            if projects:
+                print(f"\n{group}:")
+                print_projects(projects)
+        warnings = [(path, result.warnings) for path, result in results if result.warnings]
+        if warnings:
+            print("\nSeparate Cargo warnings:")
+            for path, items in warnings:
+                print(f"  {path}:")
+                for item in items:
+                    print(f"    {item}")
+    else:
+        print("\nLockfile results:")
+        print_projects(results)
+    if all(result.ok for _, result in results):
+        return 0
+    if not args.verbose:
+        print("Use --verbose to see the npm and Cargo reports.", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

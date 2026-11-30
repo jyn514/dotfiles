@@ -6,10 +6,11 @@ import { spawnSync } from "node:child_process";
 import test, { type TestContext } from "node:test";
 
 import {
-  createAssistantMessageEventStream, getCurrentTools, InMemoryCredentialStore, InMemoryModelsStore, Type, validateToolCall,
+  createAssistantMessageEventStream, getCurrentTools, InMemoryCredentialStore, InMemoryModelsStore, validateToolCall,
   type AssistantMessage, type Tool, type ToolCall,
 } from "@earendil-works/pi-ai";
 import * as sdk from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 
 import { createGoal } from "../src/state.ts";
 import { CUSTOM_ENTRY_TYPE, type ThreadGoal } from "../src/types.ts";
