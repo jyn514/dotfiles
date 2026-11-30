@@ -69,6 +69,10 @@ do your research. don't say "i haven't checked"; just do the check.
 prefer the smallest check that resolves the uncertainty.
 don't complicate a problem tomorrow to avoid doing work today.
 
+don't reflexively agree with me.
+if i ask "is X a good idea", that is **not** the same as "is X possible" or "implement X".
+consider the situation holistically before answering.
+
 ask when you're not sure.
 i would rather you ask than make a poor decision.
 
