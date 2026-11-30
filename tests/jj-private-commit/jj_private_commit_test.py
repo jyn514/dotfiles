@@ -84,6 +84,48 @@ class PrivateCommitTests(unittest.TestCase):
         self.assertEqual(self.rev('description(exact:"next public change\\n")-'), public)
         self.assertEqual(self.rev("@", "empty"), "true")
 
+    def test_public_commit_leaves_other_children_of_its_base_unchanged(self):
+        self.jj("new", self.base)
+        self.write("bot", "bot change\n")
+        self.jj("commit", "-m", "bot update")
+        bot = self.rev("@-")
+        self.jj("bookmark", "create", "bot", "-r", bot)
+        self.jj("new", self.base)
+        self.write("side", "side change\n")
+        self.jj("commit", "-m", "side work")
+        side = self.rev("@-")
+        self.jj("bookmark", "create", "side", "-r", side)
+        self.jj("new", self.base)
+        private = self.private_stack()
+        self.jj("config", "set", "--repo", "revset-aliases.\"immutable_heads()\"", "bot")
+        self.assertEqual(self.rev("bot & immutable()"), bot)
+        self.assertEqual(self.rev("side & mutable()"), side)
+
+        self.write("public", "public edit\n")
+        self.jj("c", "-m", "public change")
+
+        public = self.assert_public_commit()
+        self.assertEqual(self.rev(f"{private}-"), public)
+        self.assertEqual(self.rev("bot"), bot)
+        self.assertEqual(self.rev("side"), side)
+
+    def test_insert_on_both_paths_when_working_copy_merges_private_branches(self):
+        left = self.private_stack()
+        self.jj("new", self.base)
+        self.write("right", "right settings\n")
+        self.jj("commit", "-m", "secret: right settings")
+        right = self.rev("@-", "change_id")
+        self.jj("new", left, right)
+        self.write("public", "public edit\n")
+
+        self.jj("c", "-m", "public change")
+
+        public = self.assert_public_commit()
+        self.assertEqual(set(self.rev("@-", 'change_id ++ "\\n"').splitlines()), {left, right})
+        self.assertEqual(self.rev(f"{left}-"), public)
+        self.assertEqual(self.rev(f"{right}-"), public)
+        self.assertEqual(self.jj("file", "show", "right").stdout, "right settings\n")
+
     def test_merge_working_copy_keeps_both_parents(self):
         private = self.private_stack()
         self.jj("new", self.base)

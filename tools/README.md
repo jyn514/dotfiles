@@ -66,7 +66,8 @@ These specialized Git helpers can change Git history or metadata directly.
 
 - [`jj-private-commit`](../bin/jj-private-commit) powers `jj c -m "public change"` using Babashka and jj's experimental squash insertion options.
   It inserts changes from `@` after the sole public head in its ancestry, excluding the configured `git.private-commits` and their descendants.
-  It keeps the working copy above the private changes and leaves bookmarks unchanged.
+  It inserts only before children of that head that lead to `@`, leaving sibling branches from the public head untouched.
+  It keeps the working copy above the private changes and does not advance the public base bookmark.
   Multiple public heads fail with a candidate list; use `jj c --into REVSET` to choose one.
   Use `-i`, `--tool TOOL`, or filesets to select changes; `--editor` and repeated `-m` options work as with `jj commit`.
   Without `-m`, it opens the description editor.

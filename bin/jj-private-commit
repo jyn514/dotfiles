@@ -7,7 +7,8 @@
 Create a public commit while keeping private changes in the working copy.
 Select the sole public head in @'s ancestry, excluding git.private-commits
 and their descendants. Use --into to choose among ambiguous public heads.
-Keep @ in place, and leave bookmarks unchanged.")
+Insert only on paths to @, not on sibling branches from the public head.
+Keep @ in place, and do not advance the public base bookmark.")
 
 (defn fail [message]
   (binding [*out* *err*]
@@ -59,8 +60,12 @@ Keep @ in place, and leave bookmarks unchanged.")
       ids (remove str/blank? ids)]
   (case (count ids)
     0 (fail "no eligible public destination; --into must select a public head in @'s ancestry")
-    1 (let [{:keys [exit]} @(process/process
-                            (into ["jj" "squash" "--insert-after" (first ids) "--keep-emptied"] forwarded)
+    1 (let [public-head (first ids)
+            ;; --insert-after alone reparents every child, including other branches.
+            working-children (str public-head "+ & ::@")
+            {:keys [exit]} @(process/process
+                            (into ["jj" "squash" "--insert-after" public-head
+                                   "--insert-before" working-children "--keep-emptied"] forwarded)
                             {:in :inherit :out :inherit :err :inherit})]
         (System/exit exit))
     (do
