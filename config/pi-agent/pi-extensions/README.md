@@ -37,7 +37,8 @@ Requests without an output-limit field are unchanged.
 This reduces maximum request cost but does not guarantee sufficient credit for the prompt and output.
 Run `/reload` to load the extension in an existing session.
 
-`pi-notify.ts` sends an OSC 777 desktop notification when an interactive run settles.
+`pi-notify.ts` sends an OSC 777 desktop notification when an interactive run settles after the assistant wrote text in chat.
+Runs that only call tools, such as a private Pi Link reply with nothing in chat, stay silent.
 Inside tmux, it also sends a standalone bell so tmux can mark background windows with a bell alert.
 The desktop notification uses DCS passthrough and requires `set -g allow-passthrough on` (already in this repository's tmux config).
 With `on`, tmux forwards desktop notifications only from visible panes; `all` also permits hidden panes.

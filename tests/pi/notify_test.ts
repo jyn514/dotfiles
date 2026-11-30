@@ -11,24 +11,54 @@ afterEach(() => {
   else process.env.TMUX = originalTmux;
 });
 
-function settle(mode: string) {
-  let handler: (event: unknown, ctx: { mode: string }) => void;
+type Message = { role: string; content: unknown; customType?: string };
+type Handler = (event: unknown, ctx: { mode: string }) => void;
+const reply = { role: "assistant", content: [{ type: "text", text: "Done." }] };
+
+function notificationSession(mode: string) {
+  const ctx = { mode };
+  const handlers = new Map<string, Handler>();
   notifyWhenSettled({
-    on(event: string, callback: typeof handler) {
-      expect(event).toBe("agent_settled");
-      handler = callback;
+    on(event: string, callback: Handler) {
+      handlers.set(event, callback);
     },
   } as never);
-  const output = spyOn(process.stdout, "write").mockImplementation(() => true);
-  try {
-    handler!({}, { mode });
-    return output.mock.calls.map(([text]) => text).join("");
-  } finally {
-    output.mockRestore();
-  }
+  return (...messages: Message[]) => {
+    const output = spyOn(process.stdout, "write").mockImplementation(() => true);
+    try {
+      for (const message of messages) handlers.get("message_end")?.({ message }, ctx);
+      handlers.get("agent_settled")!({ aborted: false }, ctx);
+      return output.mock.calls.map(([text]) => text).join("");
+    } finally {
+      output.mockRestore();
+    }
+  };
+}
+
+function settle(mode: string) {
+  return notificationSession(mode)(reply);
 }
 
 describe("settled terminal notifications", () => {
+  test("stays silent when root only replies over pi-link", () => {
+    const settle = notificationSession("tui");
+    expect(settle(
+      { role: "custom", customType: "link", content: "Can you confirm?" },
+      { role: "assistant", content: [
+        { type: "thinking", thinking: "Reply privately." },
+        { type: "toolCall", id: "send", name: "link_send", arguments: { message: "Confirmed." } },
+      ] },
+      { role: "toolResult", content: [{ type: "text", text: "Sent." }] },
+      { role: "assistant", content: [{ type: "text", text: " \n" }] },
+    )).toBe("");
+  });
+
+  test("counts chat text before a silent final message and clears it at settlement", () => {
+    const settle = notificationSession("tui");
+    expect(settle(reply, { role: "assistant", content: [] })).toContain("\x1b]777;notify;");
+    expect(settle({ role: "assistant", content: [] })).toBe("");
+  });
+
   test("sends OSC 777 directly outside tmux", () => {
     delete process.env.TMUX;
     expect(settle("tui")).toBe("\x1b]777;notify;Pi;Ready for input\x07");
