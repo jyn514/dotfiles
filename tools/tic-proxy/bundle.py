@@ -10,9 +10,9 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parent
-PIN = (ROOT / "native-revision").read_text().strip()
-if re.fullmatch(r"[0-9a-f]{40}", PIN) is None:
-    raise ValueError("invalid canonical native-revision input")
+from native_manifest import native_source
+
+NATIVE_REPOSITORY_URL, PIN = native_source(ROOT / 'Cargo.toml')
 
 
 def guest_platform(path):
@@ -264,8 +264,8 @@ def stage_cache(bundle, prefix, guest_writable_roots=(), *, expected=None):
 
 def source_identity(root=ROOT):
     """Hash the bounded build inputs, not mtimes or checkout location."""
-    paths = [Path(name) for name in ('Cargo.toml', 'Cargo.lock', 'native-revision',
-                                    'build-local', 'bundle.py',
+    paths = [Path(name) for name in ('Cargo.toml', 'Cargo.lock', 'build.rs',
+                                    'build-local', 'bundle.py', 'native_manifest.py',
                                     '../../libexec/bounded-process.rs')]
     paths += [path.relative_to(root) for path in (root / 'src').rglob('*.rs')]
     identity = hashlib.sha256()
@@ -276,7 +276,7 @@ def source_identity(root=ROOT):
 
 
 def build_identity(host_platform, guest_platform, root=ROOT):
-    return dict(proxy_source=source_identity(root), native_revision=(root / 'native-revision').read_text().strip(),
+    return dict(proxy_source=source_identity(root), native_revision=native_source(root / 'Cargo.toml')[1],
                 policy_version=1, wire_version=3, host_platform=host_platform, guest_platform=guest_platform)
 
 

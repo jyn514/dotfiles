@@ -30,7 +30,9 @@ from unittest import mock
 TOOL = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOL))
 from sandbox_runtime import ContainerRuntime, VMRuntime
-NATIVE_REVISION = (TOOL.parent / 'tic-proxy/native-revision').read_text().strip()
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tic-proxy'))
+from native_manifest import native_source
+NATIVE_REVISION = native_source(TOOL.parent / 'tic-proxy/Cargo.toml')[1]
 from trusted_services import LifecycleError, LifecycleState, ResourcePresence
 from gateway_fixture import LocalGateway
 import host_gateway

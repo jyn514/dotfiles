@@ -14,7 +14,9 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tic_broker import InstalledTicBuild, TicBrokerLaunch, TicRepository
 from docker_runtime import Docker
-NATIVE_REVISION = (Path(__file__).resolve().parents[2] / "tic-proxy/native-revision").read_text().strip()
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tic-proxy'))
+from native_manifest import native_source
+NATIVE_REVISION = native_source(Path(__file__).resolve().parents[2] / 'tic-proxy/Cargo.toml')[1]
 from trusted_services import (LifecycleError, LifecycleState, OwnedResource, OwnerSet,
                               ResourcePresence, ResourceRegistry)
 

@@ -15,15 +15,13 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1] / 'tic-proxy'
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from bundle import (PIN, build_identity, host_platform, protected_bundle, stage_cache,
-                    validate_bundle)
+from bundle import (NATIVE_REPOSITORY_URL, PIN, build_identity, host_platform, protected_bundle,
+                    stage_cache, validate_bundle)
 
 # Reuse setup's exact-revision, privately staged Git acquisition. Cargo still
-# owns compilation; native-revision remains the only native version authority.
+# owns compilation; Cargo.toml declares the native source and revision.
 sys.path.insert(0, str(ROOT.parents[1] / 'libexec/setup'))
 from install_bootstrap import clone
-
-NATIVE_REPOSITORY_URL = 'https://github.com/jyn514/ticgit.git'
 
 
 def _source_setting(home: Path, writable_roots):

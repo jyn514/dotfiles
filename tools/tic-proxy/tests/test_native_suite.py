@@ -1,6 +1,7 @@
 """Opt-in route from dev/test discovery to the complete pinned Cargo suite.
 
-Set TIC_PROXY_NATIVE_REPOSITORY to an owned local fork containing native-revision.
+Set TIC_PROXY_NATIVE_REPOSITORY to an owned local fork containing the commit
+pinned in tic-proxy's Cargo.toml.
 The build helper archives the Git object; mutable working-tree files are not input.
 For retained disposable actual-native store checks instead, set TIC_STORE_BUNDLE
 and TIC_STORE_EVIDENCE. This route does not build or launch an actual provider.

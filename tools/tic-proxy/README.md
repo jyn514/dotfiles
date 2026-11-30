@@ -6,7 +6,7 @@ The patched native TicGit uses the Git common directory's `git-meta.sqlite`, so 
 An ordinary human `ti` command uses that same store independently of Pi, the broker, or a running VM.
 
 Run `mise run ticgit-install` on the host to install the pinned fork into Cargo's bin directory.
-The task reads `native-revision`, keeping the host CLI on the same revision as the sandbox.
+The task reads the Git URL and revision from `Cargo.toml`, keeping the host CLI on the same revision as the sandbox.
 An older crates.io installation can use a separate database in a linked worktree.
 The fork refuses existing worktree-local stores rather than migrating or ignoring them; follow its diagnostic before relocating any database files.
 

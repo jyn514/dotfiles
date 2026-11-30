@@ -8,7 +8,11 @@ import signal
 import socket
 import struct
 import time
+import sys
 
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tic-proxy'))
+from native_manifest import native_source
 
 def main(mode="ready"):
     parser = argparse.ArgumentParser()
@@ -35,7 +39,7 @@ def main(mode="ready"):
         listener.listen()
         if mode not in ("oversize", "malformed", "timeout"):
             print(json.dumps({"version": 1, "address": "127.0.0.1:" + str(listener.getsockname()[1]),
-                              "native_revision": (Path(__file__).resolve().parents[2] / "tic-proxy/native-revision").read_text().strip(),
+                              "native_revision": native_source(Path(__file__).resolve().parents[2] / "tic-proxy/Cargo.toml")[1],
                               "policy_version": 1}), flush=True)
         if mode == "ignore-termination":
             signal.signal(signal.SIGTERM, signal.SIG_IGN)

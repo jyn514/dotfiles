@@ -21,18 +21,7 @@ use std::sync::{
 use std::thread;
 use std::time::{Duration, Instant};
 
-pub const NATIVE_REVISION: &str = include_str!("../native-revision").trim_ascii();
-// The file is the single pin authority; reject a malformed edited pin at build
-// time instead of silently publishing a different or abbreviated build identity.
-const _: () = {
-    assert!(NATIVE_REVISION.len() == 40);
-    let bytes = NATIVE_REVISION.as_bytes();
-    let mut index = 0;
-    while index < bytes.len() {
-        assert!(matches!(bytes[index], b'0'..=b'9' | b'a'..=b'f'));
-        index += 1;
-    }
-};
+pub const NATIVE_REVISION: &str = env!("TIC_PROXY_NATIVE_REVISION");
 pub const POLICY_VERSION: u32 = 1;
 const WORKERS: usize = 8;
 const TICK: Duration = Duration::from_millis(5);

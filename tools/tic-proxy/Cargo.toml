@@ -12,11 +12,14 @@ serde_json = "1"
 tempfile = "3"
 nix = { version = "0.29", features = ["poll", "fs", "signal", "process", "user", "socket"] }
 sha2 = "0.10"
-ticgit = "=0.3.1"
+ticgit = { git = "https://github.com/jyn514/ticgit.git", rev = "93c12ef1f30397187d531f81d757cd4c0800d518" }
 # Configuration-free low-level preflight; already native transitive dependencies.
 gix-discover = "=0.49.0"
 gix-config = "=0.54.0"
 gix-pack = { version = "=0.68.0", default-features = false, features = ["sha1"] }
+
+[build-dependencies]
+toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
 
 [[bin]]
 name = "ti-proxy"

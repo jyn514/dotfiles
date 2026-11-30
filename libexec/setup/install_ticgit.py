@@ -3,18 +3,19 @@
 
 from pathlib import Path
 import subprocess
+import sys
 
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools/tic-proxy"))
+from native_manifest import native_source
 
 
 def main() -> None:
-    revision = (ROOT / "tools/tic-proxy/native-revision").read_text(encoding="utf-8").strip()
-    if len(revision) != 40 or any(char not in "0123456789abcdef" for char in revision):
-        raise ValueError("tools/tic-proxy/native-revision must contain one full commit hash")
+    url, revision = native_source(ROOT / "tools/tic-proxy/Cargo.toml")
     print(f"Installing host TicGit at sandbox revision {revision[:12]}", flush=True)
     subprocess.run([
-        "cargo", "install", "--git", "https://github.com/jyn514/ticgit.git",
+        "cargo", "install", "--git", url,
         "--rev", revision, "--locked", "--force", "--bin", "ti", "ticgit",
     ], check=True)
 

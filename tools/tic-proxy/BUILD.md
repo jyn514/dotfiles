@@ -7,14 +7,16 @@ composition or macOS support.
 
 ## Build and test
 
-The native input is `native-revision`, an exact Git commit, not the checkout's
-working tree. `build-local /path/to/native-repository` captures it with
-`git archive` into a fresh private build context and passes a mandatory Cargo
-path override for `ticgit`. Normal Pi acquires the pinned source from the public
+The native input is the Git URL and exact commit in `[dependencies].ticgit`
+in `Cargo.toml`, not the checkout's working tree. `build-local /path/to/native-repository`
+captures the commit with `git archive` into a fresh private build context to build
+native `ti`. Proxy builds use the project manifest's Git dependency directly.
+Normal Pi acquires the pinned source from the public
 `jyn514/ticgit` fork over HTTPS when needed; direct development builds can still
 use a local checkout. Do not substitute crates.io's unmodified package: it lacks
-the reviewed parser/native changes. Cargo.lock binds registry dependencies;
-builds/tests use `--locked` and fail rather than updating it.
+the reviewed parser/native changes. `Cargo.lock` records the Git source and
+registry dependencies; builds and tests use `--locked` and fail rather than
+updating it.
 
 Run from the dotfiles root through `dev/test-environment`, selecting an owned
 Cargo cache/toolchain where needed. Set `DOTFILES_TEST_CARGO_HOME` and put the
@@ -64,7 +66,7 @@ bundle-<manifest-sha256>/
 native revision, policy version, three fixed relative artifact paths and hashes,
 guest platform, and a `build` identity. That identity contains `proxy_source`,
 `native_revision`, `policy_version`, `wire_version`, `host_platform`, and
-`guest_platform`. The source hash covers Cargo.toml, Cargo.lock, native-revision,
+`guest_platform`. The source hash covers Cargo.toml, Cargo.lock, build.rs, native_manifest.py,
 the builder and bundle validator, and Rust source paths/bytes. It does not use
 mtime or checkout location. Source changes during a build cause failure. The
 native sibling binding remains strict schema-1 JSON
@@ -105,15 +107,16 @@ The launcher derives absolute executable paths from the relative manifest.
 A normal cold-cache launch needs no source flag or manual build. If there is no
 explicit host source setting, it uses setup's existing exact-revision Git fetch
 and private-stage/atomic-install primitive to acquire the public native fork over
-HTTPS into `~/.cache/codex-sandbox/tic-native/<native-revision>/`. The existing
+HTTPS into `~/.cache/codex-sandbox/tic-native/<revision>/`. The existing
 bundle-resolution lock covers source acquisition as well as build/publication.
 Revision-specific source directories allow a pin update to acquire its new
 commit without mutating or accidentally reusing an older checkout. Failed
 fetches leave no accepted source checkout or bundle; an authored partial checkout
 is rejected rather than repaired. Source caches must be canonical, launcher-owned,
 not group/other writable, and outside guest-writable mounts. No credentials,
-project-selected URL, or new version pin are introduced. A cached source can
-serve later cold bundle builds offline, subject to Cargo/toolchain availability.
+project-selected URL, or new version pin are introduced. For an offline bundle
+build, Cargo's own cache must also contain the pinned Git source and locked
+registry dependencies. The launcher's source checkout alone is not enough.
 
 An existing host-owned `~/.config/codex-sandbox/tic-native-source` remains an
 optional explicit local-source choice and is never rewritten by fetching. It

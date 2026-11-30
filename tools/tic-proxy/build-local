@@ -19,6 +19,7 @@ import tarfile
 import tempfile
 
 from bundle import guest_platform, build_identity, host_platform, validate_bundle
+from native_manifest import native_source
 
 
 def sha256(path):
@@ -77,7 +78,7 @@ def main():
     if '--target' in args or any(arg.startswith('--target=') for arg in args):
         parser.error('host build cannot use --target; provide a separately built static Linux --guest-client')
     root = Path(__file__).resolve().parent
-    pin = (root / 'native-revision').read_text().strip()
+    _, pin = native_source(root / 'Cargo.toml')
     before = build_identity(host_platform(), options.guest_platform or host_platform().replace('darwin/', 'linux/'))
     repo = options.repository.resolve()
     actual = subprocess.check_output(['git', '-C', str(repo), 'rev-parse', pin + '^{commit}'], text=True).strip()
@@ -114,14 +115,13 @@ def main():
             binding = {'native_revision': pin, 'policy_version': 1, 'sha256': sha256(native)}
             native.with_name(native.name + '.tic-proxy.json').write_text(json.dumps(binding) + '\n')
             env['TIC_PROXY_TEST_NATIVE'] = str(native)
-            overrides = ['--config', 'patch.crates-io.ticgit.path=' + json.dumps(source + '/crates/ticgit')]
-            subprocess.run([cargo, *(args or ['build', '--bins']), '--locked', '--manifest-path', str(root / 'Cargo.toml'), *overrides], env=env, check=True)
+            subprocess.run([cargo, *(args or ['build', '--bins']), '--locked', '--manifest-path', str(root / 'Cargo.toml')], env=env, check=True)
             # Tests also build binaries, but check/doc-only commands do not. Never
             # substitute a stale host binary for an explicitly requested artifact.
             if args and args[0] not in ('build', 'test'):
                 print('native executable:', native)
                 return
-            subprocess.run([cargo, 'build', '--bins', '--locked', *profile_args, '--manifest-path', str(root / 'Cargo.toml'), *overrides], env=env, check=True)
+            subprocess.run([cargo, 'build', '--bins', '--locked', *profile_args, '--manifest-path', str(root / 'Cargo.toml')], env=env, check=True)
             if options.guest_client:
                 client = options.guest_client.resolve(strict=True)
             else:
@@ -139,7 +139,7 @@ def main():
                               'linux/arm64': 'aarch64-unknown-linux-musl'}[guest]
                     subprocess.run([cargo, 'build', '--bin', 'ti-proxy', '--locked',
                                     '--target', target, *profile_args,
-                                    '--manifest-path', str(root / 'Cargo.toml'), *overrides],
+                                    '--manifest-path', str(root / 'Cargo.toml')],
                                    env=env, check=True)
                     client = cargo_target / target / ('release' if profile_args else 'debug') / 'ti-proxy'
             arch = guest_platform(client)

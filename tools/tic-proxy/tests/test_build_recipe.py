@@ -265,8 +265,25 @@ class BuildRecipeTest(unittest.TestCase):
         self.assertNotEqual(original, bundles.source_identity(copied))
         source.write_bytes((ROOT / 'src/protocol.rs').read_bytes())
         self.assertEqual(original, bundles.source_identity(copied))
+        for name in ('build.rs', 'native_manifest.py'):
+            path = copied / name
+            path.write_bytes(path.read_bytes() + b'\n')
+            self.assertNotEqual(original, bundles.source_identity(copied))
+            path.write_bytes((ROOT / name).read_bytes())
         shared.write_bytes(shared.read_bytes() + b'\n// shared executor change\n')
         self.assertNotEqual(original, bundles.source_identity(copied))
+
+    def test_build_identity_reads_the_given_manifest_revision(self):
+        copied = self.root / 'tools/tic-proxy'
+        shutil.copytree(ROOT, copied, ignore=shutil.ignore_patterns('target', 'tests', '__pycache__'))
+        shared = self.root / 'libexec/bounded-process.rs'
+        shared.parent.mkdir()
+        shutil.copyfile(ROOT.parents[1] / 'libexec/bounded-process.rs', shared)
+        manifest = copied / 'Cargo.toml'
+        manifest.write_text(manifest.read_text().replace(bundles.PIN, 'a' * 40))
+        identity = bundles.build_identity('linux/amd64', 'linux/amd64', copied)
+        self.assertEqual('a' * 40, identity['native_revision'])
+        self.assertNotEqual(bundles.source_identity(), identity['proxy_source'])
 
     def test_old_wire_bundle_and_wrong_native_policy_platform_source_are_rejected(self):
         changes = [lambda v: v.update(version=1), lambda v: v.update(native_revision='0' * 40),
@@ -498,7 +515,7 @@ class BuildRecipeTest(unittest.TestCase):
     def test_build_local_serializes_native_outputs_through_bundle_staging(self):
         root = self.root / 'builder/tools/tic-proxy'
         root.mkdir(parents=True)
-        (root / 'native-revision').write_text(bundles.PIN)
+        shutil.copyfile(ROOT / 'Cargo.toml', root / 'Cargo.toml')
         archive = io.BytesIO()
         with tarfile.open(fileobj=archive, mode='w'):
             pass
@@ -513,6 +530,10 @@ class BuildRecipeTest(unittest.TestCase):
             # Every native/proxy build uses the same lean dev profile, even if
             # the caller's environment requested bulky debug information.
             self.assertEqual('0', env['CARGO_PROFILE_DEV_DEBUG'])
+            self.assertNotIn('--config', argv)
+            manifest = Path(argv[argv.index('--manifest-path') + 1])
+            if '-p' not in argv:
+                self.assertEqual(root / 'Cargo.toml', manifest)
             output = Path(env['CARGO_TARGET_DIR']) / 'debug'
             output.mkdir(parents=True, exist_ok=True)
             name = threading.current_thread().name.encode()

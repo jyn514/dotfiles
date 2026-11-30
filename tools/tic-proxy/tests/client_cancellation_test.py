@@ -27,7 +27,9 @@ from host_tcp_bridge import FixedTcpBridge
 from tic_relay import PORT
 
 TOKEN = '0123456789abcdef0123456789abcdef'
-PIN = (HERE.parent / 'native-revision').read_text().strip()
+sys.path.insert(0, str(HERE.parent))
+from native_manifest import native_source
+PIN = native_source(HERE.parent / 'Cargo.toml')[1]
 
 
 def digest(path):
