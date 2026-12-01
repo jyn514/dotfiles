@@ -325,8 +325,8 @@ test("checker failure allows ordinary write, retains actual error, and forgets m
 
 test("failed/partially completed underlying write retires without hiding native error", async (t) => {
   const { root, checkpoint, path } = await fixture(t);
-  // A child-only file-size limit reliably fails a real fsWriteFile even as
-  // root. It may leave a partial file; never replay this uncertain write.
+  // Block SIGXFSZ before exec for runtimes that inherit the signal mask.
+  // Install a handler too: Node resets the mask during startup.
   const script = `
     import assert from 'node:assert/strict';
     import * as factories from ${JSON.stringify(pathToFileURL(resolve(packageDir, manifest.exports["."].import)).href)};
@@ -339,8 +339,11 @@ test("failed/partially completed underlying write retires without hiding native 
     await assert.rejects(call.tool.execute('call', {path:'file',content:'x'.repeat(4096)}), {code:'EFBIG'});
     assert.equal(await readCheckpoint(checkpoint.root), null);
   `;
-  await promisify(execFile)("python3", ["-c", "import os,resource,signal,sys; resource.setrlimit(resource.RLIMIT_FSIZE,(1024,1024)); signal.signal(signal.SIGXFSZ,signal.SIG_IGN); os.execv(sys.argv[1],sys.argv[1:])", process.execPath, "--input-type=module", "-e", script]);
-  assert.ok((await readFile(path)).length <= 1024);
+  await promisify(execFile)("python3", ["-c",
+    "import os,resource,signal,sys; signal.pthread_sigmask(signal.SIG_BLOCK,{signal.SIGXFSZ}); resource.setrlimit(resource.RLIMIT_FSIZE,(1024,1024)); os.execv(sys.argv[1],sys.argv[1:])",
+    process.execPath, "--input-type=module", "-e", script,
+  ]);
+  assert.equal(await readFile(path, "utf8"), "x".repeat(1024));
 });
 
 test("subprocess checker uses exact JSON stdin, cwd/env and cancellation", async (t) => {

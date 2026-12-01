@@ -143,9 +143,17 @@ async function fixture(mode: "guest" | "native", checkerBarrier = false, separat
       // Reconstruct all extension state; the guest protocol worker stays alive.
       // Only the common on-workspace record can carry the boundary forward.
       tools.clear(); hooks.clear();
+      let active = new Set<string>();
       const pi = {
+        events: sdk.createEventBus(),
         getSettings: () => ({}),
-        registerTool: (tool: any) => tools.set(tool.name, tool),
+        getAllTools: () => [...tools.values()],
+        getActiveTools: () => [...active],
+        setActiveTools: (names: string[]) => { active = new Set(names); },
+        registerTool: (tool: any) => {
+          tools.set(tool.name, tool);
+          active.add(tool.name);
+        },
         on: (name: string, handler: any) => hooks.set(name, [...(hooks.get(name) || []), handler]),
       };
       (mode === "guest" ? guestTools : commitBoundary)(pi as any);

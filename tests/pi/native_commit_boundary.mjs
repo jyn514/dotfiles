@@ -35,7 +35,10 @@ function jj(cwd, ...args) {
 }
 
 for (const mode of ["native", "guest"]) {
-test(`fresh ${mode} sessions share boundaries and return exact edit/write advisories without hiding real ENOENT`, async (t) => {
+const guest = mode === "guest";
+test(guest
+  ? "fresh guest sessions neither capture nor enforce boundaries, and report real ENOENT"
+  : "fresh native sessions share boundaries and return exact edit/write advisories without hiding real ENOENT", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "native-commit-boundary-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const cwd = join(root, "repo");
@@ -47,7 +50,7 @@ test(`fresh ${mode} sessions share boundaries and return exact edit/write adviso
   await symlink(join(repository, "tools/agent-split/bb"), join(bin, "bb"));
   const updates = {
     PATH: `${bin}:${process.env.PATH}`,
-    CODEX_SANDBOX_TOOL_CONTAINER: mode === "guest" ? "local-regression-fixture" : undefined,
+    CODEX_SANDBOX_TOOL_CONTAINER: guest ? "local-regression-fixture" : undefined,
     CODEX_SANDBOX_TOOL_CONNECT: join(repository, "tools/codex-sandbox/tests/fixtures/local-tool-connect.py"),
     CODEX_SANDBOX_GUEST_CWD: cwd, CODEX_SANDBOX_GUEST_REPO: cwd,
     CODEX_SANDBOX_PI_RESOURCE_PATHS: "{}", CODEX_SANDBOX_PREVIOUS_CWD: undefined,
@@ -62,7 +65,7 @@ test(`fresh ${mode} sessions share boundaries and return exact edit/write adviso
       if (value === undefined) delete process.env[key]; else process.env[key] = value;
     }
   });
-  if (mode === "guest") {
+  if (guest) {
     const worker = spawn("node", [join(repository, "tools/codex-sandbox/image/tool-worker.mjs")], {
       cwd, env: process.env, stdio: ["ignore", "ignore", "pipe"],
     });
@@ -102,15 +105,19 @@ test(`fresh ${mode} sessions share boundaries and return exact edit/write adviso
     response(ai.fauxAssistantMessage("Automatic continuation finished.")),
     response(ai.fauxAssistantMessage("Read-only turn finished.")),
     response(ai.fauxAssistantMessage(ai.fauxToolCall("write", { path: "rules.md", content: extracted }), { stopReason: "toolUse" })),
-    response(ai.fauxAssistantMessage("Boundary warning received.")),
-    response(ai.fauxAssistantMessage(ai.fauxToolCall("write", { path: "rules.md", content: extracted }), { stopReason: "toolUse" })),
-    response(ai.fauxAssistantMessage("Retry finished.")),
+    response(ai.fauxAssistantMessage(guest ? "Extraction finished." : "Boundary warning received.")),
+    ...(!guest ? [
+      response(ai.fauxAssistantMessage(ai.fauxToolCall("write", { path: "rules.md", content: extracted }), { stopReason: "toolUse" })),
+      response(ai.fauxAssistantMessage("Retry finished.")),
+    ] : []),
     response(ai.fauxAssistantMessage(ai.fauxToolCall("edit", missingParams), { stopReason: "toolUse" })),
     response(ai.fauxAssistantMessage("Missing file reported.")),
     response(ai.fauxAssistantMessage(ai.fauxToolCall("edit", editParams), { stopReason: "toolUse" })),
-    response(ai.fauxAssistantMessage("Edit boundary warning received.")),
-    response(ai.fauxAssistantMessage(ai.fauxToolCall("edit", editParams), { stopReason: "toolUse" })),
-    response(ai.fauxAssistantMessage("Edit retry finished.")),
+    response(ai.fauxAssistantMessage(guest ? "Edit finished." : "Edit boundary warning received.")),
+    ...(!guest ? [
+      response(ai.fauxAssistantMessage(ai.fauxToolCall("edit", editParams), { stopReason: "toolUse" })),
+      response(ai.fauxAssistantMessage("Edit retry finished.")),
+    ] : []),
   ]);
   let beforeSettle = 0, settled = 0;
   const recordPath = join(cwd, "target/jj-split/commit-boundary.json");
@@ -131,7 +138,7 @@ test(`fresh ${mode} sessions share boundaries and return exact edit/write adviso
     const loader = new sdk.DefaultResourceLoader({
       cwd, agentDir, settingsManager, noExtensions: true, noSkills: true,
       noPromptTemplates: true, noThemes: true, noContextFiles: true,
-      additionalExtensionPaths: [join(repository, `config/pi-agent/pi-extensions/${mode === "guest" ? "guest-tools" : "commit-boundary"}.ts`)],
+      additionalExtensionPaths: [join(repository, `config/pi-agent/pi-extensions/${guest ? "guest-tools" : "commit-boundary"}.ts`)],
       systemPrompt: "Execute the requested offline regression tools.",
       extensionFactories: [(pi) => {
         pi.registerProvider(faux.provider);
@@ -162,61 +169,80 @@ test(`fresh ${mode} sessions share boundaries and return exact edit/write adviso
   const initialResults = session.messages.filter(message => message.role === "toolResult");
   assert.equal(initialResults.length, 2);
   assert.ok(initialResults.every(message => !message.isError), "no checkpoint may interrupt the same response's continuation");
-  const captured = await record();
-  assert.match(captured, /^[0-9a-f]{40,64}$/);
-  assert.equal(captured, jj(cwd, "log", "-r", "@", "--no-graph", "-T", "commit_id").trim());
-  assert.doesNotMatch(jj(cwd, "file", "list", "-r", captured), /target\/jj-split/);
+  const revision = jj(cwd, "log", "-r", "@", "--no-graph", "-T", "commit_id").trim();
+  assert.match(revision, /^[0-9a-f]{40,64}$/);
+  if (guest) {
+    assert.equal(await record(), null, "guest settlement must not capture a boundary");
+    // Leave the same record a previous guard-enabled session would have made.
+    await writeFile(recordPath, JSON.stringify(revision));
+  } else {
+    assert.equal(await record(), revision);
+  }
+  assert.doesNotMatch(jj(cwd, "file", "list", "-r", revision), /target\/jj-split/);
   session.dispose();
   sessions.delete(session);
   session = await freshSession();
   await session.prompt("Do not write any files this turn.");
-  assert.equal(await record(), captured, "read-only fresh session must preserve shared C");
+  assert.equal(await record(), revision, "read-only fresh session must preserve the record");
   session.dispose();
   sessions.delete(session);
   session = await freshSession();
   await session.prompt("Make the later extraction.");
-  const warningResult = session.messages.filter(message => message.role === "toolResult").at(-1);
-  assert.equal(warningResult.isError, true);
-  assert.equal(warningResult.content.map(block => block.text ?? "").join("\n"), `Could not write file: ${join(cwd, "rules.md")}. This edit would make the earlier changes to this file no longer separately selectable by \`agent-split\`. No file was changed. Commit first if that separation matters, or retry to proceed.`);
-  assert.equal(await readFile(join(cwd, "rules.md"), "utf8"), continued);
-  assert.equal(await record(), null, "warning-only turn must forget shared C");
-  session.dispose();
-  sessions.delete(session);
-  session = await freshSession();
-  await session.prompt("Retry the same extraction.");
-  const retryResult = session.messages.filter(message => message.role === "toolResult").at(-1);
-  assert.equal(retryResult.isError, false);
+  const latestResult = () => session.messages.filter(message => message.role === "toolResult").at(-1);
+  const resultText = (result) => result.content.map(block => block.text ?? "").join("\n");
+  const expectAdvisory = (operation) => {
+    const result = latestResult();
+    assert.equal(result.isError, true);
+    assert.equal(resultText(result), `Could not ${operation} file: ${join(cwd, "rules.md")}. This edit would make the earlier changes to this file no longer separately selectable by \`agent-split\`. No file was changed. Commit first if that separation matters, or retry to proceed.`);
+  };
+  if (!guest) {
+    expectAdvisory("write");
+    assert.equal(await readFile(join(cwd, "rules.md"), "utf8"), continued);
+    assert.equal(await record(), null, "warning-only turn must forget shared C");
+    session.dispose();
+    sessions.delete(session);
+    session = await freshSession();
+    await session.prompt("Retry the same extraction.");
+  }
+  assert.equal(latestResult().isError, false);
   assert.equal(await readFile(join(cwd, "rules.md"), "utf8"), extracted);
   assert.equal(await readFile(join(cwd, "unrelated.txt"), "utf8"), "unrelated formatting\n");
-  assert.match(await record(), /^[0-9a-f]{40,64}$/);
-  assert.notEqual(await record(), captured, "later successful write replaces C");
-  assert.doesNotMatch(jj(cwd, "file", "list", "-r", await record()), /target\/jj-split/);
-  assert.equal(calls.length, 9, "all provider calls stay in the offline faux provider");
-
   const protectedEdit = await record();
+  if (guest) {
+    assert.equal(protectedEdit, revision, "guest write neither clears nor replaces a stale boundary");
+  } else {
+    assert.match(protectedEdit, /^[0-9a-f]{40,64}$/);
+    assert.notEqual(protectedEdit, revision, "later successful write replaces C");
+    assert.doesNotMatch(jj(cwd, "file", "list", "-r", protectedEdit), /target\/jj-split/);
+  }
+  assert.equal(calls.length, guest ? 7 : 9, "all provider calls stay in the offline faux provider");
+
   let nativeMissingDiagnostic;
   await assert.rejects(sdk.createEditTool(cwd).execute("native-missing-control", missingParams), error => {
     nativeMissingDiagnostic = error.message;
     return nativeMissingDiagnostic.includes("ENOENT");
   });
   await session.prompt("Attempt the edit to the genuinely missing file.");
-  const missingResult = session.messages.filter(message => message.role === "toolResult").at(-1);
+  const missingResult = latestResult();
   assert.equal(missingResult.isError, true);
-  assert.equal(missingResult.content.map(block => block.text ?? "").join("\n"), nativeMissingDiagnostic);
+  assert.equal(resultText(missingResult), guest ? `edit execution: guest (default): ${nativeMissingDiagnostic}` : nativeMissingDiagnostic);
   assert.equal(existsSync(join(cwd, "missing.md")), false);
   assert.equal(await record(), protectedEdit);
 
   await session.prompt("Make the later structured edit.");
-  const editWarning = session.messages.filter(message => message.role === "toolResult").at(-1);
-  assert.equal(editWarning.isError, true);
-  assert.equal(editWarning.content.map(block => block.text ?? "").join("\n"), `Could not edit file: ${join(cwd, "rules.md")}. This edit would make the earlier changes to this file no longer separately selectable by \`agent-split\`. No file was changed. Commit first if that separation matters, or retry to proceed.`);
-  assert.equal(await readFile(join(cwd, "rules.md"), "utf8"), extracted);
-  assert.equal(await record(), null);
-  await session.prompt("Retry the identical structured edit.");
-  const editRetry = session.messages.filter(message => message.role === "toolResult").at(-1);
-  assert.equal(editRetry.isError, false);
+  if (!guest) {
+    expectAdvisory("edit");
+    assert.equal(await readFile(join(cwd, "rules.md"), "utf8"), extracted);
+    assert.equal(await record(), null);
+    await session.prompt("Retry the identical structured edit.");
+  }
+  assert.equal(latestResult().isError, false);
   assert.equal(await readFile(join(cwd, "rules.md"), "utf8"), edited);
-  assert.match(await record(), /^[0-9a-f]{40,64}$/);
-  assert.equal(calls.length, 15);
+  if (guest) {
+    assert.equal(await record(), revision, "guest edit neither clears nor replaces a stale boundary");
+  } else {
+    assert.match(await record(), /^[0-9a-f]{40,64}$/);
+  }
+  assert.equal(calls.length, guest ? 11 : 15);
 });
 }
