@@ -3,6 +3,7 @@ install_glide_native() { return 0; }
 install_dragon_native() { return 0; }
 install_mise() { return 0; }
 install_pi() { return 0; }
+install_dashboard() { return 0; }
 install_platform_bundles() { return 0; }
 setup_python() { return 0; }
 exists() { [ "$1" = nvim ]; }

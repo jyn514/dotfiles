@@ -14,6 +14,39 @@ import unittest
 ROOT = Path(__file__).resolve().parents[3]
 
 
+def graphql_fixture(query, issue, comments):
+    if "projectItems(" in query:
+        return {"repository": {"issue": {"projectItems": {
+            "totalCount": 0,
+            "nodes": [],
+            "pageInfo": {"hasNextPage": False, "endCursor": ""},
+        }}}}
+    if "node(id:" in query:
+        return {"node": {"comments": comments}}
+    return {"repository": {"hasIssuesEnabled": True, "issue": issue}}
+
+
+class GraphqlFixtureTests(unittest.TestCase):
+    def test_response_matches_requested_root(self) -> None:
+        issue = {"title": "issue"}
+        comments = {"nodes": []}
+        self.assertEqual(
+            {"repository": {"hasIssuesEnabled": True, "issue": issue}},
+            graphql_fixture("query { repository(owner: $owner) { issue { title } } }", issue, comments),
+        )
+        self.assertEqual(
+            {"node": {"comments": comments}},
+            graphql_fixture("query { node(id: $id) { comments(first: 100) { nodes { body } } } }", issue, comments),
+        )
+        self.assertEqual(
+            {"repository": {"issue": {"projectItems": {
+                "totalCount": 0, "nodes": [],
+                "pageInfo": {"hasNextPage": False, "endCursor": ""},
+            }}}},
+            graphql_fixture("query { repository(owner: $owner) { issue { projectItems(first: 100) { nodes { id } } } } }", issue, comments),
+        )
+
+
 class CommandIntegrationTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()
@@ -55,19 +88,8 @@ class CommandIntegrationTests(unittest.TestCase):
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_POST(self):
                 request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-                if "projectItems(" in request["query"]:
-                    data = {"repository": {"issue": {"projectItems": {
-                        "totalCount": 0,
-                        "nodes": [],
-                        "pageInfo": {"hasNextPage": False, "endCursor": ""},
-                    }}}}
-                else:
-                    # gh has changed its GraphQL operation names between releases.
-                    # Extra response fields are ignored, so serve both issue shapes.
-                    data = {
-                        "repository": {"hasIssuesEnabled": True, "issue": issue},
-                        "node": {"comments": comments},
-                    }
+                # gh's decoder rejects root fields absent from its query.
+                data = graphql_fixture(request["query"], issue, comments)
                 encoded = json.dumps({"data": data}).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")

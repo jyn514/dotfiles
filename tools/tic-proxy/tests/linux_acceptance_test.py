@@ -205,6 +205,8 @@ class LinuxAcceptanceWorkflowTest(unittest.TestCase):
                     guest_checker.shutil, 'which', return_value='/libexec/sandbox-wrappers/ti'), mock.patch.object(
                     guest_checker, '__file__', str(fixture.main / 'check_guest.py')), mock.patch.object(
                     guest_checker.subprocess, 'run', side_effect=guarded), mock.patch('builtins.print'):
+                os.environ.pop('SANDBOX_TIC_ENDPOINT', None)
+                os.environ.pop('SANDBOX_TIC_TOKEN', None)
                 guest_checker.run(fixture.main, failed=True)
         finally:
             os.chdir(original_cwd)

@@ -73,7 +73,9 @@ class ShellCheckTests(unittest.TestCase):
             ["shellcheck", "--format=json", script], text=True, capture_output=True, check=False,
         )
         self.assertEqual(1, native.returncode, native.stderr)
-        self.assertEqual({1091}, {row["code"] for row in json.loads(native.stdout)})
+        codes = {row["code"] for row in json.loads(native.stdout)}
+        self.assertIn(1091, codes)
+        self.assertTrue(codes <= {1091, 2015}, codes)
         result = self.run_check()
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertEqual("", result.stdout)

@@ -38,7 +38,9 @@ class TicGuestEntrypointTest(unittest.TestCase):
                     image='accepted-old-image', sidecar_image='accepted-helper',
                     capabilities={'tic'} if enabled else set(), tic_environment={},
                     repository=workspace, container_repository=Path('/home/codex/src/workspace'),
-                    workspaces=[SimpleNamespace(host_root=workspace, guest_root=Path('/home/codex/src/workspace'))],
+                    workspaces=[launcher['WorkspaceLayout'](
+                        workspace, Path('/home/codex/src/workspace'), workspace / '.git',
+                        workspace / '.git', workspace / '.jj/repo', root / 'workspace.lock')],
                     skills_tmp=root / 'scratch', skills_source=root / 'skills',
                     pi_agent_tmp=root / 'private-agent', home=root / 'home', host_pi_package=root / 'pi',
                     codex_container='worker', github_credential=None, term='xterm', pi_model_session_id='fixture',
@@ -46,6 +48,7 @@ class TicGuestEntrypointTest(unittest.TestCase):
                 for path in (state.skills_tmp, state.skills_source, state.pi_agent_tmp):
                     path.mkdir(mode=0o700)
                 runtime = mock.Mock()
+                runtime.host_bind_identity.return_value = (os.getuid(), os.getgid())
                 revision = 'a' * 40
                 runtime.run.return_value = SimpleNamespace(stdout=revision + '\n')
                 check = launcher['check_agent_pi_revision']

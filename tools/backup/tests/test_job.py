@@ -8,6 +8,7 @@ import pwd
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -230,11 +231,13 @@ class NativeSchedulerTests(unittest.TestCase):
         self.assertIn('elevated command: sudo ', stderr.getvalue())
 
     def test_documents_only_config_records_host_without_docker(self):
-        owner = pwd.getpwuid(os.getuid()).pw_name
-        config = install.configuration(owner, '/usr/bin/restic', None, False, None)
+        with tempfile.TemporaryDirectory() as home:
+            account = SimpleNamespace(pw_dir=home, pw_uid=1000)
+            with patch.object(install.pwd, 'getpwnam', return_value=account):
+                config = install.configuration('fixture', '/usr/bin/restic', None, False, None)
+            self.assertEqual(str(Path(home).resolve() / '.local/config/restic.env'), config['credentials'])
         self.assertEqual(install.socket.gethostname(), config['host'])
         self.assertNotIn('mica', config)
-        self.assertTrue(Path(config['credentials']).is_absolute())
 
     def test_install_location_updates_both_native_schedulers(self):
         with patch.object(install, 'INSTALL', Path('/different/installed/location')):
