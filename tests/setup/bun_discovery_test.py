@@ -26,6 +26,8 @@ class BunDiscoveryTests(unittest.TestCase):
                 self.copy(FIXTURES / "intended.test.ts.fixture", root / suite / "intended.test.ts")
                 self.copy(FIXTURES / "archived.test.ts.fixture",
                           root / "target/saved-source" / suite / "archived.test.ts")
+            self.copy(FIXTURES / "intended.test.ts.fixture",
+                      root / "tools/pi-to-codex/tests/pi_to_codex_test.mjs")
 
             def run(*patterns):
                 return subprocess.run(["bun", "test", *patterns], cwd=root,
@@ -37,8 +39,8 @@ class BunDiscoveryTests(unittest.TestCase):
             self.assertIn("ARCHIVED_TEST_MUST_NOT_EXECUTE", baseline.stdout + baseline.stderr)
 
             self.copy(ROOT / "bunfig.toml", root / "bunfig.toml")
-            for patterns, expected_passes in ((["tests/pi"], 1),
-                                              (["tools/codex-sandbox/tests"], 1), ([], 2)):
+            for patterns, expected_passes in ((["./tests/pi"], 1),
+                                              (["tools/codex-sandbox/tests"], 1), ([], 3)):
                 with self.subTest(patterns=patterns):
                     result = run(*patterns)
                     output = result.stdout + result.stderr

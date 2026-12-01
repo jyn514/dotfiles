@@ -6,7 +6,7 @@ from xml.etree import ElementTree
 def test_pi_bun(run_native_suite, tmp_path, request):
     report_path = tmp_path / "bun.xml"
     run_native_suite([
-        "bun", "test", "tests/pi",
+        "bun", "test", "./tests/pi",
         "--reporter=junit", f"--reporter-outfile={report_path}",
     ])
     report = ElementTree.parse(report_path)
