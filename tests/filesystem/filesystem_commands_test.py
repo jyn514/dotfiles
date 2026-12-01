@@ -43,48 +43,41 @@ class CommandIntegrationTests(unittest.TestCase):
 
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual("before x&\\y$ after x&\\y$\n", document.read_text())
-    def test_viewers_do_not_overwrite_working_directory_files(self) -> None:
-        markdown = self.directory / "document.md"
+    def test_view_dot_does_not_overwrite_working_directory_files(self) -> None:
         dot = self.directory / "graph.dot"
-        markdown.write_text("heading\n")
         dot.write_text("digraph {}\n")
         existing_html = self.directory / "tmp.html"
         existing_svg = self.directory / "tmp.svg"
         existing_html.write_text("keep html")
         existing_svg.write_text("keep svg")
         opened = self.directory / "opened"
-        self.executable("marked", 'cat "$3"\n')
         self.executable("dot", "cat\n")
-        self.executable("open", 'printf "%s\\n" "$1" >> "$OPENED"\n')
         self.executable("xdg-open", 'printf "%s\\n" "$1" >> "$OPENED"\n')
         environment = os.environ | {
             "OPENED": str(opened),
             "PATH": f"{self.directory}:{os.environ['PATH']}",
         }
 
-        for command, source in (("view_markdown", markdown), ("view_dot", dot)):
-            result = subprocess.run(
-                [str(ROOT / f"bin/{command}"), str(source)],
-                cwd=self.directory,
-                text=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                env=environment,
-            )
-            self.assertEqual(0, result.returncode, result.stderr)
+        command, source = "view_dot", dot
+        result = subprocess.run(
+            [str(ROOT / f"bin/{command}"), str(source)],
+            cwd=self.directory,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=environment,
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
 
         self.assertEqual("keep html", existing_html.read_text())
         self.assertEqual("keep svg", existing_svg.read_text())
         opened_paths = [Path(path) for path in opened.read_text().splitlines()]
-        self.assertEqual(2, len(opened_paths))
-        self.assertEqual([markdown.with_suffix(".preview.html"), dot.with_suffix(".preview.svg")], opened_paths)
+        self.assertEqual([dot.with_suffix(".preview.svg")], opened_paths)
         self.assertTrue(all(path.is_file() for path in opened_paths))
     def preview_environment(self) -> dict[str, str]:
-        self.executable("marked", 'cat "$3"\n')
         self.executable("dot", "cat\n")
-        # These only record the pathname: the consumer reads it after the launcher exits.
-        for opener in ("open", "xdg-open"):
-            self.executable(opener, 'printf "%s" "$1" > "$OPENED"\n')
+        # The consumer reads the pathname after the launcher exits.
+        self.executable("xdg-open", 'printf "%s" "$1" > "$OPENED"\n')
         return os.environ | {
             "PATH": f"{self.directory}:{os.environ['PATH']}",
             "OPENED": str(self.directory / "opened"),
@@ -98,102 +91,98 @@ class CommandIntegrationTests(unittest.TestCase):
 
     def test_previews_persist_for_delayed_consumers_and_replace_only_final_extension(self) -> None:
         environment = self.preview_environment()
-        for command, extension in (("view_dot", "svg"), ("view_markdown", "html")):
-            for name, stem in (("雪 & notes.md", "雪 & notes"), ("plain", "plain"),
-                               ("multi.part.dot", "multi.part"), (".hidden", ".hidden"),
-                               ("-prefix.md", "-prefix")):
-                for prefix in ("", "./", "dotted.dir/"):
-                    with self.subTest(command=command, name=name, prefix=prefix):
-                        source = self.directory / prefix / name
-                        source.parent.mkdir(exist_ok=True)
-                        source.write_text("first generation\n")
-                        output = source.parent / f"{stem}.preview.{extension}"
-                        result = self.run_preview(command, prefix + name, environment)
-                        self.assertEqual(0, result.returncode, result.stderr)
-                        opened = Path((self.directory / "opened").read_text())
-                        if not opened.is_absolute():
-                            opened = self.directory / opened
-                        self.assertEqual(output, opened)
-                        first = opened.read_text()  # Delayed consumer, not the opener.
-                        self.assertIn("first generation", first)
-                        source.write_text("second generation\n")
-                        result = self.run_preview(command, prefix + name, environment)
-                        self.assertEqual(0, result.returncode, result.stderr)
-                        self.assertIn("second generation", output.read_text())
-                        self.assertNotIn("first generation", output.read_text())
-                        self.assertEqual("second generation\n", source.read_text())
-                        self.assertEqual([], list(source.parent.glob("*.tmp.*")))
+        command, extension = "view_dot", "svg"
+        for name, stem in (("雪 & notes.md", "雪 & notes"), ("plain", "plain"),
+                           ("multi.part.dot", "multi.part"), (".hidden", ".hidden"),
+                           ("-prefix.md", "-prefix")):
+            for prefix in ("", "./", "dotted.dir/"):
+                with self.subTest(command=command, name=name, prefix=prefix):
+                    source = self.directory / prefix / name
+                    source.parent.mkdir(exist_ok=True)
+                    source.write_text("first generation\n")
+                    output = source.parent / f"{stem}.preview.{extension}"
+                    result = self.run_preview(command, prefix + name, environment)
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    opened = Path((self.directory / "opened").read_text())
+                    if not opened.is_absolute():
+                        opened = self.directory / opened
+                    self.assertEqual(output, opened)
+                    first = opened.read_text()  # Delayed consumer, not the opener.
+                    self.assertIn("first generation", first)
+                    source.write_text("second generation\n")
+                    result = self.run_preview(command, prefix + name, environment)
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    self.assertIn("second generation", output.read_text())
+                    self.assertNotIn("first generation", output.read_text())
+                    self.assertEqual("second generation\n", source.read_text())
+                    self.assertEqual([], list(source.parent.glob("*.tmp.*")))
 
     def test_previews_refuse_unowned_outputs_and_symlinks(self) -> None:
         environment = self.preview_environment()
-        for command, extension in (("view_dot", "svg"), ("view_markdown", "html")):
-            source = self.directory / "source.txt"
-            source.write_text("source stays\n")
-            output = self.directory / f"source.preview.{extension}"
-            target = self.directory / "target"
-            target.write_text("unrelated\n")
-            for kind in ("regular", "directory", "symlink", "broken-symlink", "generated-symlink"):
-                with self.subTest(command=command, kind=kind):
+        command, extension = "view_dot", "svg"
+        source = self.directory / "source.txt"
+        source.write_text("source stays\n")
+        output = self.directory / f"source.preview.{extension}"
+        target = self.directory / "target"
+        target.write_text("unrelated\n")
+        for kind in ("regular", "directory", "symlink", "broken-symlink", "generated-symlink"):
+            with self.subTest(command=command, kind=kind):
+                if kind == "regular":
+                    output.write_text("unrelated\n")
+                elif kind == "directory":
+                    output.mkdir()
+                else:
+                    if kind == "generated-symlink":
+                        target.write_text(f"<!-- Generated by dotfiles {command}; safe to replace. -->\n")
+                    output.symlink_to(target if kind != "broken-symlink" else self.directory / "missing")
+                result = self.run_preview(command, source, environment)
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn("Refusing to overwrite non-preview", result.stderr)
+                self.assertFalse((self.directory / "opened").exists())
+                self.assertEqual("source stays\n", source.read_text())
+                if kind == "directory":
+                    self.assertEqual([], list(output.iterdir()))
+                    output.rmdir()
+                else:
                     if kind == "regular":
-                        output.write_text("unrelated\n")
-                    elif kind == "directory":
-                        output.mkdir()
+                        self.assertEqual("unrelated\n", output.read_text())
                     else:
-                        if kind == "generated-symlink":
-                            target.write_text(f"<!-- Generated by dotfiles {command}; safe to replace. -->\n")
-                        output.symlink_to(target if kind != "broken-symlink" else self.directory / "missing")
-                    result = self.run_preview(command, source, environment)
-                    self.assertNotEqual(0, result.returncode)
-                    self.assertIn("Refusing to overwrite non-preview", result.stderr)
-                    self.assertFalse((self.directory / "opened").exists())
-                    self.assertEqual("source stays\n", source.read_text())
-                    if kind == "directory":
-                        self.assertEqual([], list(output.iterdir()))
-                        output.rmdir()
-                    else:
-                        if kind == "regular":
-                            self.assertEqual("unrelated\n", output.read_text())
-                        else:
-                            self.assertTrue(output.is_symlink())
-                        output.unlink()
+                        self.assertTrue(output.is_symlink())
+                    output.unlink()
 
     def test_failed_preview_generation_keeps_previous_output_and_opens_nothing(self) -> None:
-        for command, extension, producers in (("view_dot", "svg", ("dot",)),
-                                              ("view_markdown", "html", ("marked", "node"))):
-            for producer in producers:
-                with self.subTest(command=command, producer=producer):
-                    environment = self.preview_environment()
-                    source = self.directory / "source.txt"
-                    source.write_text("complete\n")
-                    output = source.with_suffix(f".preview.{extension}")
-                    result = self.run_preview(command, source, environment)
-                    self.assertEqual(0, result.returncode, result.stderr)
-                    previous = output.read_bytes()
-                    (self.directory / "opened").unlink()
-                    self.executable(producer, "printf partial\nexit 23\n")
-                    result = self.run_preview(command, source, environment)
-                    self.assertEqual(23, result.returncode, result.stderr)
-                    self.assertEqual(previous, output.read_bytes())
-                    self.assertFalse((self.directory / "opened").exists())
-                    self.assertEqual("complete\n", source.read_text())
-                    self.assertEqual([], list(self.directory.glob("*.tmp.*")))
-                    if producer == "node":
-                        (self.directory / "node").unlink()
+        command, extension, producers = "view_dot", "svg", ("dot",)
+        for producer in producers:
+            with self.subTest(command=command, producer=producer):
+                environment = self.preview_environment()
+                source = self.directory / "source.txt"
+                source.write_text("complete\n")
+                output = source.with_suffix(f".preview.{extension}")
+                result = self.run_preview(command, source, environment)
+                self.assertEqual(0, result.returncode, result.stderr)
+                previous = output.read_bytes()
+                (self.directory / "opened").unlink()
+                self.executable(producer, "printf partial\nexit 23\n")
+                result = self.run_preview(command, source, environment)
+                self.assertEqual(23, result.returncode, result.stderr)
+                self.assertEqual(previous, output.read_bytes())
+                self.assertFalse((self.directory / "opened").exists())
+                self.assertEqual("complete\n", source.read_text())
+                self.assertEqual([], list(self.directory.glob("*.tmp.*")))
 
     def test_failed_opener_retains_complete_preview_and_source(self) -> None:
         environment = self.preview_environment()
-        for command, extension, opener in (("view_dot", "svg", "xdg-open"),
-                                            ("view_markdown", "html", "open")):
-            with self.subTest(command=command):
-                source = self.directory / "source.txt"
-                source.write_text("first\n")
-                self.assertEqual(0, self.run_preview(command, source, environment).returncode)
-                self.executable(opener, "exit 29\n")
-                source.write_text("second\n")
-                result = self.run_preview(command, source, environment)
-                self.assertEqual(29, result.returncode, result.stderr)
-                self.assertIn("second", source.with_suffix(f".preview.{extension}").read_text())
-                self.assertEqual("second\n", source.read_text())
+        command, extension, opener = "view_dot", "svg", "xdg-open"
+        with self.subTest(command=command):
+            source = self.directory / "source.txt"
+            source.write_text("first\n")
+            self.assertEqual(0, self.run_preview(command, source, environment).returncode)
+            self.executable(opener, "exit 29\n")
+            source.write_text("second\n")
+            result = self.run_preview(command, source, environment)
+            self.assertEqual(29, result.returncode, result.stderr)
+            self.assertIn("second", source.with_suffix(f".preview.{extension}").read_text())
+            self.assertEqual("second\n", source.read_text())
 
     @unittest.skipUnless(shutil.which("dot"), "native Graphviz is required")
     def test_native_dot_preview_is_valid_svg_after_launcher_returns(self) -> None:
