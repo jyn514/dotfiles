@@ -1,13 +1,12 @@
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { getAgentDir, SessionManager } from "@earendil-works/pi-coding-agent";
 import { heldToolFiles, providerCallsFile } from "./held-tool-extension.ts";
 import { heldExtension, jsonl, productionIndex, sourceRpc, until } from "./source-runtime.ts";
 
 const sourceTest = test.skipIf(!process.env.PI_TEST_CORE_TSCONFIG);
-sourceTest("RPC pause --exit publishes Saved and closes captured child safely; a get_state wake triggers existing shutdown", async () => {
+sourceTest("RPC pause --exit publishes Saved, closes the captured child safely, and exits without another command", async () => {
   const { getAgent, getRunsDir, parentScopeKey } = await import("../core.ts");
   const cwd = mkdtempSync(join(process.env.PI_TEST_OWNED_ROOT!, "rpc-pause-exit-"));
   const parentFile = join(cwd, "parent.jsonl");
@@ -39,8 +38,9 @@ sourceTest("RPC pause --exit publishes Saved and closes captured child safely; a
     expect(jsonl(files.effects)).toHaveLength(0);
     writeFileSync(files.release, "release child boundary");
     expect((await pause).disposition).toBe("handled");
+    expect(rpc.records).toContainEqual(expect.objectContaining({ type: "pause_state_changed", state: "paused" }));
 
-    // This is the durable state BEFORE any wake command or stdin EOF.
+    // Verify the saved state without sending another command or closing stdin.
     const saved = group();
     expect(saved.phase, JSON.stringify(saved)).toBe("saved");
     expect(saved.parentId).toBe(parentId);
@@ -65,15 +65,7 @@ sourceTest("RPC pause --exit publishes Saved and closes captured child safely; a
     expect(jsonl(providerCallsFile(parentFile))).toHaveLength(2);
     expect(jsonl(providerCallsFile(child.sessionFile))).toHaveLength(1);
     expect(saved.completions.mailbox).toEqual([]);
-    await delay(50);
-    // Core RPC checks shutdownRequested before async prompt handling completes.
-    // Document the existing client wake requirement without adding a fixture exit.
-    expect(rpc.child.exitCode).toBeNull();
-    expect(group().phase).toBe("saved");
-    const wake = await rpc.request({ type: "get_state" });
-    expect(wake.sessionId).toBe(parentId);
-    expect(wake.pauseState).toBe("paused");
-    await until(() => rpc.child.exitCode !== null, "get_state invokes shipped RPC's existing shutdown check");
+    await until(() => rpc.child.exitCode !== null, "RPC exits after pause --exit with stdin still open");
     expect(await rpc.exited).toBe(0);
     expect(group().phase).toBe("saved");
     expect(group().children[child.id].handoff).toEqual(saved.children[child.id].handoff);

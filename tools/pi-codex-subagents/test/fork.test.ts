@@ -197,7 +197,7 @@ sourceTest("source/cut failures perform no provider work; omission remains fresh
   }
 }, 30000);
 
-sourceTest("fork restores native source selection, applies native modifiers and never registers unavailable historical tools", async () => {
+sourceTest("fork restores the recorded loadout and removals, activates new defaults, and applies native modifiers", async () => {
   const { AgentManager, SUBAGENT_DIR } = await import("../core.ts");
   const cwd = mkdtempSync(join(process.env.PI_TEST_OWNED_ROOT!, "fork-native-tools-"));
   const extension = join(testDir, "fork-tools-extension.ts");
@@ -207,9 +207,13 @@ sourceTest("fork restores native source selection, applies native modifiers and 
   const templateFiles: string[] = [];
   let sourceClosed = false;
   try {
-    await rpc.request({ type: "prompt", message: "retain the native source tool selection" });
-    await until(() => rpc.records.some(record => record.type === "agent_settled"), "source records its real active-tool declaration");
-    expect(jsonl(providerCallsFile(sourceFile))[0].tools.sort()).toEqual(["fork_source_only", "grep", "read"]);
+    await rpc.request({ type: "prompt", message: "record the original tool loadout" });
+    await until(() => rpc.records.some(record => record.type === "agent_settled"), "source records its default-active tools");
+    expect(jsonl(providerCallsFile(sourceFile))[0].tools).toContain("fork_default_active");
+    await rpc.request({ type: "prompt", message: "/select-fork-tools" });
+    await rpc.request({ type: "prompt", message: "record a narrower tool loadout" });
+    await until(() => rpc.records.filter(record => record.type === "agent_settled").length === 2, "source records removed tools");
+    expect(jsonl(providerCallsFile(sourceFile))[1].tools.sort()).toEqual(["fork_source_only", "grep", "read"]);
     await rpc.close();
     sourceClosed = true;
     const source = SessionManager.open(sourceFile);
@@ -218,8 +222,8 @@ sourceTest("fork restores native source selection, applies native modifiers and 
     await manager.ready();
     for (const selection of [
       { name: "omitted", tools: undefined,
-        expected: ["grep", "link_send", "peer_escalate", "peer_list", "peer_send", "read"] },
-      { name: "modifiers", tools: "-read,+ls",
+        expected: ["fork_child_default_active", "grep", "link_send", "peer_escalate", "peer_list", "peer_send", "read"] },
+      { name: "modifiers", tools: "-read,+ls,-fork_child_default_active",
         expected: ["grep", "link_send", "ls", "peer_escalate", "peer_list", "peer_send"] },
     ]) {
       const template = `fork-${selection.name}-${randomUUID()}`;

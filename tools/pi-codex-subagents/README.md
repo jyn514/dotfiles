@@ -91,7 +91,8 @@ A fork uses current child configuration for its additive role instructions, base
 Pi restores the source's active tool selection when template `tools` are omitted; it does not reset that selection to current defaults.
 Only tools registered by current child configuration remain usable; a historical declaration cannot install or enable an unavailable tool.
 An explicit plain-name template `tools` list overrides the retained selection; `+name` and `-name` modifiers follow Pi's native rules.
-Newly registered tools do not automatically join a restored selection, and default-inactive tools are not activated merely because they are registered.
+Pi also activates default-active extension tools that the recorded source loadout never mentioned.
+Tools recorded as inactive stay inactive, and newly registered default-inactive tools stay inactive.
 The fork does not restore historical settings, credentials, environment variables or filesystem contents.
 Retained tool calls are history, not instructions for the harness to execute again; the model can still choose to perform a similar action in a new turn.
 Choose a cut at a completed tool boundary; a pending tool call can be rejected by Pi's native session or provider validation.

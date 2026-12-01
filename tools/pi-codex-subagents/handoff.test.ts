@@ -8,13 +8,19 @@ import {
 } from "./handoff.js";
 import childHelper from "./child-helper.js";
 
+const replayImage = {
+  type: "image",
+  data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
+  mimeType: "image/png",
+} as const;
+
 function handoff(file = "/unused"): SessionHandoff {
   return {
     requestId: "request", sessionId: "session", sessionFile: file, leafId: "anchor", wasActive: true,
     queueModes: { steering: "all", followUp: "one-at-a-time" },
     pending: {
       initial: [{ role: "user", content: [{ type: "text", text: "equal" }], timestamp: 1 }],
-      steering: [{ role: "user", content: [{ type: "text", text: "equal" }, { type: "image", data: "AA==", mimeType: "image/png" }], timestamp: 2 }],
+      steering: [{ role: "user", content: [{ type: "text", text: "equal" }, replayImage], timestamp: 2 }],
       followUp: [], nextTurn: [], deferred: [{ kind: "raw", text: "equal" }, { kind: "raw", text: "equal" }],
     },
   };
@@ -177,7 +183,11 @@ sourceTest("native fresh replay stages asides once, preserves equal prepared occ
     const ids = tagged.map((entry: any) => entry.details.piCodexSubagentsReplay.id);
     expect(new Set(ids).size).toBe(5);
     expect(ids).toHaveLength(5);
-    expect(JSON.stringify(f.manager.getBranch())).toContain("AA==");
+    const replayedSteering = tagged.find(entry => entry.type === "custom_message"
+      && entry.details?.piCodexSubagentsReplay?.lane === "steering");
+    expect(replayedSteering).toMatchObject({
+      content: [{ type: "text", text: "equal" }, replayImage],
+    });
     expect(updates.length).toBeGreaterThan(5);
     const canonical = saved.handoff.pending;
     for (const item of saved.items) item.status = "queued";

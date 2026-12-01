@@ -12,9 +12,15 @@ export default function forkTools(pi: ExtensionAPI) {
   if (source) {
     pi.registerTool({ name: "fork_source_only", label: "Source-only fixture", description: "Unavailable in child configuration.",
       parameters: Type.Object({}), async execute() { return { content: [{ type: "text", text: "source only" }], details: {} }; } });
+    pi.registerCommand("select-fork-tools", {
+      description: "Remove tools from the recorded source loadout.",
+      async handler() { pi.setActiveTools(["read", "grep", "fork_source_only"]); },
+    });
+  } else {
+    pi.registerTool({ name: "fork_child_default_active", label: "Child-only fixture", description: "Not mentioned in the source loadout.",
+      parameters: Type.Object({}), async execute() { return { content: [{ type: "text", text: "child only" }], details: {} }; } });
   }
   pi.on("session_start", (_event, ctx) => {
-    if (source) pi.setActiveTools(["read", "grep", "fork_source_only"]);
     writeFileSync(`${ctx.sessionManager.getSessionFile()}.fork-tools.json`, JSON.stringify({
       registered: pi.getAllTools().map(tool => tool.name), active: pi.getActiveTools(),
     }));

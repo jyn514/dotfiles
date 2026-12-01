@@ -47,9 +47,7 @@ sourceTest("external restart control durably pauses, shuts down, reopens, and un
     expect(JSON.parse(readFileSync(groupFile, "utf8")).phase).toBe("saved");
     expect((await first.request({ type: "get_state" })).pauseState).toBe("paused");
     expect((await control(firstControl, "shutdown")).ok).toBe(true);
-    // RPC mode checks its shutdown flag after a command; the interactive TUI
-    // owns its own shutdown loop and needs no wake request.
-    await first.request({ type: "get_state" });
+    await until(() => first.child.exitCode !== null, "restart controller shuts down RPC with stdin still open");
     expect(await first.exited).toBe(0);
 
     const secondControl = join(cwd, "second.sock");

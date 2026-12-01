@@ -130,7 +130,7 @@ Explicit-tool cases exercise settled continuation, native pause/recreation, reta
 They remove the source before continuation to detect accidental re-extraction and check that expired child cleanup leaves the source and neighboring tasks intact.
 Edited role and shared-context markers verify current instruction loading on fork, settled recreation, and pause/reopen continuation.
 A separate selection case records a real source loadout with public `setActiveTools()`, then checks inherited `read`/`grep` selection and native template modifiers.
-Current default-active and default-inactive extension tools remain registered without automatically joining that restored selection.
+The test distinguishes newly registered tools, which follow their current defaults, from tools that the source loadout explicitly deactivated.
 An actual attempted call verifies that an unavailable historical tool is neither registered nor executable; the explicit plain-list case separately checks template override behavior.
 
 `discovery.test.ts` checks native configured-package discovery, user/project skills and prompt templates,
