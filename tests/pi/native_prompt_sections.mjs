@@ -83,8 +83,9 @@ test("native prompt composition shares rules and skills but loads ROOT only outs
   await writeFile(join(agentDir, "skills", "shared-skill", "SKILL.md"),
     "---\nname: shared-skill\ndescription: Shared skill discovery marker.\n---\nRead only when selected.\n");
 
-  for (const custom of [false, true]) {
-    for (const child of [false, true]) {
+  let nativePreamble;
+  for (const [custom, children] of [[false, [null, false, true]], [true, [false, true]]]) {
+    for (const child of children) {
       if (child) process.env.PI_SUBAGENT_ID = "managed-worker";
       else delete process.env.PI_SUBAGENT_ID;
       const faux = fauxProvider({ provider: `native-root-${custom}-${child}`, api: "anthropic-messages" });
@@ -102,7 +103,7 @@ test("native prompt composition shares rules and skills but loads ROOT only outs
       const loader = new DefaultResourceLoader({
         cwd, agentDir, settingsManager,
         noExtensions: true, noPromptTemplates: true, noThemes: true,
-        additionalExtensionPaths: [join(extensionDir, "pi-instruction-includes.ts")],
+        additionalExtensionPaths: child === null ? [] : [join(extensionDir, "pi-instruction-includes.ts")],
         ...(custom ? { systemPrompt: "Configured base prompt.", appendSystemPrompt: ["Configured append prompt."] } : {}),
         extensionFactories: [(pi) => { pi.registerProvider(faux.provider); }],
       });
@@ -119,6 +120,13 @@ test("native prompt composition shares rules and skills but loads ROOT only outs
       const messages = systems(requests[0]);
       assert.equal(messages.length, 1);
       const rendered = getSystemMessageText(messages[0]);
+      if (child === null) {
+        nativePreamble = messages[0].sections.preamble;
+        assert.ok(nativePreamble);
+        session.dispose();
+        sessions.pop();
+        continue;
+      }
       for (const marker of ["Shared global working rules.", "Shared project working rules.", "Shared skill discovery marker."]) {
         assert.equal(rendered.split(marker).length - 1, 1, `${marker} occurs once (custom=${custom}, child=${child})`);
       }
@@ -129,7 +137,7 @@ test("native prompt composition shares rules and skills but loads ROOT only outs
         assert.equal(messages[0].sections.preamble, "Configured base prompt.");
         assert.match(rendered, /Configured append prompt\./);
       } else {
-        assert.match(messages[0].sections.preamble, /expert coding assistant operating inside pi/);
+        assert.equal(messages[0].sections.preamble, nativePreamble);
         assert.ok(messages[0].sections.tools);
         assert.ok(messages[0].sections.rules);
         assert.ok(messages[0].sections.docs);
@@ -258,7 +266,7 @@ test("native session renders four sections once and sends only changed-section p
 // Compare against Pi's own generated docs instead of copying its path/routing
 // template into the extension or test. The guest case reaches the forced-prompt
 // projection received by a provider, not just the extension's options.
-test("the bundle replaces only documentation policy and guest routing preserves it", async (t) => {
+test("the bundle preserves native documentation and guest routing changes only its paths", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "pi-task-directed-docs-"));
   const environmentKeys = ["CODEX_SANDBOX_TOOL_CONTAINER", "CODEX_SANDBOX_GUEST_CWD",
     "CODEX_SANDBOX_PI_RESOURCE_PATHS", "CODEX_SANDBOX_PREVIOUS_CWD"];
@@ -332,23 +340,9 @@ test("the bundle replaces only documentation policy and guest routing preserves 
     assert.ok(body, "generated docs must remain present");
     return body;
   });
-  const oldRule = (line) => line.startsWith("- When working on pi topics,") || line.startsWith("- Always read pi .md files");
-  const newRule = (line) => line.startsWith("- Before implementing Pi-specific behavior,");
-  assert.equal(bodies[0].split("\n").filter(oldRule).length, 2, "baseline contains the two rules being replaced");
-  const retained = bodies[0].split("\n").filter((line) => !oldRule(line));
-  for (const body of bodies.slice(1)) {
-    assert.equal(body.split("\n").filter(oldRule).length, 0, "neither blanket rule may survive");
-    const policy = body.split("\n").filter(newRule);
-    assert.equal(policy.length, 1, "replacement policy occurs exactly once");
-    assert.match(policy[0], /read the relevant documentation sections/);
-    assert.match(policy[0], /Check relevant shipped examples for a reusable starting point/);
-    assert.match(policy[0], /Follow references when they define an API or constraint needed for the task/);
-    assert.match(policy[0], /Read whole files only when the task requires understanding them as a whole/);
-  }
-  assert.deepEqual(bodies[1].split("\n").filter((line) => !newRule(line)), retained,
-    "all generated documentation paths and topic routes are unchanged");
-  assert.equal(inspections[1].force, undefined, "the policy extension must not force the full prompt");
-  assert.equal(inspections[1].docs, bodies[1], "Pi wraps the replacement section once");
+  // The legacy policy rewrite has its own fixture in task_directed_docs_test.ts.
+  assert.equal(bodies[1], bodies[0], "the bundle preserves the installed Pi's generated documentation");
+  assert.equal(inspections[1].force, undefined, "the bundle must not force the full prompt");
   let expectedGuest = bodies[1];
   for (const [host, guest] of Object.entries(resourcePaths)) {
     expectedGuest = expectedGuest.replaceAll(host, guest);
