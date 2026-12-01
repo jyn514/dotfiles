@@ -24,7 +24,7 @@ class NativeSuitesTests(unittest.TestCase):
         sources = [
             ROOT / "dev/test", ROOT / "dev/pytest", ROOT / "dev/test-environment", ROOT / "dev/test-environment.clj",
             ROOT / "dev/integration-tests.txt",
-            ROOT / "pytest.ini", ROOT / "tests/fixtures/native_suite_command.sh",
+            ROOT / "pytest.ini", ROOT / "conftest.py", ROOT / "tests/fixtures/native_suite_command.sh",
             ROOT / "tests/fixtures/native_suite_command.py",
             *sorted((ROOT / "tests/native").glob("*.py")),
         ]
@@ -129,6 +129,8 @@ class NativeSuitesTests(unittest.TestCase):
         self.assertTrue(any(event["kind"] == "postcheck" and event["argv"] == ["dev/check-shell.py"]
                             for event in self.events()))
         self.assertIn("All checks passed", result.stdout)
+        self.assertIn("Pi Bun: 2 passed, 1 skipped", result.stdout)
+        self.assertIn("SKIPPED tests/pi/fixture_test.ts: optional probe", result.stdout)
 
     def test_native_failure_reports_output_and_blocks_repository_and_container_checks(self):
         result = self.run_command([self.root / "dev/test", "--native", "--jobs", "2", "--containers"],

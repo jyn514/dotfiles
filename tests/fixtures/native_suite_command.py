@@ -69,7 +69,16 @@ if os.environ.get("TEST_NATIVE_BARRIER"):
         time.sleep(0.01)
     record("finished", tool=native_role)
 
-if native_role == "bun" and arguments == ["test", "tests/pi"] and os.environ.get("TEST_NATIVE_PI_STATUS"):
-    print("NATIVE_PI_STDOUT_SENTINEL", flush=True)
-    print("NATIVE_PI_STDERR_SENTINEL", file=sys.stderr, flush=True)
-    raise SystemExit(int(os.environ["TEST_NATIVE_PI_STATUS"]))
+if native_role == "bun" and arguments[:2] == ["test", "tests/pi"]:
+    if os.environ.get("TEST_NATIVE_PI_STATUS"):
+        print("NATIVE_PI_STDOUT_SENTINEL", flush=True)
+        print("NATIVE_PI_STDERR_SENTINEL", file=sys.stderr, flush=True)
+        raise SystemExit(int(os.environ["TEST_NATIVE_PI_STATUS"]))
+    reporter, outfile = arguments[2:]
+    assert reporter == "--reporter=junit"
+    path = Path(outfile.removeprefix("--reporter-outfile="))
+    path.write_text("""<testsuites><testsuite><testsuite>
+      <testcase file="tests/pi/fixture_test.ts" name="first pass" />
+      <testcase file="tests/pi/fixture_test.ts" name="second pass" />
+      <testcase file="tests/pi/fixture_test.ts" name="optional probe"><skipped /></testcase>
+    </testsuite></testsuite></testsuites>""")

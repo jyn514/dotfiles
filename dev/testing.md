@@ -57,6 +57,7 @@ Each adapter runs its existing native command with a separate private HOME and X
 `bunfig.toml` excludes `target/**` from Bun discovery so retained benchmark sources do not run as tests.
 Separate adapter files let xdist overlap whole suites, not individual native test cases.
 Native failures use pytest's exit status and include the native command's captured output in the failure report.
+The Pi Bun suite still runs as one pytest item, but the terminal summary lists Bun's pass and skip counts and names the skipped cases.
 Other test items follow pytest's normal failure policy; a failed pytest run stops subsequent repository checks and opt-in integrations.
 The ShellCheck stage requires ShellCheck and ripgrep on PATH and replaces the former `sh -n` pass.
 It checks files beginning with `#!/bin/sh` in the existing setup, command, library, and test roots.
