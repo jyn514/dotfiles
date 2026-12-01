@@ -274,6 +274,18 @@ test("manual cold compaction uses current parent projection/settings and normal 
   assert.equal(payload.prompt_cache_key, f.manager.getSessionId());
 });
 
+test("a prior self-authored checkpoint reaches the parent compaction request", async t => {
+  const f = await fixture(t);
+  const report = "## Objective and authority\nPreserve the self-authored 🐟 report exactly.";
+  f.manager.appendCompaction(report, f.first, 100, { checkpointLength: report.length, modifiedFiles: ["prior.ts"] });
+  f.manager.appendMessage({ role: "user", content: "Continue after the checkpoint.", timestamp: 4 });
+  f.manager.appendMessage({ role: "assistant", content: [{ type: "text", text: "Continuing." }], api: model.api,
+    provider: model.provider, model: model.id, usage, stopReason: "stop", timestamp: 5 });
+  await f.session.compact();
+  assert.equal(f.requests.length, 1);
+  assert.ok(textOf(f.requests[0]).includes(JSON.stringify(report).slice(1, -1)), "the provider receives the prior checkpoint");
+});
+
 test("a historical context edit rebuilds rather than resurrecting the cached old authority", async t => {
   const f = await fixture(t);
   await f.session.prompt("Present the plan.");

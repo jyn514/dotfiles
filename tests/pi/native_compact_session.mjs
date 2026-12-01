@@ -294,7 +294,10 @@ for (const [name, invalidReport, mixed] of [
     const results = f.manager.getEntries().filter(entry => entry.type === "message" && entry.message.role === "toolResult");
     const rejected = results.find(entry => entry.message.toolName === "compact_session").message;
     assert.equal(rejected.isError, true);
-    assert.match(text(rejected.content), mixed ? /only|sole|alone|batch/i : /empty|fewer than 1 characters|Objective and authority|heading/i);
+    const reason = mixed ? /only|sole|alone|batch/i
+      : invalidReport === "" ? /empty|fewer than 1 characters|expected at least 1 characters|Objective and authority|heading/i
+      : /Objective and authority|heading/i;
+    assert.match(text(rejected.content), reason);
     assert.equal(f.siblingExecutions, mixed ? 1 : 0, "mixed-batch rejection must not cancel an unrelated sibling tool");
     assert.deepEqual(f.errors, []);
   });

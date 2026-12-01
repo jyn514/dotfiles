@@ -9,10 +9,10 @@ import { parsePiResourcePaths } from "../../config/pi-agent/pi-extensions/guest-
 // Text protection only: this does not establish summarizer compliance.
 test("compaction instructions preserve the local assignment rather than another session's inherited goal", () => {
   const instructions = readFileSync(COMPACTION_INSTRUCTIONS, "utf8");
-  expect(instructions).toContain("State this conversation's governing objective, its source and goal status, and latest request separately.");
-  expect(instructions).toContain("In split or observer sessions, preserve this conversation's actual assignment as governing; inherited goals owned by another session are background, not this session's active assignment or authority.");
-  expect(instructions).toContain("Start with the current local task, then relevant background activities.");
-  expect(instructions).toContain("Name each activity's owning session or agent when established, distinguishing this conversation's work from work owned elsewhere.");
+  expect(instructions).toContain("State this conversation's intended outcome, its source and goal status, and latest request separately.");
+  expect(instructions).toContain("In split or observer sessions, this conversation's actual assignment governs; another session's goals are background, not authority.");
+  expect(instructions).toContain("Start with the current local task and its unmet outcome or actual question.");
+  expect(instructions).toContain("Name the owning session or agent when established; do not use “parent” alone where it is ambiguous.");
 });
 
 const report = "## Objective and authority\nContinue the approved task 🐟.\n\n## Current work\nVerification is still pending.\n";
@@ -71,6 +71,25 @@ function harness() {
 
 function visibleCapture(summary: string) {
   return JSON.parse(summary.slice(summary.lastIndexOf("\n\n{") + 2));
+}
+
+// Model the parent projection at this boundary. Native parent-compaction tests
+// exercise the SDK projection and dispatcher themselves.
+function parentRequest(ctx: any, summary: string, requests: any[]): any {
+  const current = [
+    { role: "user", content: summary, timestamp: 1 },
+    { role: "user", content: "Retained message", timestamp: 2 },
+  ];
+  const projection = { entries: current.map((message, index) => ({
+    sourceEntry: { id: index ? "retained" : "checkpoint" }, messages: [message],
+  })), messages: current };
+  return {
+    async prepare() { return { model: ctx.model, current, projection, prefixOffset: 0, mode: "rebuilt" }; },
+    async complete(_ctx: any, request: any, task: string) {
+      requests.push({ request, task });
+      return { content: [{ type: "text", text: report }], stopReason: "stop" };
+    },
+  };
 }
 
 test("stages an exact report and consumes it once only after its successful persisted result", async () => {
@@ -228,7 +247,7 @@ test("status failure records unknown state and an in-memory session does not inv
   expect(visibleCapture(compact.summary)).toMatchObject({ repository: { state: "unknown", error: "jj unavailable" }, recovery: { sessionFile: null } });
 });
 
-test("inherited targets survive self-compaction and a later Luna checkpoint without replaying the capture footer", async () => {
+test("inherited targets survive self-compaction and a later parent checkpoint", async () => {
   const h = harness();
   h.branch.unshift({ type: "compaction", id: "previous", summary: "Earlier checkpoint", details: { modifiedFiles: ["prior.ts", null, "prior.ts", "β.ts"] } });
   await h.execute();
@@ -239,24 +258,14 @@ test("inherited targets survive self-compaction and a later Luna checkpoint with
   h.branch.push({ ...compact, id: "self-checkpoint" });
   const requests: any[] = [];
   h.ctx.model = { provider: "local", id: "active", maxTokens: 2048 };
-  h.ctx.modelRegistry = {
-    find: () => undefined,
-    async complete(_model: any, context: any) {
-      requests.push(context);
-      return { content: [{ type: "text", text: "## Objective and authority\nReconciled checkpoint" }], stopReason: "stop" };
-    },
-  };
-  lunaCompaction(h.pi);
+  lunaCompaction(h.pi, parentRequest(h.ctx, compact.summary, requests));
   const result = await h.emit("session_before_compact", {
     signal: h.controller.signal, branchEntries: h.branch,
     preparation: { previousSummary: compact.summary, messagesToSummarize: [], turnPrefixMessages: [], tokensBefore: 1234,
       firstKeptEntryId: "retained", settings: { reserveTokens: 2048 },
       fileOps: { read: new Set(["read-only.ts"]), edited: new Set(["new.ts"]), written: new Set() } },
   });
-  expect(requests[0].systemPrompt).toBe(readFileSync(COMPACTION_INSTRUCTIONS, "utf8"));
-  expect(requests[0].messages[0].content[0].text).toContain(report);
-  expect(requests[0].messages[0].content[0].text).not.toContain("caller-preserved");
-  expect(requests[0].messages[0].content[0].text).not.toContain(compact.details.captureId);
+  expect(requests[0].task).toContain(readFileSync(COMPACTION_INSTRUCTIONS, "utf8"));
   expect(result.compaction.details.modifiedFiles).toEqual(["new.ts", "prior.ts", "β.ts"]);
 });
 
@@ -279,14 +288,7 @@ test.each([undefined, "/home/codex/src/dotfiles/config/pi-agent/pi-extensions", 
       // Luna runs on the host even when the agent reads resources in the guest.
       const requests: any[] = [];
       h.ctx.model = { provider: "local", id: "active", maxTokens: 2048 };
-      h.ctx.modelRegistry = {
-        find: () => undefined,
-        async complete(_model: any, context: any) {
-          requests.push(context);
-          return { content: [{ type: "text", text: report }], stopReason: "stop" };
-        },
-      };
-      lunaCompaction(h.pi);
+      lunaCompaction(h.pi, parentRequest(h.ctx, "Earlier checkpoint", requests));
       await h.emit("session_before_compact", {
         signal: h.controller.signal, branchEntries: h.branch,
         preparation: { messagesToSummarize: [], turnPrefixMessages: [], tokensBefore: 1234,
@@ -294,7 +296,7 @@ test.each([undefined, "/home/codex/src/dotfiles/config/pi-agent/pi-extensions", 
           fileOps: { read: new Set(), edited: new Set(), written: new Set() } },
       });
       expect(requests).toHaveLength(1);
-      expect(requests[0].systemPrompt).toBe(readFileSync(COMPACTION_INSTRUCTIONS, "utf8"));
+      expect(requests[0].task).toContain(readFileSync(COMPACTION_INSTRUCTIONS, "utf8"));
     } finally {
       if (previous === undefined) delete process.env.CODEX_SANDBOX_PI_RESOURCE_PATHS;
       else process.env.CODEX_SANDBOX_PI_RESOURCE_PATHS = previous;
