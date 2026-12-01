@@ -1,8 +1,10 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
+import { Server } from "node:net";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import type { AgentCompletionEvent } from "../core.ts";
 import { LINK_MESSAGE_TYPE, admittedLink, type LinkDelivery } from "../link.ts";
 import { heldToolFiles, providerCallsFile } from "./held-tool-extension.ts";
 import { heldExtension, jsonl, sourceRpc, until } from "./source-runtime.ts";
@@ -519,6 +521,70 @@ for (const answer of ["auto", "explicit", "escalate"]) {
     }
   }, 20000);
 }
+
+sourceTest("native automatic answer reports submission failures to the owner without exposing private text or replacing the parent result", async () => {
+  const { AgentManager, SUBAGENT_DIR } = await import("../core.ts");
+  const cwd = mkdtempSync(join(process.env.PI_TEST_OWNED_ROOT!, "native-answer-"));
+  const parentId = randomUUID();
+  const template = `native-answer-${randomUUID()}`;
+  const templateFile = join(SUBAGENT_DIR, "agents", `${template}.md`);
+  mkdirSync(join(SUBAGENT_DIR, "agents"), { recursive: true });
+  writeFileSync(templateFile, `---\nname: ${template}\nextensions: ${join(import.meta.dir, "native-link-answer-fixture.ts")}\n---\n`);
+  // The child RPC exercises pipes; the independent /peek server isn't under test.
+  const listen = spyOn(Server.prototype, "listen").mockImplementation(function (this: Server) { return this; });
+  const completions: AgentCompletionEvent[] = [];
+  const manager = new AgentManager({ onUnclaimedCompletion: event => completions.push(event) });
+  try {
+    await manager.ready();
+    await manager.spawnAgent({ task_name: "native-worker", message: "peer-detective:auto", agent_type: template,
+      cwd, parentSessionId: parentId, inheritedProvider: "faux", inheritedModelId: "faux-1", inheritedThinking: "off" });
+    await until(() => completions.length === 1, "original parent completion");
+    const original = manager.getAgentInfo("native-worker", parentId);
+    const worker = { workerId: original.id, taskName: original.canonicalName, nativeName: "worker@peers", nativeSessionId: original.sessionId! };
+    const attempts = () => jsonl(join(cwd, "answer-attempts.jsonl"));
+    const requests: string[] = [];
+    for (const { status, reason, expected } of [
+      { status: "unsupported", reason: "hub_unsupported", expected: "was not submitted: unsupported (hub_unsupported)" },
+      { status: "submitted" },
+      { status: "skipped", reason: "native_worker_disconnected", expected: "was not submitted: skipped (native_worker_disconnected)" },
+      { status: "failed", reason: "offline", expected: "was not submitted: failed (offline)" },
+      { status: "unknown", reason: "routing_deadline", expected: "submission is unknown (routing_deadline)" },
+      { status: "unknown", reason: "Unstructured diagnostic: PRIVATE_FOLLOW_UP", expected: "submission is unknown" },
+      { status: "timeout", expected: "submission is unknown (timeout)" },
+    ]) {
+      writeFileSync(join(cwd, "answer-outcome.json"), JSON.stringify({ status, reason }));
+      const message = { id: randomUUID(), from: "requester@peers", fromSessionId: randomUUID(), content: "PRIVATE_FOLLOW_UP" };
+      requests.push(message.id);
+      const before = completions.length;
+      expect(await manager.replyNativeLink(parentId, worker, message)).toEqual({ status: "submitted" });
+      await until(() => attempts().length === requests.length, "native endpoint attempts the final answer");
+      await until(() => {
+        const info = manager.getAgentInfo("native-worker", parentId);
+        return info.status === "completed" && !info.childProcess;
+      }, "control-only answer process restores completed worker");
+      if (expected) {
+        await until(() => completions.length === before + 1, "owner sees failed native automatic answer");
+        expect(completions.at(-1)).toMatchObject({ attention: true, parentSessionId: parentId, agentName: "/native-worker",
+          status: "failed", error: `Automatic Pi Link answer to requester@peers ${expected}. No retry was attempted.` });
+        expect(completions.at(-1)?.finalResponse).toBeUndefined();
+        expect(manager.getCompletionState(parentId).mailbox).toContainEqual(completions.at(-1));
+      } else {
+        expect(completions).toHaveLength(before);
+      }
+      expect((await manager.waitAgent(parentId, ["native-worker"])).event).toMatchObject({ status: "completed", finalResponse: "faux:detective-parent-result" });
+      expect((await manager.waitAllAgents(parentId, ["native-worker"])).responses).toMatchObject([{ status: "completed", finalResponse: "faux:detective-parent-result" }]);
+    }
+    expect(attempts().map(attempt => attempt.message.id)).toEqual(requests);
+    expect(attempts().every(attempt => attempt.message.content === "" && attempt.content === "faux:detective-peer-answer")).toBe(true);
+    expect(JSON.stringify(completions)).not.toContain("faux:detective-peer-answer");
+    expect(JSON.stringify(completions)).not.toContain("PRIVATE_FOLLOW_UP");
+  } finally {
+    await manager.shutdown();
+    listen.mockRestore();
+    rmSync(templateFile, { force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}, 30000);
 
 for (const state of ["peer-failure", "failed", "interrupted", "paused", "suspended"]) {
   sourceTest(`peer delivery preserves parent results and the ${state} lifecycle boundary`, async () => {

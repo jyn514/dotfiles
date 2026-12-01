@@ -363,7 +363,8 @@ Parent-assigned results still reach the parent, and parent waits retain that ass
 A new `steer_subagent` from the parent makes the episode parent-owned again.
 Only current episode routing references and the latest parent result are retained in the existing worker record; no message backlog or report history is added.
 
-Peer failures and failed automatic answer delivery remain visible to the parent through the ordinary completion delivery path.
+Peer failures and automatic answers that cannot be confirmed as submitted are reported to the parent through the ordinary completion delivery path.
+For native Pi Link answers, the notice distinguishes a known refusal from an unknown submission outcome without including the private message text. The manager does not retry the answer.
 For a non-failure decision needing parent attention, call `peer_escalate` before finishing the peer episode.
 Its completion notifies the parent with the escalation and final response while still answering the requester.
 Parent waits neither consume nor suppress these attention notifications.

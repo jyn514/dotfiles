@@ -2137,6 +2137,10 @@ export class AgentManager {
     if (info.peerEpisode) info.peerEpisode.requests = [];
     saveInfo(info);
     for (const request of requests) {
+      if (!("worker" in request) && request.native) {
+        await this.completeNativePeerAnswer(info, request.native, request.reference);
+        continue;
+      }
       const message: LinkDelivery = { id: randomUUID(), from: info.canonicalName, fromSessionId: info.parentSessionId,
         fromWorker: { workerId: info.id, taskName: info.canonicalName, ownerSessionId: info.parentSessionId },
         replyTo: request.id, content: info.finalResponse ?? "" };
@@ -2144,7 +2148,6 @@ export class AgentManager {
       try {
         if ("worker" in request) result = await this.submit(info.parentSessionId, undefined,
           () => this.routePeer(info.parentSessionId, request.worker.workerId, message, false));
-        else if (request.native) result = await this.answerNativeLink(info.parentSessionId, request.native, request.reference, info.finalResponse ?? "");
         else result = await this.options.onLinkReply?.({ ownerSessionId: info.parentSessionId,
           worker: { workerId: info.id, taskName: info.canonicalName }, reference: request.reference, message: info.finalResponse ?? "" })
           ?? linkFailure("unsupported", "link_integration_unavailable");
@@ -2156,6 +2159,28 @@ export class AgentManager {
           finalResponse: info.finalResponse, createdAt: Date.now() });
       }
     }
+  }
+
+  private async completeNativePeerAnswer(info: AgentInfo, worker: NativeLinkWorkerAddress, reference: LinkDelivery): Promise<void> {
+    let status: unknown;
+    let reason: unknown;
+    try {
+      const result = await this.answerNativeLink(info.parentSessionId, worker, reference, info.finalResponse ?? "");
+      // A native endpoint can refuse preflight directly; routed replies have per-target outcomes.
+      const outcomes = result.details.outcomes;
+      if (result.details.status === "submitted" || (Array.isArray(outcomes) && outcomes.some(outcome => outcome?.status === "submitted"))) return;
+      ({ status, reason } = Array.isArray(outcomes) ? outcomes[0] ?? {} : result.details);
+    } catch (error) {
+      reason = error instanceof ExtensionChannelError ? error.code : "native_link_request_failed";
+      status = reason === "binding_mismatch" || reason === "inactive" || reason === "unavailable" ? "skipped" : "unknown";
+    }
+    const description = status === "failed" || status === "unsupported" || status === "skipped"
+      ? `was not submitted: ${status}` : "submission is unknown";
+    // Expose routing codes, not the private answer, raw receipt, or exception text.
+    const diagnostic = typeof reason === "string" && /^[a-z][a-z0-9_]{0,79}$/.test(reason) ? ` (${reason})` : "";
+    this.pushMailbox({ attention: true, id: randomUUID(), parentSessionId: info.parentSessionId, agentName: info.canonicalName,
+      status: "failed", error: `Automatic Pi Link answer to ${reference.from} ${description}${diagnostic}. No retry was attempted.`,
+      createdAt: Date.now() });
   }
 
   private async returnLinkResult(live: LiveAgent, requestId: string, result: LinkResult): Promise<void> {
