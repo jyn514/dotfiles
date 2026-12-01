@@ -408,11 +408,11 @@ See [Configuration](README.md#configuration) for details.
 
 The sequence is a simple fallback:
 
-1. Attempt to connect as a **client** to `127.0.0.1:9900`. The WebSocket opening handshake is bounded at **5 seconds**; a listener that accepts the connection but never completes the upgrade fails the attempt instead of holding it open.
-2. If connection fails → become the **hub** (start a WebSocket server on that port).
+1. Attempt to connect as a **client** to `127.0.0.1:9900`. The WebSocket upgrade has a **5-second** deadline. After it opens, the client registers and waits up to **2 seconds** for `welcome`, which supplies its assigned name, the roster, and any messaging capability.
+2. If connection or registration fails → become the **hub** (start a WebSocket server on that port).
 3. If both fail (rare race condition) → retry after a randomized 2-5 second backoff.
 
-Only **one attempt runs at a time**, across both steps. Startup, a retry and `/link-connect` arriving while an attempt is in flight all join that attempt rather than opening a second connection, so a terminal cannot register twice or leave a second socket behind.
+Startup, reconnect, `/link-connect`, and native worker follow-ups share one attempt across both steps. They reuse an established connection instead of registering again. A legacy hub's `welcome` still establishes the connection, but does not enable messaging features it did not advertise.
 
 ### Hub Promotion
 
@@ -557,7 +557,7 @@ Three helpers protect WebSocket callbacks from stale extension context:
 
 Startup connect is deferred via `scheduleStartupConnect()` (`setTimeout(0)`) so Pi's startup cycle completes and the extension context is fully valid before WebSocket work begins.
 
-`disconnect()` also cancels the connection attempt in flight: it invalidates the attempt first, then closes whatever it had pending - a dialing socket or a binding server - so nothing can finish establishing after the user asked to disconnect. The startup and retry timers are cancelled on the same path, so `/link-disconnect` before the deferred startup connect opens nothing at all. Because ownership is tracked per attempt, a callback from a superseded or cancelled transport is inert: only the established socket (`ws`) may deliver messages or tear down client state, and only the established server (`wss`) may accept clients.
+`disconnect()` also cancels the connection attempt in flight: it invalidates the attempt first, then closes whatever it had pending - a dialing or registering socket, or a binding server - so nothing can finish establishing after the user asked to disconnect. The startup and retry timers are cancelled on the same path, so `/link-disconnect` before the deferred startup connect opens nothing at all. Because ownership is tracked per attempt, a callback from a superseded or cancelled transport is inert: only the established socket (`ws`) may deliver messages or tear down client state, and only the established server (`wss`) may accept clients.
 
 The `manuallyDisconnected` flag distinguishes user-initiated disconnects (`/link-disconnect`) from connection loss. When set, `scheduleReconnect()` is suppressed - the terminal stays offline until `/link-connect` is explicitly called.
 

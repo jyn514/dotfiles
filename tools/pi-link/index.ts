@@ -44,6 +44,7 @@ const RECONNECT_DELAY_MS = 2000;
 // Bounds the HTTP Upgrade only. Without it `ws` waits forever, so a listener that
 // accepts the socket and never answers leaves the terminal offline with no retry.
 const CONNECT_HANDSHAKE_TIMEOUT_MS = 5_000;
+const REGISTER_TIMEOUT_MS = 2_000;
 const FLUSH_DELAY_MS = 200;
 const BATCH_MAX_ITEMS = 20;
 const BATCH_MAX_CHARS = 16_000;
@@ -498,15 +499,16 @@ export default function (pi: ExtensionAPI) {
   }
 
   function updateStatus() {
+    if (!ctx?.hasUI) return;
     const ui = getUi();
     if (!ui) return;
-    const theme = ui.theme;
     const count = visibleTerminals().length;
     const info =
       role === "disconnected"
         ? "link: offline"
         : `link: ${terminalName} (${role}) · ${count} terminal${count !== 1 ? "s" : ""}`;
-    ui.setStatus("link", theme.fg("dim", info));
+    // RPC forwards status text but does not initialize the terminal theme.
+    ui.setStatus("link", ctx.mode === "tui" ? ui.theme.fg("dim", info) : info);
   }
 
   function deriveStatus(): LinkStatus {
@@ -682,6 +684,12 @@ export default function (pi: ExtensionAPI) {
       }
     } else {
       setTerminalName(requested);
+      // A dialing socket will read the new preference when it opens. If it
+      // already sent an older name, replace that attempt before it can join.
+      if (preferenceChanged && connectionAttempt?.socket?.readyState === WebSocket.OPEN) {
+        cancelConnectionAttempt();
+        void initialize();
+      }
     }
     return true;
   }
@@ -1492,12 +1500,14 @@ export default function (pi: ExtensionAPI) {
       });
       attempt.socket = socket;
 
-      // The phase settles once. A failed dial arrives as `error` then `close`, and
-      // ws reports a handshake timeout the same way, so both must be idempotent.
+      // A client is ready only after the hub assigns its identity and roster.
+      // In particular, a legacy hub's welcome can omit its messaging version.
       let settled = false;
+      let registerTimer: ReturnType<typeof setTimeout> | undefined;
       const settle = (established: boolean) => {
         if (settled) return;
         settled = true;
+        clearTimeout(registerTimer);
         if (attempt.socket === socket) attempt.socket = null;
         resolve(established);
       };
@@ -1508,11 +1518,11 @@ export default function (pi: ExtensionAPI) {
           settle(false);
           return;
         }
-        // Pending becomes established in one step, so no other code can observe a
-        // socket that is neither.
-        ws = socket;
-        role = "client";
-        // Register with preferred name if available, otherwise current name
+        // WebSocket's handshake timeout no longer applies after open.
+        registerTimer = setTimeout(() => {
+          settle(false);
+          socket.terminate();
+        }, REGISTER_TIMEOUT_MS);
         socket.send(
           JSON.stringify({
             type: "register",
@@ -1523,19 +1533,24 @@ export default function (pi: ExtensionAPI) {
             messagingVersion: MESSAGING_VERSION,
           } satisfies RegisterMsg),
         );
-        settle(true);
       });
 
       socket.on("message", (raw) => {
-        // Only the established socket speaks for this terminal; a cancelled or
-        // superseded one is inert.
-        if (ws !== socket || !isRuntimeLive()) return;
+        if (!isRuntimeLive()) return;
         const msg = safeParse(raw.toString());
-        if (msg) handleIncoming(msg);
+        if (!msg) return;
+        if (ws === socket) {
+          handleIncoming(msg);
+        } else if (msg.type === "welcome" && attempt.socket === socket && attemptIsCurrent(attempt)) {
+          ws = socket;
+          role = "client";
+          handleIncoming(msg);
+          settle(true);
+        }
       });
 
       socket.on("close", () => {
-        settle(false); // pre-open failure; a no-op once established
+        settle(false); // failure before welcome; a no-op once established
         if (ws !== socket) return; // a stale socket owns none of the state below
         ws = null;
         if (disposed) return;
@@ -1572,14 +1587,11 @@ export default function (pi: ExtensionAPI) {
     return connectionAttempt === attempt && !disposed && !manuallyDisconnected;
   }
 
-  /**
-   * Single-flight: startup, reconnect and `/link-connect` all join the one attempt
-   * in flight instead of dialing again, because `role` stays "disconnected" for as
-   * long as establishment takes and is therefore no guard at all.
-   */
+  /** Reuse the established transport or join the one attempt still establishing it. */
   function initialize(): Promise<void> {
     if (disposed || manuallyDisconnected) return Promise.resolve();
     if (connectionAttempt) return connectionAttempt.promise;
+    if (role !== "disconnected") return Promise.resolve();
     // The record is the generation token, so it has to exist before the first
     // transport does; `promise` is replaced on the next line.
     const attempt: ConnectionAttempt = {
