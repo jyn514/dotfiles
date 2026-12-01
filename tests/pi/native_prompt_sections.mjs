@@ -41,6 +41,139 @@ const extensionDir = resolve(dirname(fileURLToPath(import.meta.url)), "../../con
 const extensionNames = ["current-date", "host-os", "pi-instruction-includes", "pi-web-search"];
 const sectionNames = ["current_date", "host_os", "instruction_includes", "web_search"];
 
+test("the default bundle counts Pi conversation time across the 03:00 local boundary", async (t) => {
+  const { fauxToolCall } = await import(pathToFileURL(resolve(aiPackageDir, aiManifest.exports["."].import)).href);
+  const responsesApi = aiManifest.exports["./api/*"].import.replace("*", "openai-responses");
+  const { stream: streamResponses } = await import(pathToFileURL(resolve(aiPackageDir, responsesApi)).href);
+  const root = await mkdtemp(join(tmpdir(), "pi-native-local-time-"));
+  const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
+  t.after(async () => {
+    if (savedAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = savedAgentDir;
+    await rm(root, { recursive: true, force: true });
+  });
+  const referencePath = join(root, "reference.txt");
+  await writeFile(referencePath, "offline fixture\n");
+
+  const minute = 60_000;
+  for (const [mode, boundary, firstTime] of [
+    ["winter", "2026-11-29T02:00:00Z", "02:58"],
+    ["spring change", "2026-03-29T01:00:00Z", "01:58"],
+    ["autumn change", "2026-10-25T02:00:00Z", "02:58"],
+  ]) {
+    await t.test(mode, async (t) => {
+      const dayStart = Date.parse(boundary);
+      const at = (offset) => dayStart + offset * minute;
+      const agentDir = await mkdtemp(join(root, "agent-"));
+      process.env.PI_CODING_AGENT_DIR = agentDir;
+      const streak = (start, count) => Array.from({ length: count }, (_, index) => [start + 8 * index, "user"]);
+      for (const [project, messages] of [
+        ["--first--", [[-624, "user"], [-619, "assistant"], ...streak(-614, 76), [-6, "user"]]],
+        ["--second--", [[2, "user"], ...streak(16, 73)]],
+        ["--copied--", [[2, "user"]]],
+      ]) {
+        const folder = join(agentDir, "sessions", project);
+        await mkdir(folder, { recursive: true });
+        await writeFile(join(folder, "old_session.jsonl"), messages.map(([offset, role], id) => JSON.stringify({
+          type: "message", id: String(id), parentId: null, timestamp: new Date(at(offset)).toISOString(),
+          message: { role, timestamp: at(offset), content: "Do not send history contents to the model." },
+        })).join("\n") + "\n");
+      }
+      t.mock.timers.enable({ apis: ["Date"], now: at(-2) });
+      const faux = fauxProvider({ provider: `native-local-time-${mode.replace(" ", "-")}`, api: "anthropic-messages" });
+      const requests = [];
+      const capture = (context) => {
+        requests.push(structuredClone(context));
+        return fauxAssistantMessage("offline answer");
+      };
+      faux.setResponses([
+        (context) => {
+          requests.push(structuredClone(context));
+          t.mock.timers.setTime(at(1));
+          return fauxAssistantMessage([fauxToolCall("read", { path: referencePath })], { stopReason: "toolUse" });
+        },
+        capture,
+        capture,
+        capture,
+        capture,
+      ]);
+      const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } });
+      const modelRuntime = await ModelRuntime.create({
+        credentials: new InMemoryCredentialStore(), modelsPath: null,
+        modelsStorePath: join(root, "models-store.json"), allowModelNetwork: false, refreshOnCreate: false,
+      });
+      const loader = new DefaultResourceLoader({
+        cwd: root, agentDir, settingsManager,
+        noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
+        additionalExtensionPaths: [join(extensionDir, "index.ts")],
+        systemPrompt: "Keep this prompt unchanged.",
+        extensionFactories: [(pi) => { pi.registerProvider(faux.provider); }],
+      });
+      await loader.reload();
+      assert.deepEqual(loader.getExtensions().errors, []);
+      const { session, extensionsResult } = await createAgentSession({
+        cwd: root, agentDir, resourceLoader: loader, settingsManager, modelRuntime,
+        sessionManager: SessionManager.inMemory(root), model: faux.getModel(),
+      });
+      t.after(() => session.dispose());
+      assert.deepEqual(extensionsResult.errors, []);
+      await session.prompt("Read the reference file.");
+      t.mock.timers.setTime(at(8));
+      await session.prompt("Suggest a title for it.");
+      t.mock.timers.setTime(at(600));
+      await session.prompt("Give me one alternative.");
+      t.mock.timers.setTime(at(600) + 1_000);
+      await session.prompt("Which one do you prefer?");
+
+      const snapshot = (time, estimate) => `<local_time>\nLocal time: ${time}.${estimate ? `\nTime talking to agents since 3 AM: ${estimate}.` : ""}\n</local_time>`;
+      // The clock times and reset are the contract here, not the zone's name.
+      const withoutZoneLabel = (section) => section.replace(/^(Local time: \d\d:\d\d) \([^\n()]+\)\.$/m, "$1.");
+      const userText = (context) => context.messages.filter((message) => message.role === "user")
+        .flatMap((message) => message.content.map((block) => block.text));
+      const prompts = ["Read the reference file.", "Suggest a title for it.", "Give me one alternative.", "Which one do you prefer?"];
+      assert.deepEqual(requests.map(userText), [1, 1, 2, 3, 4].map((count) => prompts.slice(0, count)));
+      const initial = systems(requests[0]);
+      assert.equal(initial.length, 1);
+      assert.equal(withoutZoneLabel(initial[0].sections.local_time), snapshot(firstTime, "10 h 12 min"));
+      assert.deepEqual(systems(requests[1]), initial, "tool continuations keep the first snapshot");
+      const next = systems(requests[2]);
+      assert.equal(next.length, 2);
+      assert.deepEqual(next[0], initial[0]);
+      const { local_time: reset, ...otherSections } = next[1].sections;
+      assert.deepEqual(otherSections, {}, "only local time changes after crossing 03:00");
+      assert.equal(withoutZoneLabel(reset), snapshot("03:08"), "03:00 resets the estimate");
+      assert.equal(withoutZoneLabel(systems(requests[3]).at(-1).sections.local_time), snapshot("13:00"), "exactly ten hours is hidden");
+      assert.equal(withoutZoneLabel(systems(requests[4]).at(-1).sections.local_time), snapshot("13:00", "10 h 1 min"),
+        "more than ten hours is shown, even within the same clock minute");
+
+      if (mode !== "winter") return;
+      // Verify the actual OpenAI request shape without contacting the provider.
+      const model = {
+        ...faux.getModel(), id: "offline-local-time", provider: "openai", api: "openai-responses",
+        baseUrl: "https://openai.invalid/v1", reasoning: true,
+        compat: { supportsMidConvoSystemMessages: true },
+      };
+      const payloads = [];
+      for (const context of requests.slice(1, 3)) {
+        const result = await streamResponses(model, context, {
+          apiKey: "offline-fixture",
+          onPayload: (payload) => {
+            payloads.push(structuredClone(payload));
+            throw new Error("offline payload captured");
+          },
+          fetch: async () => assert.fail("network is forbidden"),
+        }).result();
+        assert.equal(result.errorMessage, "offline payload captured");
+      }
+      const [before, after] = payloads.map((payload) => payload.input);
+      assert.deepEqual(after.slice(0, before.length), before, "the earlier OpenAI input remains unchanged");
+      const patch = after.slice(before.length).find((item) => typeof item.content === "string"
+        && item.content.includes(reset));
+      assert.equal(patch?.role, "developer", "OpenAI receives the updated snapshot as developer context");
+    });
+  }
+});
+
 async function expectedHostName() {
   if (type() === "Linux") {
     for (const path of ["/etc/os-release", "/usr/lib/os-release"]) {
