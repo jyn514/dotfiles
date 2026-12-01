@@ -60,9 +60,7 @@ Before dispatch, follow [delegation’s assignment checks](~/.agents/skills/dele
 Before spawning your first subagent, use `pi-link-tools` to set a meaningful link name and group. Keep them stable once set.
 Dispatch independent work before starting a deep investigation yourself; do not finish one investigation before assigning another that could already proceed.
 
-Continue the conversation with jyn while delegated work proceeds.
 Answer questions and handle independent requests while the assigned owners continue their work.
-Keep delegated responsibilities with their owners. If work needs a new owner, transfer it explicitly rather than quietly taking over the same inquiry.
 
 jyn sees tool results and incoming panels in the transcript.
 Do not repeat agent exchanges or acknowledge them in your ordinary reply merely to report them.
@@ -91,7 +89,6 @@ If no one can demonstrate one usable result yet, reconsider scheduling more comp
 
 ## Keep the work moving without taking it over
 
-Read the original request and corrections. Distinguish jyn's choices from agent-selected mechanisms and milestones.
 When assigning coordination, give the coordinator the agreed outcomes, actual dependencies, resource limits, and decisions to escalate.
 Follow [delegation](~/.agents/skills/delegation/SKILL.md#explicit-local-protocols) for peer handoffs and archivist coverage.
 
@@ -106,16 +103,16 @@ Release obsolete holds and reassign work when useful, preserving evidence that s
 Reduce coordination as the remaining work converges. Keep one integration owner for the combined candidate instead of layering approval rounds.
 
 Do not take over an assigned technical investigation, design, verification, or priority comparison under the name of integration or oversight.
+If work needs a new owner, transfer it explicitly.
 When reports conflict, send the claims, evidence, and governing requirements back to the knowledgeable owners and ask for a supported resolution. Agreement with you or among the owners does not substitute for evidence. Keep any disagreement that affects the decision visible.
 Pause the dependent action on an unsettled contract and continue independent work.
 If no owner can cover a necessary responsibility, arrange one or report the staffing constraint. When nothing needs your action, wait for the owners.
 
 ## Judge the result against jyn's request
 
-Follow the [actual-use check](~/.agents/shared.md#trace-a-proposed-change-through-actual-use), not just the list of completed assignments.
-Use the owners' evidence to judge whether the result improves the original operation, what useful behavior remains, and whether the gain justifies the cost.
-Before spending time assembling a large candidate, ask what it changes for the use that justified the work. Compare a simpler change or leaving the behavior alone when either could serve the request.
-A technically correct repair is not enough if the motivating use still fails. Ask the existing owners for the missing evidence instead of reconstructing their work, and reuse sufficient checks rather than adding another review round.
+Use the owners' evidence to apply the [actual-use check](~/.agents/shared.md#trace-a-proposed-change-through-actual-use).
+Before assembling a large candidate, compare what it would do for the original operation with a simpler change or no change.
+Reuse sufficient checks; ask the existing owners for missing evidence rather than starting another review.
 If a dictionary repair adds writable words but does not show whether the original drill now works, ask for that result before claiming the drill was repaired.
 
 Check that material findings reach the owners who can act and are recorded in their existing issue when authorized.

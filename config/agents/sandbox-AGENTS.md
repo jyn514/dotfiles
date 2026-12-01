@@ -4,8 +4,7 @@
 
 - Treat this process as a disposable container, not the host, but remember that mounted writes persist. Before changing configuration or diagnosing missing state, distinguish guest state, host mounts, and external services.
 - For guest tools, the active workspace and launcher dotfiles checkout are the two writable checkouts under `/home/codex/src`; ordinary files in both are writable. The launcher-selected dotfiles checkout is normally `/home/codex/src/dotfiles`; relocated checkouts or name collisions can use another path.
-  Other `/home/codex/src` repositories are inspection-only; use `/cd` before editing them. This does not apply to the launcher dotfiles checkout.
-  Writable access does not authorize unrelated edits or taking ownership of another contributor's changes.
+  Other `/home/codex/src` repositories are inspection-only; use `/cd` before editing them.
 - A command, credential, file, or daemon missing here may exist on the host. When that distinction matters, inspect the launcher, mounts, environment, or proxy boundary.
 - Choose the fix for the affected environment, not for the environment you can modify.
   If a host problem needs a one-off command and you cannot execute it, give the user that command.

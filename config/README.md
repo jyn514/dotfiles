@@ -109,15 +109,11 @@ Its `rg` script invokes `/usr/bin/rg`, bypassing the dotfiles wrapper even thoug
 Another profile PATH adjustment cannot fix a post-startup injection.
 The injection's upstream/package owner remains unresolved; inspect that source rather than editing the installed script.
 
-The always-loaded [shared instructions](agents/shared-agents.md) link coding tasks
-to [Coding judgement](../skills/coding-judgement/SKILL.md), command
-selection to [Tool and command use](../skills/references/tool-use.md), and durable
-findings to [Durable records](../skills/references/durable-records.md).
-The coding skill and the two plain references use the existing `~/.agents/skills` directory link.
-The sandbox's live skills mount exposes them to existing workers without a new mount or restart.
+The skill catalog routes coding tasks through the description of [Coding judgement](../skills/coding-judgement/SKILL.md).
+The always-loaded [shared instructions](agents/shared-agents.md) point to [Tool and command use](../skills/references/tool-use.md) and [Durable records](../skills/references/durable-records.md), which are not catalog entries.
+The skill and both references are available through the `~/.agents/skills` directory link and the sandbox's live skills mount.
+Their contents load on demand, not through an `@` include.
 Reload the harness's instructions after changing a route.
-None is an `@` include.
-Only the coding skill's description enters the skill catalog; its body and the plain references load on demand.
 Work ownership, test isolation, and the stop condition for rejected designs stay in the shared instructions.
 History inspection procedures belong to [jj-workflow](../skills/jj-workflow/SKILL.md).
 See [subagent routing](pi-agent/README.md#subagent-routing) for choosing a Pi agent template.
