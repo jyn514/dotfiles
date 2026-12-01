@@ -13,6 +13,19 @@ const sdkEntry = packageDir
   ? pathToFileURL(join(packageDir, JSON.parse(readFileSync(join(packageDir, "package.json"), "utf8")).exports["."].import)).href
   : existsSync(cli) ? new URL("../index.js", pathToFileURL(realpathSync(cli))).href : undefined;
 
+function bindHandoffFixture(runtime, runner, sendMessage) {
+  // These tests dispatch session_start directly to control its reason. Supply
+  // the core actions that an AgentSession would bind before dispatching it.
+  let activeTools = [];
+  Object.assign(runtime, {
+    sendMessage,
+    getSettings: () => ({}),
+    getAllTools: () => runner.getAllRegisteredTools().map(({ definition }) => definition),
+    getActiveTools: () => activeTools,
+    setActiveTools: (names) => { activeTools = names; },
+  });
+}
+
 test("guest context rewrites expanded skills in history without changing stored messages", {
   skip: !sdkEntry && "requires the host Pi installation",
 }, async () => {
@@ -406,20 +419,21 @@ test("editable sandbox prose follows the launch repository and replaces stale se
     const agents = join(directory, "config/agents");
     mkdirSync(extensions, { recursive: true });
     mkdirSync(agents, { recursive: true });
-    for (const name of [
-      "guest-tools.ts", "guest-tools-core.ts", "pi-instruction-includes.ts",
-      "commit-boundary.ts", "edit-suggestions.ts", "edit-suggestions-core.ts",
+    mkdirSync(join(directory, "libexec"));
+    // Keep the extension's relative imports and its template lookup rooted in
+    // the disposable checkout, not the source tree.
+    for (const path of [
+      "config/pi-agent/pi-extensions/guest-tools.ts",
+      "config/pi-agent/pi-extensions/guest-context.ts",
+      "config/pi-agent/pi-extensions/guest-tools-core.ts",
+      "config/pi-agent/pi-extensions/pi-instruction-includes.ts",
+      "libexec/pi-tool-execution.ts",
     ]) {
-      const source = join(root, "config/pi-agent/pi-extensions", name);
-      const copy = join(extensions, name);
+      const source = join(root, path);
+      const copy = join(directory, path);
       copyFileSync(source, copy);
       assert.deepEqual(readFileSync(copy), readFileSync(source));
     }
-    mkdirSync(join(extensions, "commit-boundary"));
-    copyFileSync(
-      join(root, "config/pi-agent/pi-extensions/commit-boundary/operations.mjs"),
-      join(extensions, "commit-boundary/operations.mjs"),
-    );
     Object.assign(process.env, {
       CODEX_SANDBOX_TOOL_CONTAINER: "fixture",
       CODEX_SANDBOX_GUEST_CWD: "/home/codex/src/current/nested",
@@ -512,8 +526,10 @@ test("handoff notice survives real Codex request conversion with later directory
   assert.deepEqual(loaded.errors, []);
   const manager = SessionManager.inMemory(directory);
   const runner = new ExtensionRunner(loaded.extensions, loaded.runtime, directory, manager, {});
-  loaded.runtime.sendMessage = (message) => manager.appendCustomMessageEntry(
-    message.customType, message.content, message.display, message.details);
+  const errors = [];
+  runner.onError((error) => errors.push(error));
+  bindHandoffFixture(loaded.runtime, runner, (message) => manager.appendCustomMessageEntry(
+    message.customType, message.content, message.display, message.details));
   const transcript = [
     { role: "system", content: "Existing conversation.", timestamp: 1,
       sections: { cwd: "<cwd>\n/src/origin\n</cwd>" } },
@@ -530,6 +546,7 @@ test("handoff notice survives real Codex request conversion with later directory
   assert.deepEqual(manager.getBranch().slice(0, prefix.length), prefix, "startup and reload preserve the saved prefix");
   assert.equal(manager.getBranch().length, prefix.length + 1, "reload does not duplicate the recorded note");
   const messages = await runner.emitContext(convertToLlm(manager.buildSessionContext().messages));
+  assert.deepEqual(errors, []);
   const claims = Buffer.from(JSON.stringify({ "https://api.openai.com/auth": { chatgpt_account_id: "offline-fixture" } })).toString("base64");
   for (const supportsMidConvoSystemMessages of [true, false]) {
     let payload;
@@ -609,11 +626,11 @@ test("recorded handoffs preserve history and do not repeat on reload or ordinary
       ], directory, directory);
       assert.deepEqual(loaded.errors, []);
       const messages = [];
-      loaded.runtime.sendMessage = (message, options) => {
+      const runner = new ExtensionRunner(loaded.extensions, loaded.runtime, directory, manager, {});
+      bindHandoffFixture(loaded.runtime, runner, (message, options) => {
         messages.push({ message, options });
         manager.appendCustomMessageEntry(message.customType, message.content, message.display, message.details);
-      };
-      const runner = new ExtensionRunner(loaded.extensions, loaded.runtime, directory, manager, {});
+      });
       const errors = [];
       runner.onError((error) => errors.push(error));
       await runner.emit({ type: "session_start", reason: example.reason });
