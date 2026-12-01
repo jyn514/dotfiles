@@ -15,8 +15,10 @@ test("pi-link native loader/session/WebSocket root API regressions", () => {
   const args = ["--test", "--test-reporter=tap"];
   if (pattern) args.push(`--test-name-pattern=${pattern}`);
   args.push(fixture);
+  // Sequential native cases include several randomized 2–5s reconnects and
+  // a 5.2s disconnect observation. Allow headroom for suite contention.
   const result = spawnSync("node", args, {
-    encoding: "utf8", timeout: 90_000, env: environment,
+    encoding: "utf8", timeout: 180_000, env: environment,
   });
   if (result.status !== 0) {
     throw new Error(`Native pi-link regression fixture failed (${result.status}):\n${result.stdout}\n${result.stderr}\n${result.error ?? ""}`);
@@ -31,4 +33,4 @@ test("pi-link native loader/session/WebSocket root API regressions", () => {
   }
   expect(Number(result.stdout.match(/^# pass (\d+)\r?$/m)?.[1] ?? 0)).toBeGreaterThan(0);
   expect(result.stdout).toContain("# fail 0");
-}, 100_000);
+}, 190_000);
