@@ -57,6 +57,7 @@ email = "github@jyn.dev"
 
 [aliases]
 # abbreviations
+msg = ["log", "-T", "description", "--no-graph"]
 h = ["help"]
 c = ["util", "exec", "--", "jj-private-commit"]
 n = ["new"]
