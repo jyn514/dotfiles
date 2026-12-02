@@ -101,6 +101,7 @@ test("SDK completion report includes its calling response exactly once", async (
     resourceLoader: loader,
     sessionManager: SessionManager.inMemory(environment.cwd),
   });
+  session.setActiveToolsByName(["get_goal", "create_goal", "update_goal"]);
   let requests = 0;
   let providerPrompt = "";
   session.agent.streamFunction = (model, context) => {
@@ -383,6 +384,7 @@ async function createSdkEditSession(t: TestContext, edit: (prefill: string | und
     resourceLoader: loader,
     sessionManager: SessionManager.inMemory(environment.cwd),
   });
+  session.setActiveToolsByName(["update_goal"]);
   t.after(() => session.dispose());
   const runner = session.extensionRunner;
   runner.setUIContext({

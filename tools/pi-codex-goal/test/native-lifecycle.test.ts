@@ -33,6 +33,7 @@ async function fixture(t: TestContext, recover = false, extraFactories: Extensio
   const { session } = await createAgentSession({ cwd, agentDir, resourceLoader: loader, modelRuntime, model: faux.getModel(), settingsManager, sessionManager: SessionManager.create(cwd, join(root, "sessions")), noTools: "builtin" });
   t.after(async () => { await session.abort(); await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" }); session.dispose(); rmSync(root, { recursive: true, force: true }); });
   await session.bindExtensions({ mode: "print", onError(error) { throw new Error(error.error); } });
+  session.setActiveToolsByName([...session.getActiveToolNames(), "get_goal", "create_goal", "update_goal"]);
   const runner = session.extensionRunner;
   const create = runner.getToolDefinition("create_goal"); assert.ok(create);
   await create.execute("create", { objective: "Verify native lifecycle" }, undefined, undefined, runner.createToolContext("create", undefined));

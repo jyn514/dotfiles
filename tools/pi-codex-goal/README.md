@@ -59,7 +59,9 @@ Pi controls compaction. The extension uses bounded retries for transient provide
 
 ## Headless use
 
-Ask the agent to use `create_goal`, `get_goal`, and `update_goal` for headless runs.
+The agent can discover `create_goal`, `get_goal`, and `update_goal` through `codemode` or `tool_search`.
+The dotfiles configuration already enables `codemode`.
+If you use a separate Pi configuration, add `+codemode` or `+tool_search` to `defaultTools` to let the agent manage goals.
 
 `pi -p '/goal …'` runs the command and can change saved goals. Print mode can exit before the goal turn finishes and leave the goal paused.
 

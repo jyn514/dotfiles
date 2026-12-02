@@ -19,10 +19,11 @@ export async function readSessionWorker(params: ReadSessionOptions, ctx: ToolExe
 export default function sessionTools(pi: ExtensionAPI): void {
   const adapter = Object.create(pi) as ExtensionAPI;
   adapter.registerTool = (tool) => {
+    const deferred = { ...tool, exposure: "deferred" as const, advertiseWhenDeferred: true };
     if (tool.name === "read_session") {
-      registerRoutedTool(pi, tool, { guest: { module: import.meta.url, export: "readSessionWorker" }, sandboxDefault: "host" });
+      registerRoutedTool(pi, deferred, { guest: { module: import.meta.url, export: "readSessionWorker" }, sandboxDefault: "host" });
     } else {
-      pi.registerTool(tool);
+      pi.registerTool(deferred);
     }
   };
   registerSessionSearch(adapter);

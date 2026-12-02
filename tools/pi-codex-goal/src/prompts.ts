@@ -6,7 +6,7 @@ const OBJECTIVE_START = "<untrusted_objective>";
 const OBJECTIVE_END = "</untrusted_objective>";
 
 export const GOAL_TOOL_NAME_GUIDANCE =
-  "Use goal-tool names from your available tool list; canonical names such as update_goal may be namespaced in MCP (e.g. pi__update_goal). Do not infer callable names from display, history, or transcript labels.";
+  "Find goal tools with codemode searchTools or tool_search if they are not in your available tool list. Canonical names such as update_goal may be namespaced in MCP (e.g. pi__update_goal). Do not infer callable names from display, history, or transcript labels.";
 
 type GoalToolName = "get_goal" | "create_goal" | "update_goal";
 

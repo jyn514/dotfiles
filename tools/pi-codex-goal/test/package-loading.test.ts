@@ -102,7 +102,7 @@ async function checkPackage(root: string, packageRoot: string, policy?: string, 
   });
   const runner = session.extensionRunner;
   try {
-    assert.deepEqual(session.getActiveToolNames().sort(), ["create_goal", "get_goal", "update_goal"]);
+    assert.deepEqual(session.getActiveToolNames(), [], "goal tools should not be declared until requested");
     const call = async (name: string, params: Record<string, unknown>) => {
       const tool = runner.getToolDefinition(name);
       assert.ok(tool);

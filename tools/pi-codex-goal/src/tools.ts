@@ -59,7 +59,10 @@ function throwToolError(message: string): never {
 
 export function registerGoalTools(pi: ExtensionAPI, host: ToolHost): void {
   const policy = parseTokenBudgetPolicy(process.env.PI_CODEX_GOAL_TOKEN_BUDGET_POLICY);
+  // Older Pi SDKs support deferred exposure but do not declare the prompt opt-in.
+  const deferred = { exposure: "deferred" as const, advertiseWhenDeferred: true };
   pi.registerTool({
+    ...deferred,
     name: "get_goal",
     label: "Get Goal",
     description: "Get the current Codex-style goal and usage for this pi session.",
@@ -73,11 +76,11 @@ export function registerGoalTools(pi: ExtensionAPI, host: ToolHost): void {
   });
 
   pi.registerTool({
+    ...deferred,
     name: "create_goal",
     label: "Create Goal",
     description: "Create a Codex-style long-running goal for this pi session.",
-    promptSnippet:
-      "Create one goal with an objective and optional token budget (unlimited if omitted). Fails when a non-complete goal already exists unless replace_existing is true; replaces a completed goal.",
+    promptSnippet: "Start tracking a long-running goal when explicitly requested.",
     promptGuidelines: TOOL_PROMPT_GUIDELINES,
     parameters: createGoalParams(policy),
     executionMode: "sequential",
@@ -103,11 +106,12 @@ export function registerGoalTools(pi: ExtensionAPI, host: ToolHost): void {
   });
 
   pi.registerTool({
+    ...deferred,
     name: "update_goal",
     label: "Update Goal",
     description:
       "Mark the whole goal complete only after the objective is achieved, or blocked only when remaining unmet outcomes and independent authorized work cannot progress. A blocked investigation is not a blocked goal. Blocking requires a dependency reason and stops automatic continuation until explicit reactivation. Use active with goal_id and a resolution reason only when new information resolves the blocked dependency; never bypass a human pause or budget limit. Use paused with a reason to annotate an already-paused goal.",
-    promptSnippet: "Complete only after verified achievement of the whole objective; block only when no authorized progress remains. Reactivate only blocked goals with active, matching goal_id, and a resolution reason; never bypass a human pause or budget limit. Use paused with a reason only to annotate an already-paused goal.",
+    promptSnippet: "Complete, block, reactivate, or annotate a paused goal.",
     promptGuidelines: TOOL_PROMPT_GUIDELINES,
     parameters: UpdateGoalParams,
     executionMode: "sequential",
