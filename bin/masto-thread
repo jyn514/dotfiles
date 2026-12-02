@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Dump a Mastodon thread (root + ancestors + descendants) as plain text.
+
+Usage: masto-thread <status-url>
+  e.g. masto-thread https://masto.hackers.town/@zwol/115667760216310272
+"""
+import sys, re, json, urllib.request
+from urllib.parse import urlparse
+
+
+def clean(html):
+    text = re.sub(r"</p>\s*<p>", "\n\n", html)
+    text = re.sub(r"<br\s*/?>", "\n", text)
+    text = re.sub(r"<[^>]+>", "", text)
+    for a, b in (("&#39;", "'"), ("&quot;", '"'), ("&gt;", ">"),
+                 ("&lt;", "<"), ("&amp;", "&"), ("&nbsp;", " ")):
+        text = text.replace(a, b)
+    return text.strip()
+
+
+def get(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "masto-thread"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.load(r)
+
+
+def show(status):
+    print(f"--- @{status['account']['acct']} {status['url']} ---")
+    print(clean(status["content"]))
+    print()
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    url = sys.argv[1]
+    host = urlparse(url).netloc
+    sid = url.rstrip("/").rsplit("/", 1)[-1].lstrip("@")
+    base = f"https://{host}/api/v1/statuses/{sid}"
+    root = get(base)
+    ctx = get(base + "/context")
+    for s in ctx["ancestors"]:
+        show(s)
+    print("========== ROOT ==========")
+    show(root)
+    if ctx["descendants"]:
+        print("========== REPLIES ==========")
+    for s in ctx["descendants"]:
+        show(s)
+
+
+if __name__ == "__main__":
+    main()

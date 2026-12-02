@@ -1,0 +1,22 @@
+{
+  "providers": {
+    "inkling": {
+      "baseUrl": "http://127.0.0.1:8910/v1",
+      "api": "openai-completions",
+      "apiKey": "local",
+      "compat": {
+        "sendSessionAffinityHeaders": true,
+        "sessionAffinityFormat": "openai-nosession"
+      },
+      "models": [
+        {
+          "id": "inkling-2-mini",
+          "reasoning": true,
+          "input": ["text"],
+          "contextWindow": 32768,
+          "maxTokens": 4096,
+        }
+      ]
+    }
+  }
+}
