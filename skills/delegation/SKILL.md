@@ -82,6 +82,8 @@ File count and role count tell little about either.
 Handle ordinary work directly; using helpers leaves the caller's technical judgment, integration, and acceptance with that caller.
 
 Each assignment names its question or decision, usable output, evidence needs, ownership, and stopping condition.
+If an investigation may produce follow-up work, name the existing issue if known and who will record the findings.
+If the worker cannot update the tracker, the caller records the findings or arranges an authorized recorder.
 When a prerequisite or ownership decision blocks work, pause only the dependent work and continue independent authorized work.
 Return at the assignment's stopping condition, or before an unresolved consequential choice, ownership conflict, or effects beyond its authority or resource limits.
 Ordinary failure inspection and in-scope corrections remain with the worker without another permission handoff at every step.
@@ -206,10 +208,12 @@ For tracked work, update native issue fields as ownership, state, or dependencie
 Follow project conventions for labels; keep rationale and evidence in comments rather than using comments as the only record of current state.
 A finished response turn does not establish issue completion.
 
-Record material gaps and decisive evidence in their owning issue when discovered, before handoff, without waiting for a known cause or completed repair.
+Record material gaps and decisive evidence promptly in their owning issue, without waiting for a known cause or completed repair.
+Share evidence with people who can use it now without waiting for the issue update.
 Use [durable records](../references/durable-records.md) and the project's tracker procedure.
 Use an existing issue for the gap; create one only if none owns it and your authority permits it.
-In the handoff, include the issue reference and current disposition: unresolved, repaired but unverified, or verified resolved.
+Before treating the handoff as complete, include the issue reference and current disposition: unresolved, repaired but unverified, or verified resolved.
+A scratch report can help the receiver inspect the evidence, but it does not replace the issue update.
 Distinguish the observed failure from a suspected cause or proposed repair; update that disposition as evidence changes.
 If recording is unavailable or unauthorized, request an authorized recorder and keep the action open until the issue contains the finding and current disposition.
 An authorized, able coordinator receiving that request records it; otherwise it routes the evidence and request to an owner who can.

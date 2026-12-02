@@ -29,9 +29,12 @@ Use [documentation placement](documentation-placement.md#keep-session-state-out-
 
 ## Preserve evidence in the ticket
 
-Include the affected owner, decisive observations, known revision or input identity, remaining uncertainty, and enough reproduction detail to investigate again.
+When a finding changes the next action, record it promptly in the owning issue.
+Share findings that can help ongoing work without waiting for the issue update.
+Include the decisive observation, known revision or input identity, how to reproduce it, and what remains unresolved.
 Distinguish observations, inference, proposed choices, and decisions actually made.
-The ticket must remain useful if temporary logs and artifacts disappear; those artifacts may supplement it, but must not hold its only evidence.
+Before treating the handoff as complete, verify that the issue gives the next owner enough to act if the scratch directory disappears.
+After verifying that the issue has any findings worth keeping and no one still needs the scratch files, delete the ones you created for the investigation.
 Do not invent precision when the source or version is unknown.
 
 Use the project's tracker procedure for creating, updating, and verifying tickets.
