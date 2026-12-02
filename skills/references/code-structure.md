@@ -64,6 +64,10 @@ They do not authorize a surrounding-code cleanup; use [Refactor for clarity](../
 Do not preserve compatibility for internal interfaces whose producers and consumers change and deploy together.
 Preserve compatibility at external, persisted-data, protocol, and independently deployed boundaries, or when justified by a historical constraint.
 
+When adding a fallible variant of a public operation, compare changing the existing signature with keeping it as a thin wrapper.
+If existing callers still want the old behavior, keep it and let callers opt into the new contract.
+For example, keep `reset_session` with its existing return type and have it panic on an ownership error from `try_reset_session`.
+
 If running software loads source directly from the checkout, editing that source can deploy it immediately.
 Before the first write to live-loaded source, identify which producer versions and startup configuration remain active.
 Test the required old-producer/new-consumer combination using a disposable candidate before replacing the live source.
