@@ -1,6 +1,7 @@
 # Architecture diagrams
 
-Use this guide when a diagram must explain dependencies, process boundaries, or an interface between projects.
+Use the [rendering check](#check-the-story-then-the-rendering) for any diagram the reader will see.
+Use the tracing and arrow guidance when the diagram explains dependencies, process boundaries, or interfaces.
 Keep the requested diagram format.
 
 ## Trace the operation before drawing it
@@ -23,6 +24,10 @@ Preserve project boundaries when they explain versioning or ownership, but don't
 
 ## Choose the arrow convention
 
+Keep component names in boxes and put interactions on edges.
+For example, replacing a checker and its report generator with one box labeled “checker starts generator and reads its report” hides both the subprocess launch and the file handoff.
+Keep the two boxes and the file node; shorten labels or reroute the edges before removing a relationship the reader came to see.
+
 - **Dependency or call view:** caller → code it calls or depends on. Label what it requests, not the direction its result travels.
 - **Dataflow view:** producer → data or consumer. Label the value that moves. Don't draw a reference to a library as if it were transmitted data.
 - **Process and file view:** actor → resource or process it acts on. Label the action: *spawns*, *reads*, *writes*, or *calls*.
@@ -42,6 +47,9 @@ If you replaced a node or removed a launcher, trace the entry point again before
 For a current/proposed pair, keep equivalent actors and interfaces recognizable.
 The reader should be able to name what changed, what stayed put, and which new handoff makes the proposal work.
 Then check the rendered labels and edges at the intended size.
+Check the surface where the reader will see the diagram, including the chat panel for an inline diagram.
+At narrow widths, stack flows vertically or split comparisons into diagrams with the same actors and arrow convention.
+If you cannot preview the target renderer, use a compact layout and identify the rendering check as unverified.
 
 ### Example: replacing a report generator
 
