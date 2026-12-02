@@ -33,6 +33,7 @@ Use [complexity justification](../../references/complexity-justification.md) for
 
 Apply the shared [boundary and caller-contract rules](../../references/code-structure.md#distinguish-guarantees-from-details).
 These principles also apply to critique without a full design workflow.
+When an invariant spans several steps, use [invalid states across steps](../../references/data-and-effects.md#invalid-states-across-steps) to distinguish what the API can enforce from what depends on effect completion.
 
 Give an authoritative selection one owner and pass its result across systems rather than having consumers select again.
 An [independent cross-check or separately evolving policy](../../references/code-structure.md#choose-functions-helpers-and-modules) serves a different purpose; merging it can remove useful error detection or force unrelated changes together.

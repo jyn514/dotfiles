@@ -39,6 +39,32 @@ When structured data has incompatible meanings encoded as strings, fix the model
 Avoid overloaded representations and in-band signalling unless an abstraction contains the unsafety.
 Make invalid states unrepresentable when language tools can do so without poor ergonomics, such as needless singleton types.
 
+### Invalid states across steps
+
+A state can be invalid because values describe different points in an operation.
+A speculative decoding session at 64 tokens is inconsistent if the GPU has written KV only through token 63.
+Write down what must be true before and after the operation, then identify which intervening actions could break it.
+
+Show the ordinary call and a misuse the types reject.
+For example, a sparse verifier lends the caller a draft while the pool owns its scratch and reservations.
+
+```rust
+pool.with_verified(session, &tree, &tokens, |draft| {
+    let node = choose_node(draft.logits());
+    draft.commit_through(node)
+})?;
+```
+
+Calling `pool.step_one(other_session, token, true)` inside that callback would require a second mutable borrow of the pool.
+Forgetting the draft borrow still lets the pool release the reservations when the callback exits.
+Keep the caller's choice simple when possible. A node index checked against the current tree is enough to derive a valid path.
+A handle tied to one draft adds a guarantee only if preventing reuse of that handle matters. A caller can still save and reuse a plain index.
+
+The borrow controls what Rust callers can do while the draft is live. GPU completion still requires a runtime check.
+Finish fallible preparation before submission, and publish the new position only once the command succeeds.
+If the command fails after submission, it may have partially written the cache. Apply the operation's [recovery contract](failures-and-recovery.md#partial-failure-and-recovery).
+Use a compile-fail example for the forbidden call and a failure-path test for the publication rule.
+
 ### Absence is not falsehood
 
 When optional data controls defaults, validation, effects, or output accounting, identify its exact absence representation.
