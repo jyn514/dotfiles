@@ -265,3 +265,15 @@ their files and restarts sync to pick up updated executables and vault paths.
 Disabling a service does not unlink its vault; a later setup run
 enables it again. Use `ob sync-unlink --path /absolute/path/to/vault` after
 stopping its service if it should no longer participate in setup.
+
+## macOS desktop settings
+
+Quit iTerm2, Rectangle Pro, and Plover, then run `./setup macos-desktop` from the repository root.
+The command imports the saved iTerm2 and Rectangle Pro preferences into the local preferences domains.
+If iTerm2 uses a custom settings folder, disable it before importing.
+Activate Rectangle Pro and grant it Accessibility access when prompted.
+
+The command copies missing [Automator workflows](Services/) to `~/Library/Services/` and missing [Plover settings](plover/) to `~/Library/Application Support/plover/`.
+On a fresh system, run it before first launching Plover so Plover uses the saved files.
+Install Lapwing AIO and the reconnect plugin, then select the current Gemini PR serial port in Plover.
+Both workflows invoke `~/src/dotfiles/bin/hx-hax`. Assign any Services keyboard shortcuts in System Settings.

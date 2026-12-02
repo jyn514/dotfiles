@@ -200,6 +200,14 @@ setup_mimetypes() {
 	python3 libexec/setup/setup_mimetypes.py
 }
 
+setup_macos_desktop() {
+	if [ -z "${IS_MACOS:-}" ]; then
+		echo "desktop setup is available on macOS" >&2
+		return 1
+	fi
+	python3 libexec/setup/setup_macos_desktop.py
+}
+
 setup_dotfiles () {
 	echo Installing configuration to ~
 	if ! exists python3; then
@@ -562,6 +570,7 @@ message () {
 [services|11] configure local user services
 [proc|12] install proc read guard
 [private-desktop|13] prepare isolated browser setup (reviewable commands)
+[macos-desktop] restore macOS desktop preferences and workflows
 [dashboard] build + configure Dashboard (optional --checkout PATH)
 Choose setup to run: "
 }
@@ -594,6 +603,7 @@ run() {
 		services|11) setup_services;;
 		dashboard) shift; setup_dashboard "$@";;
 		private-desktop|13) setup_private_desktop;;
+		macos-desktop) setup_macos_desktop;;
 		proc*|12) setup_proc_hardening;;
 		all|9) setup_all;;
 		*) return 126;;
