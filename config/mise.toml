@@ -1,6 +1,5 @@
 [tools]
 node = "lts"
-rust = { version = "nightly", profile = "minimal", components = ["rustfmt", "clippy", "rust-analyzer", "miri"] }
 uv = "latest"
 "asdf:mise-plugins/mise-clojure" = "latest"
 "aqua:getzola/zola" = "0.21.0"
