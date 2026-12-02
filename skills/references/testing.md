@@ -9,6 +9,9 @@ For review-only work, begin below and consult the later sections for the test pr
 Check both directions: required behavior without a test, and tested behavior without a corresponding requirement.
 Apply this to code, APIs, policies, prompts, workflows, and specifications.
 Identify the governing expectations, inspected coverage, and evidence for each finding.
+When attributing a finding to a patch, check whether the same trigger causes the same observable failure on the base revision.
+Distinguish a bug introduced by the patch, a pre-existing bug whose trigger or consequence changed, and an unchanged bug exposed by the review.
+Say whether you reproduced the failure, established it by inspecting the code, or left its provenance unresolved.
 Assess applicable oracle, isolation, registration, consumer-boundary, and failure-path obligations in the sections below.
 Review does not itself authorize changing authoritative test artifacts or blessing snapshots.
 Run focused existing tests or probes within the task's execution authority and the [shared isolation rules](~/.agents/shared.md#before-running-tests).
