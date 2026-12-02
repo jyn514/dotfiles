@@ -1,6 +1,6 @@
 # Source-aware tmux attachment
 
-The launcher, helper, and hooks implement the [attachment policy](README.md#session-attachment).
+The helper and hooks implement the [attachment policy](README.md#session-attachment).
 Linux integration is verified; POSIX interfaces do not establish macOS runtime support.
 
 ## Previous behavior
@@ -17,19 +17,19 @@ The README owns source identity, eligibility, fallback, priority, explicit-attac
 Identity comes from live clients, not session creators or historical occupants; Tailscale names never affect selection.
 Preserve restore suppression, in-tmux and detached creation, renumbering, explicit attachments, and `tmux-cssh` behavior.
 
-The tmux server owns live membership; the launcher owns source metadata for its child process's lifetime.
-The helper reads only records for live clients on the selected server and does not persist a host registry or labels.
-Session environment is not per-client authority; prompt behavior, SSH setup, packages, and Tailscale installation need no changes.
+The tmux server owns live membership and holds source records in its hidden global environment.
+The helper pairs each live client's terminal and PID with its record on the selected server.
+The session environment supplies the initial snapshot at attachment, and later changes do not replace per-client records.
 
 ## Client environment experiment and selected capture mechanism
 
 On tmux 3.7c, `display-message -p -c CLIENT '#{SSH_CONNECTION}'` returned the latest session value for both clients.
 The tagged source also reads environment formats from session/global environment, not client environment.
 
-The approved `bin/tmux` launcher captures identity before starting the real binary; `attachment.py` owns parsing, supervision, and selection.
-Host-local records are keyed by child PID and stay valid only while the launcher holds their lock.
-Unlocked records are unknown, including after PID reuse; the helper reads only records for server-reported live clients.
-Direct binary invocations remain supported with unknown identity.
+On tmux 3.8, `after-new-session` and `client-attached` receive the updated session environment during ordinary connects.
+They pass that snapshot to the helper, which records it before selecting a reuse candidate.
+`client-detached` removes the record, and a session switch preserves it.
+See the README for the effect of skipping environment updates with `attach-session -E`.
 
 `after-new-session[1]` retains the creating client's command context; `session-created[1]` could select an unrelated client.
 The old hook is removed on reload, while separate session-created/session-closed hooks still handle renumbering.
@@ -50,7 +50,7 @@ Each query must succeed before its output is consumed; failures leave the new se
 If a candidate disappears or gains a same-source client, retry selection up to three times, then retain the new session.
 Switch failure leaves the new session intact and never arms `destroy-unattached` for a later detach.
 After successful reuse, kill only this invocation's new session and only if no clients remain attached.
-Client exit removes its source record; process exit releases its lock, and stale unlocked records are ignored.
+Client exit schedules record removal, and a live terminal with a different PID cannot use an old record.
 Do not detach other clients or change their session options.
 
 ## Verification

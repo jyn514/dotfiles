@@ -1,4 +1,4 @@
-"""Source-aware attachment through the real tmux launcher and production hook."""
+"""Source-aware attachment through native tmux and the production hooks."""
 
 import importlib.util
 import json
@@ -21,8 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("attachment", ROOT / "libexec/tmux/attachment.py")
 attachment = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(attachment)
-NATIVE = shutil.which("tmux", path=os.pathsep.join(
-    entry for entry in os.get_exec_path() if Path(entry).resolve() != ROOT / "bin"))
+NATIVE = shutil.which("tmux")
 TERMINAL_EXEC = ROOT / "tests/fixtures/terminal_exec.py"
 
 
@@ -60,12 +59,6 @@ class SourceTests(unittest.TestCase):
             with mock.patch.object(attachment.subprocess, "run", side_effect=error):
                 self.assertEqual(attachment.source_label("100.64.0.1"), "100.64.0.1")
 
-    def test_unlocked_record_is_unknown_even_if_pid_is_live(self):
-        with tempfile.TemporaryDirectory() as directory:
-            Path(directory, str(os.getpid())).write_text('"local"')
-            with mock.patch.object(attachment, "registry", return_value=Path(directory)):
-                self.assertIsNone(attachment.client_source(str(os.getpid())))
-
     def test_query_failure_preserves_return_status_and_diagnostic(self):
         error = subprocess.CalledProcessError(23, ["tmux"], stderr="query failed\n")
         with mock.patch.object(attachment.Tmux, "run", side_effect=error), \
@@ -92,17 +85,19 @@ class AttachmentTests(unittest.TestCase):
         self.addCleanup(self.cleanup_clients)
         self.addCleanup(self.stop_server)
         self.tmux("-f", "/dev/null", "new-session", "-d", "-s", "seed", "sleep", "300")
-        self.tmux("set-option", "-g", "update-environment", "SSH_CONNECTION")
+        self.tmux("set-option", "-g", "update-environment", "SSH_CONNECTION SSH_CLIENT SSH_TTY")
         # Use the real configured hook, and a private installed entrypoint.
         config = self.directory / ".config/tmux"
         config.mkdir(parents=True)
         (config / "attach-session.sh").symlink_to(ROOT / "libexec/tmux/attach-session.sh")
         self.tmux("set-environment", "-g", "HOME", str(self.directory))
-        hook = next(line for line in (ROOT / "config/tmux/tmux.conf").read_text().splitlines()
-                    if line.startswith("set-hook -g after-new-session[1]"))
-        hook = hook.replace(" --log ", " ")
+        hooks = [line.replace(" --log ", " ")
+                 for line in (ROOT / "config/tmux/tmux.conf").read_text().splitlines()
+                 if line.startswith(("set-hook -g after-new-session[1]",
+                                     "set-hook -g client-attached[1]",
+                                     "set-hook -g client-detached[1]"))]
         file = self.directory / "hook.conf"
-        file.write_text(hook + "\n")
+        file.write_text("\n".join(hooks) + "\n")
         self.tmux("source-file", str(file))
         self.assertIn("--socket=", self.tmux("show-hooks", "-g", "after-new-session"))
 
@@ -134,14 +129,18 @@ class AttachmentTests(unittest.TestCase):
         return [line.split("\t") for line in self.tmux(
             "list-clients", "-F", "#{client_pid}\t#{session_name}").splitlines()]
 
-    def start(self, ip=None, command="new-session", name="new", wrapped=True, wait=True):
+    def start(self, ip=None, command="new-session", name="new", unknown=False, wait=True,
+              skip_environment=False):
         environment = self.environment.copy()
         if ip is not None:
             environment["SSH_CONNECTION"] = f"{ip} 12345 100.64.0.9 22"
+        if unknown:
+            environment["SSH_CLIENT"] = "incomplete SSH environment"
         before = {row[0] for row in self.client_rows()}
+        flags = ["-E"] if skip_environment else []
         process = subprocess.Popen(
-            [str(ROOT / "bin/tmux") if wrapped else NATIVE, "-S", self.socket,
-             "-C", command, "-t" if command == "attach-session" else "-s", name],
+            [NATIVE, "-S", self.socket,
+             "-C", command, *flags, "-t" if command == "attach-session" else "-s", name],
             env=environment, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.clients.append(process)
         if not wait:
@@ -184,10 +183,10 @@ class AttachmentTests(unittest.TestCase):
         self.assertEqual(self.session(third_remote), "remote4")
 
     def test_local_agent_check_uses_live_client_source(self):
-        for source, wrapped, expected in ((None, True, 0), ("100.64.0.1", True, 1),
-                                          (None, False, 1)):
-            with self.subTest(source=source, wrapped=wrapped):
-                _, client = self.start(source, name="agent-check", wrapped=wrapped)
+        for source, unknown, expected in ((None, False, 0), ("100.64.0.1", False, 1),
+                                           (None, True, 1)):
+            with self.subTest(source=source, unknown=unknown):
+                _, client = self.start(source, name="agent-check", unknown=unknown)
                 session = self.session(client)
                 pane = self.tmux("display-message", "-p", "-t", session, "#{pane_id}")
                 environment = self.environment | {
@@ -214,6 +213,19 @@ class AttachmentTests(unittest.TestCase):
         self.assertEqual(self.session(local), "seed")
         self.assertEqual(self.session(remote), "seed")
 
+    def test_simultaneous_explicit_attachments_capture_each_source(self):
+        ips = ("100.64.0.1", "100.64.0.2")
+        clients = [self.start(ip, command="attach-session", name="seed", wait=False)
+                   for ip in ips]
+        mux = attachment.Tmux(NATIVE, self.socket)
+        expected = {str(client.pid): ip for client, ip in zip(clients, ips)}
+
+        def recorded():
+            return {pid: identity for (_, pid), identity in mux.sources().items()}
+
+        self.wait_for(lambda: expected.keys() <= recorded().keys())
+        self.assertEqual(recorded(), expected)
+
     def test_detached_candidate_is_preferred(self):
         _, local = self.start(name="first")
         self.tmux("new-session", "-d", "-s", "zzz-detached", "sleep", "300")
@@ -222,7 +234,7 @@ class AttachmentTests(unittest.TestCase):
         self.assertEqual(self.session(local), "seed")
 
     def test_unknown_source_is_conservative(self):
-        _, direct = self.start(command="attach-session", name="seed", wrapped=False)
+        _, direct = self.start(command="attach-session", name="seed", unknown=True)
         process, known = self.start("100.64.0.1", name="known")
         self.assertEqual(self.session(known), "known")
         self.assertEqual(self.session(direct), "seed")
@@ -244,7 +256,7 @@ class AttachmentTests(unittest.TestCase):
         self.assertIn("no eligible existing session", output)
 
     def test_syslog_reports_rejection_after_releasing_selection_lock(self):
-        _, blocker = self.start(command="attach-session", name="seed", wrapped=False)
+        _, blocker = self.start(command="attach-session", name="seed", unknown=True)
         name, created, server, pid = self.retained_client()
         name = next(line.split("\t")[0] for line in self.tmux(
             "list-clients", "-F", "#{client_name}\t#{client_pid}").splitlines()
@@ -267,12 +279,12 @@ class AttachmentTests(unittest.TestCase):
 
     def test_detach_removes_live_source_and_record(self):
         first, pid = self.start(name="first")
-        record = attachment.registry() / pid
-        self.assertTrue(record.exists())
+        mux = attachment.Tmux(NATIVE, self.socket)
+        self.assertIn(pid, {record_pid for _, record_pid in mux.sources()})
         first.stdin.write(b"detach-client\n")
         first.stdin.flush()
         first.communicate(timeout=5)
-        self.assertFalse(record.exists())
+        self.wait_for(lambda: pid not in {record_pid for _, record_pid in mux.sources()})
         _, second = self.start(name="second")
         self.assertEqual(self.session(second), "seed")
 
@@ -327,12 +339,6 @@ class AttachmentTests(unittest.TestCase):
         self.assertEqual(self.session(first), "seed")
         self.assertEqual(self.session(second), "second")
 
-    def test_launcher_preserves_arguments_and_exit_status(self):
-        result = subprocess.run([str(ROOT / "bin/tmux"), "-S", self.socket, "has-session",
-                                 "-t", "missing"], env=self.environment, capture_output=True)
-        self.assertEqual(result.returncode, 1)
-        self.assertIn(b"missing", result.stderr)
-
     def test_restore_modes_use_explicit_disposable_server(self):
         environment = self.environment | {"TMUX": f"{self.socket},0,0"}
         for mode in ("disable", "enable"):
@@ -354,13 +360,22 @@ class AttachmentTests(unittest.TestCase):
 
     def test_unknown_incoming_client_reuses_only_detached_sessions(self):
         _, local = self.start(name="first")
-        process, unknown = self.start(name="unknown", wrapped=False)
+        process, unknown = self.start(name="unknown", unknown=True)
         self.assertEqual(self.session(unknown), "unknown")
         self.assertIn(f"pid {unknown} source unknown".encode(), process.received)
         self.assertIn(b"incoming source unknown; detached sessions only", process.received)
         self.tmux("new-session", "-d", "-s", "detached", "sleep", "300")
-        _, other = self.start(name="unknown2", wrapped=False)
+        _, other = self.start(name="unknown2", unknown=True)
         self.assertEqual(self.session(other), "detached")
+        self.assertEqual(self.session(local), "seed")
+
+    def test_new_session_without_environment_copy_has_unknown_source(self):
+        _, local = self.start(name="first")
+        # A skipped copy exposes the server's environment instead of the client's.
+        self.tmux("set-environment", "-g", "SSH_CONNECTION", "100.64.0.2 12 100.64.0.9 22")
+        process, unknown = self.start("100.64.0.1", name="unknown", skip_environment=True)
+        self.assertEqual(self.session(unknown), "unknown")
+        self.assertIn(f"pid {unknown} source unknown".encode(), process.received)
         self.assertEqual(self.session(local), "seed")
 
     def test_session_switch_changes_source_membership(self):
@@ -429,34 +444,22 @@ class AttachmentTests(unittest.TestCase):
         self.wait_for(lambda: self.session(second) == "1")
         self.assertEqual(self.session(second), self.session(first))
 
-    def test_termination_cleans_up_launcher_record(self):
+    def test_client_termination_cleans_up_source_record(self):
         process, pid = self.start(name="first")
         process.terminate()
         process.communicate(timeout=5)
         # tmux handles SIGTERM as a graceful client detach and returns zero.
         self.assertEqual(process.returncode, 0)
-        self.assertFalse((attachment.registry() / pid).exists())
+        mux = attachment.Tmux(NATIVE, self.socket)
+        self.wait_for(lambda: pid not in {record_pid for _, record_pid in mux.sources()})
 
-    def test_killed_tmux_preserves_signal_status_and_removes_record(self):
+    def test_killed_client_cleans_up_source_record(self):
         process, pid = self.start(name="first")
         os.kill(int(pid), signal.SIGKILL)
         process.communicate(timeout=5)
-        self.assertEqual(process.returncode, 128 + signal.SIGKILL)
-        self.assertFalse((attachment.registry() / pid).exists())
-
-    def test_killed_launcher_leaves_unknown_source(self):
-        process, pid = self.start(name="first")
-        record = attachment.registry() / pid
-        try:
-            process.kill()
-            process.wait(timeout=5)
-            self.assertTrue(record.exists())
-            self.assertIsNone(attachment.client_source(pid))
-        finally:
-            # The killed supervisor cannot terminate its child or clean up.
-            name = self.tmux("list-clients", "-F", "#{client_name}")
-            self.tmux("detach-client", "-t", name)
-            record.unlink(missing_ok=True)
+        self.assertEqual(process.returncode, -signal.SIGKILL)
+        mux = attachment.Tmux(NATIVE, self.socket)
+        self.wait_for(lambda: pid not in {record_pid for _, record_pid in mux.sources()})
 
     def test_interrupted_selection_releases_lock_and_keeps_session(self):
         name, created, server, pid = self.retained_client()
@@ -502,7 +505,7 @@ class AttachmentTests(unittest.TestCase):
                 output += os.read(terminal, 65536)
             return marker in output
         try:
-            command = shlex.join([str(ROOT / "bin/tmux"), "-S", self.socket,
+            command = shlex.join([NATIVE, "-S", self.socket,
                                   "attach-session", "-t", "seed"])
             os.write(terminal, (command + "\n").encode())
             self.wait_for(lambda: bool(self.client_rows()))

@@ -4,7 +4,7 @@ import os
 import subprocess
 import sys
 
-from attachment import Tmux, client_source, native_tmux
+from attachment import Tmux, native_tmux
 
 
 def main() -> bool:
@@ -13,9 +13,9 @@ def main() -> bool:
     if not pane or not connection:
         return False
     socket = connection.rsplit(",", 2)[0]
-    pid = Tmux(native_tmux(), socket).run(
-        "display-message", "-p", "-t", pane, "#{client_pid}")
-    return client_source(pid) == "local"
+    tmux = Tmux(native_tmux(), socket)
+    client = tmux.run("display-message", "-p", "-t", pane, "#{client_name}\t#{client_pid}")
+    return tmux.sources().get(tuple(client.split("\t"))) == "local"
 
 
 if __name__ == "__main__":

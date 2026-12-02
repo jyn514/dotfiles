@@ -166,7 +166,7 @@ These specialized Git helpers can change Git history or metadata directly.
 | Find directory completion candidates | [`complete-fzf-dir`](../bin/complete-fzf-dir) lists fd directories and zoxide history. |
 | Generate Fish startup hooks | [`generate-fish-startup-cache`](../bin/generate-fish-startup-cache) writes generated shell code to stdout; the [shell cache](shell-cache/) owns persistent publication. |
 | Show PATH entries in order | [`show_path`](../bin/show_path) prints PATH components without sorting. |
-| Launch tmux with connection attribution | [`tmux`](../bin/tmux) records attachment provenance while forwarding native tmux arguments. |
+| Reuse tmux sessions by connection source | [tmux attachment hooks](../config/tmux/README.md#session-attachment) record local and SSH client sources. |
 | Start Zsh from Windows | [`zsh.bat`](../bin/zsh.bat) launches it through the Windows Bash/WSL entrypoint. |
 
 - [`cargo-aliases`](cargo-aliases/) implements `generate-cargo-fish-abbr [cargo-command]`, converting `cargo --list` aliases to Fish abbreviations on standard output.

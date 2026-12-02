@@ -56,15 +56,16 @@ Another client's earlier session switch does not prevent reuse for the incoming 
 Sources identify the connection seen by the server, so NAT or jump hosts can make machines share an IP.
 
 Tailscale names are optional display labels; IP addresses define identity and remain the fallback label.
-The approved capture path is `bin/tmux`, which records source identity before starting the real tmux with the same arguments.
-It preserves the environment, terminal streams, and process group, forwards signals, and returns tmux's exit status.
-Its private source record stays locked while the client process runs and is removed when the launcher exits.
-An unlocked record left by a killed launcher is unknown and ignored.
+The hooks capture the incoming environment when native tmux creates a session or attaches a client.
+Hidden server variables hold each source by terminal and client PID until it disconnects.
+Switching sessions preserves the client record.
 One process-held lock per server serializes selection and switching; Tailscale lookup runs after release.
 
-Direct binary invocations, clients started outside the launcher, and malformed SSH data have unknown sources.
+Clients already connected when the hooks load, and clients with malformed SSH data, have unknown sources.
 An unknown incoming source can reuse only detached sessions; an unknown attached source disqualifies its session.
 Unknown clients can still attach explicitly to any session.
+Use ordinary `attach-session` when source attribution matters.
+`attach-session -E` skips the environment update, so the attach hook can see a previous client's source.
 
 Read attachment decisions with `journalctl -t tmux-session` on Linux.
 Each selection logs the incoming client, PID, source IP (or `local`/`unknown`), and new session ID.
@@ -72,10 +73,9 @@ Rejected sessions name clients with the same or unknown source; unknown incoming
 If no session qualifies, the log states that the new session is kept.
 These diagnostics use the selection snapshot and are emitted after the server lock is released.
 
-Reload with `tmux source-file ~/.config/tmux/tmux.conf` and ensure `command -v tmux` resolves to this repository's `bin/tmux`.
-If the shell cached another executable, clear its command cache or open a new shell.
-Detach and reattach existing clients through the launcher to establish their source identities.
-The launcher and locks use POSIX interfaces, but runtime verification currently covers Linux only.
+Reload with `tmux source-file ~/.config/tmux/tmux.conf`.
+Detach and reattach existing clients to establish their source identities.
+Runtime verification currently covers Linux.
 Run the attachment regressions with `dev/test-environment python3 tests/tmux/attach_session_test.py`.
 
 ### Fish SSH-agent selection
