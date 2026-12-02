@@ -400,8 +400,8 @@ if first_run then
 			dependencies = { "3rd/image.nvim" },
 			config = function()
 				require("beautiful_mermaid").setup({
-					mermaid = { options = { bg = "#40346c", transparent = false } },
-					render = { target = "in_buffer", format = "svg", backend = "image" },
+					mermaid = { options = { transparent = false } },
+					render = { target = "float", format = "svg", backend = "image" },
 				})
 			end,
 		},
