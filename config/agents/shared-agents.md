@@ -269,11 +269,6 @@ Restore only if continuing would endanger unrelated work or jyn asks you to.
 Put the explanation where its reader will look for it, with the documentation that owns the behavior.
 Read [Documentation conventions and placement](~/.agents/skills/references/documentation-placement.md) before editing documentation, prose source, or agent instructions, or drafting GitHub discussions or comments.
 
-## Writing code
-
-Read [Coding judgement](~/.agents/skills/coding-judgement/SKILL.md) before designing, implementing, or reviewing code, configuration, or tests.
-Follow the relevant topic triggers before making those decisions.
-
 ## Jujutsu and commits
 
 Use `jj` for change management even if repo-local instructions say to use git.
@@ -332,7 +327,6 @@ Keep the sketches short so the first one doesn't win by getting all the attentio
 
 Compare continuing with the strongest alternative you can pursue. Which gets us closer to the result we need, given the time and work left?
 When new evidence comes in, update that comparison rather than treating every finding as a new task.
-A quick result only counts for what it does for the objective. That includes what happens after delivery.
 A faster tool doesn't help if people keep using the old one because the new setup takes too much work.
 
 Carry your understanding of the problem through the conversation.
