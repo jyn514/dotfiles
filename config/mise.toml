@@ -72,6 +72,10 @@ npm.package_manager = "pnpm"
 cargo.binstall = true
 cargo.binstall_only = true
 
+[settings.shims]
+# Bootstrap tasks select their own Python. Ordinary shells use host python3.
+exclude = ["python3"]
+
 [settings.github]
 oauth_client_id = "Iv23li0gR6P4iv8HXrsF"
 oauth_export_env = "GITHUB_TOKEN"
