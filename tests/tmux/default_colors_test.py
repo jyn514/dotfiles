@@ -53,7 +53,8 @@ class DefaultColorsTests(unittest.TestCase):
 
     def run_helper(self, replies: list[bytes], environment: dict[str, str] | None = None,
                    terminate: bool = False, helper: Path = HELPER,
-                   arguments: list[str] | None = None) -> bytes:
+                   arguments: list[str] | None = None,
+                   retry_replies: tuple[bytes, ...] = ()) -> bytes:
         master, slave = pty.openpty()
         previous = termios.tcgetattr(slave)
         def terminal_owner() -> None:
@@ -67,6 +68,7 @@ class DefaultColorsTests(unittest.TestCase):
         )
         output = bytearray()
         sent = False
+        retry_sent = False
         try:
             deadline = time.monotonic() + (10 if arguments else 3)
             while process.poll() is None and time.monotonic() < deadline:
@@ -79,6 +81,11 @@ class DefaultColorsTests(unittest.TestCase):
                         os.write(master, fragment)
                         time.sleep(0.005)
                     sent = True
+                if retry_replies and not retry_sent and b"\x1b]11;?\x1b\\" in output:
+                    for fragment in retry_replies:
+                        os.write(master, fragment)
+                        time.sleep(0.005)
+                    retry_sent = True
             if process.poll() is None:
                 process.kill()
                 process.wait()
@@ -155,6 +162,20 @@ class DefaultColorsTests(unittest.TestCase):
         self.assertIn("bold", self.style("window-style"))
         self.assertIn("bg=#020202", self.style("window-style"))
         self.assertNotIn("fg=", self.style("window-style"))
+
+    def test_retry_consumes_late_original_reply_without_replaying_it(self) -> None:
+        output = self.run_helper(
+            [b"hello\x1b]10;rgb:cccc/cccc/cccc\x07"],
+            retry_replies=(b"\x1b]11;rgb:0202/0202/0202\x07",
+                           b"\x1b]11;rgb:0202/0202/0202\x1b\\ world\n"),
+        )
+        self.assertEqual(b"\x1b]10;?\x07\x1b]11;?\x07\x1b]11;?\x1b\\", output)
+        deadline = time.monotonic() + 2
+        while not self.input_file.exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertTrue(self.input_file.exists(), "typeahead after the retry was lost")
+        self.assertEqual("hello world\n", self.input_file.read_text())
+        self.assertEqual("", self.style("window-style"))
 
     def test_outside_tmux_does_not_query_or_set_colors(self) -> None:
         environment = self.environment.copy()
