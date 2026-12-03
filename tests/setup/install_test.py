@@ -176,6 +176,7 @@ class LocalInstallationTests(unittest.TestCase):
         self.bin = self.directory / "bin"
         self.bin.mkdir()
         self.log = self.directory / "commands.log"
+        self.install_token_log = self.directory / "install-token.log"
 
         recorder = self.bin / "recorder"
         recorder.write_text(
@@ -184,6 +185,9 @@ class LocalInstallationTests(unittest.TestCase):
             'printf "%s" "$name" >> "$INSTALL_COMMAND_LOG"\n'
             'for argument do printf " <%s>" "$argument" >> "$INSTALL_COMMAND_LOG"; done\n'
             'printf "\\n" >> "$INSTALL_COMMAND_LOG"\n'
+            'if [ "$GITHUB_TOKEN" = "fake-mise-install-token" ]; then\n'
+            '  printf "%s:%s\\n" "$name" "$*" >> "$INSTALL_TOKEN_LOG"\n'
+            'fi\n'
             'if [ "$name" = mise ] && [ "${1:-}" = config ]; then\n'
             f'  printf "%s\\n" "{tomllib.loads((ROOT / "config/mise.toml").read_text())["vars"]["bootstrap_python"]}"\n'
             'fi\n'
@@ -191,6 +195,10 @@ class LocalInstallationTests(unittest.TestCase):
             'case "$name:$*:${FAIL_OAUTH:-}" in mise:token\\ github\\ --oauth:1) exit 1;; esac\n'
             'if [ "$name" = mise ] && [ "${1:-}" = token ]; then\n'
             '  grep -q "oauth_client_id = \\"Iv23li0gR6P4iv8HXrsF\\"" "$MISE_GLOBAL_CONFIG_FILE" || exit 89\n'
+            'fi\n'
+            'if [ "$name:$*" = "mise:token github --raw" ]; then\n'
+            '  [ "$FAKE_MISE_AUTHENTICATED" = 1 ] || exit 1\n'
+            '  printf "%s\\n" "fake-mise-install-token"\n'
             'fi\n'
             'if [ "$name" = mise ] && [ "${1:-}" = install ]; then\n'
             '  lock_dir=${MISE_GLOBAL_CONFIG_FILE%/*}\n'
@@ -242,34 +250,17 @@ class LocalInstallationTests(unittest.TestCase):
         self.tempdir.cleanup()
 
     def run_install(self) -> subprocess.CompletedProcess[str]:
-        env = os.environ.copy()
-        env.update(
-            DOAS_USER="",
-            HOME=str(self.home),
-            INSTALL_COMMAND_LOG=str(self.log),
-            PATH=f"{self.bin}:/usr/bin:/bin:/usr/sbin:/sbin",
-            SSH_AUTH_SOCK="",
-            SUDO_USER="",
-        )
-        return subprocess.run(
-            [
-                "sh",
-                "-c",
-                f"{env.get('SETUP_COMMAND_PREFIX') or './setup'} install-local",
-            ],
-            cwd=ROOT,
-            env=env,
-            text=True,
-            capture_output=True,
-            check=False,
-        )
+        return self.run_install_with()
 
     def run_install_with(self, **overrides: str) -> subprocess.CompletedProcess[str]:
         env = os.environ.copy()
         env.update(
             DOAS_USER="",
+            GH_TOKEN="",
+            GITHUB_TOKEN="",
             HOME=str(self.home),
             INSTALL_COMMAND_LOG=str(self.log),
+            INSTALL_TOKEN_LOG=str(self.install_token_log),
             PATH=f"{self.bin}:/usr/bin:/bin:/usr/sbin:/sbin",
             SSH_AUTH_SOCK="",
             SUDO_USER="",
@@ -469,9 +460,17 @@ class LocalInstallationTests(unittest.TestCase):
 
         self.assertEqual(0, result.returncode, result.stderr)
         commands = self.commands()
-        auth_check = commands.index(["mise", "token", "github"])
+        auth_check = commands.index(["mise", "token", "github", "--raw"])
         all_tools_install = commands.index(["mise", "install", "--yes"])
         self.assertLess(auth_check, all_tools_install)
+
+    def test_scopes_resolved_github_token_to_bulk_tool_install(self) -> None:
+        result = self.run_install_with(FAKE_MISE_AUTHENTICATED="1")
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(1, self.commands().count(["mise", "token", "github", "--raw"]))
+        self.assertEqual("mise:install --yes\n", self.install_token_log.read_text())
+        self.assertNotIn("fake-mise-install-token", result.stdout + result.stderr)
 
     def test_mise_install_uses_runtime_config_and_lockfile(self) -> None:
         setup = (ROOT / "setup").read_text()
@@ -481,15 +480,13 @@ class LocalInstallationTests(unittest.TestCase):
         self.assertNotIn("sed '/^\"cargo:/d'", setup)
         self.assertNotIn("MISE_GLOBAL_CONFIG_FILE=/dev/null mise install", setup)
         self.assertNotIn("gh auth token", setup)
-        self.assertNotIn("export GITHUB_TOKEN", setup)
 
-    def test_github_auth_uses_native_mise_oauth_without_exporting_token(self) -> None:
+    def test_github_auth_uses_native_mise_oauth(self) -> None:
         setup = (ROOT / "setup").read_text()
 
         self.assertIn("mise token github --oauth", setup)
         self.assertNotIn("gh auth login", setup)
         self.assertIn("Authenticate mise with GitHub to avoid API rate limits?", setup)
-        self.assertNotIn("export GITHUB_TOKEN", setup)
 
     def test_github_auth_helper_uses_native_mise_oauth(self) -> None:
         result = self.run_github_auth_helper()
@@ -504,7 +501,6 @@ class LocalInstallationTests(unittest.TestCase):
         self.assertIn("Authenticate mise with GitHub", result.stdout)
         self.assertEqual(
             [
-                ["mise", "token", "github"],
                 ["mise", "token", "github", "--oauth"],
             ],
             self.commands(),
@@ -513,10 +509,10 @@ class LocalInstallationTests(unittest.TestCase):
     def test_declining_oauth_warns_about_anonymous_rate_limits(self) -> None:
         result = self.run_github_auth_offer("n\n")
 
-        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(1, result.returncode, result.stderr)
         self.assertIn("GitHub authentication skipped (declined by user)", result.stderr)
         self.assertIn("anonymous API rate limit", result.stderr)
-        self.assertEqual([["mise", "token", "github"]], self.commands())
+        self.assertFalse(self.log.exists())
 
     def test_noninteractive_install_warns_when_auth_is_skipped(self) -> None:
         result = self.run_install_with(CI="1")
@@ -528,13 +524,13 @@ class LocalInstallationTests(unittest.TestCase):
     def test_oauth_warning_explains_when_stdin_reaches_eof(self) -> None:
         result = self.run_github_auth_offer("")
 
-        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(1, result.returncode, result.stderr)
         self.assertIn("no response was available on stdin", result.stderr)
 
     def test_oauth_warning_explains_when_login_fails(self) -> None:
         result = self.run_github_auth_offer("y\n", FAIL_OAUTH="1")
 
-        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(1, result.returncode, result.stderr)
         self.assertIn("OAuth login failed", result.stderr)
 
     def test_alpine_setup_omits_node_and_npm_tools(self) -> None:
@@ -592,7 +588,7 @@ class LocalInstallationTests(unittest.TestCase):
 
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertEqual(
-            [["mise", "token", "github"], ["mise", "install", "--yes"]],
+            [["mise", "token", "github", "--raw"], ["mise", "install", "--yes"]],
             [command for command in self.commands() if command[0] == "mise"][:2],
         )
         commands = self.commands()
@@ -669,7 +665,7 @@ class MiseConfigTests(unittest.TestCase):
         )
         self.assertNotIn("credential_command", config["settings"]["github"])
         self.assertEqual(
-            "GITHUB_TOKEN", config["settings"]["github"]["oauth_export_env"]
+            "", config["settings"]["github"]["oauth_export_env"]
         )
         self.assertFalse((ROOT / "install/rust.txt").exists())
         self.assertIn(

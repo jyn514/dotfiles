@@ -46,6 +46,8 @@ For an unsupported-browser error, follow [1Password's additional-browser instruc
 `mise.toml` sets `all_compile = false` on every platform so Alpine and NixOS do not implicitly force source builds.
 Tools can still fall back to source when no compatible binary exists; tool-specific compile settings take precedence.
 `mise.lock` records platform-specific artifacts for the selected versions.
+`./setup install-local` passes the resolved GitHub token to the bulk tool install so `cargo-binstall` can authenticate.
+Mise retains its own GitHub authentication and shell activation skips token export.
 
 ## Fish startup aliases and hooks
 
