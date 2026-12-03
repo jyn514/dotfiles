@@ -6,9 +6,9 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { spawn } from "node:child_process";
 
-import { Agent, AppBskyFeedPost } from "@atproto/api";
+import { Agent } from "@atproto/api";
 import type { Options } from "./cli.ts";
-import { formatResult, searchLikes } from "./search.ts";
+import { formatResult, readFeed, type GalleryPost } from "./search.ts";
 import {
   NodeOAuthClient,
   buildAtprotoLoopbackClientMetadata,
@@ -17,39 +17,22 @@ import {
 } from "@atproto/oauth-client-node";
 
 const ME = "jyn.dev";
-const TARGET = "theotherhappyplace.bsky.social";
 type CallbackUrl =
   | "http://127.0.0.1/callback"
   | `http://127.0.0.1:${number}/callback`;
 
 const REGISTERED_CALLBACK_URL: CallbackUrl = "http://127.0.0.1/callback";
-const RPC_SCOPES = {
-  gallery: "rpc:app.bsky.feed.getAuthorFeed?aud=did:web:api.bsky.app%23bsky_appview",
-  search: "rpc:app.bsky.feed.getActorLikes?aud=did:web:api.bsky.app%23bsky_appview",
-};
-const SCOPE = `atproto ${Object.values(RPC_SCOPES).join(" ")}`;
-
-export function canRestoreSession(scope: string): boolean {
-  const granted = scope.split(" ");
-  // Scope is part of the loopback OAuth client ID, so old gallery-only tokens
-  // cannot be refreshed by this client even when opening the gallery.
-  return Object.values(RPC_SCOPES).every(required => granted.includes(required));
-}
+const LIKES_SCOPE = "rpc:app.bsky.feed.getActorLikes?aud=did:web:api.bsky.app%23bsky_appview";
+const SCOPE = `atproto ${LIKES_SCOPE}`;
 const STORE_PATH = join(
   process.env.XDG_STATE_HOME ?? join(homedir(), ".local", "state"),
-  "search-bsky-likes",
+  "bsky-read",
   "oauth.json",
 );
 
 type StoreData = {
   states: Record<string, NodeSavedState>;
   sessions: Record<string, NodeSavedSession>;
-};
-
-type GalleryPost = {
-  url: string;
-  text: string;
-  embed: unknown;
 };
 
 type StoreSection = keyof StoreData;
@@ -130,8 +113,10 @@ function openBrowser(url: URL): void {
     detached: true,
     stdio: "ignore",
   });
-  child.on("error", () => {
-    console.error(`Open this URL in a browser:\n${url.href}`);
+  const showUrl = () => console.error(`Open this URL in a browser:\n${url.href}`);
+  child.once("error", showUrl);
+  child.once("exit", code => {
+    if (code !== 0) showUrl();
   });
   child.unref();
 }
@@ -192,19 +177,18 @@ async function authorize() {
   }
 }
 
-async function restoreOrAuthorize() {
+async function restoreLikesSession() {
   const stored = await loadStore();
-  const did = Object.keys(stored.sessions)[0];
-  if (did && canRestoreSession(stored.sessions[did].tokenSet.scope)) {
-    return createClient().restore(did);
+  const did = Object.keys(stored.sessions).find(did => {
+    const granted = stored.sessions[did].tokenSet.scope.split(" ");
+    return SCOPE.split(" ").every(scope => granted.includes(scope));
+  });
+  if (!did) throw new Error("Likes require authorization. Run bsky-read login in your terminal.");
+  try {
+    return await createClient().restore(did);
+  } catch (error) {
+    throw new Error(`Could not restore Bluesky authorization: ${errorMessage(error)}\nIf access has expired, run bsky-read login.`);
   }
-  if (did) {
-    await updateStore((data) => {
-      data.sessions = {};
-      data.states = {};
-    });
-  }
-  return authorize();
 }
 
 async function showGallery(posts: GalleryPost[]): Promise<void> {
@@ -221,9 +205,10 @@ async function showGallery(posts: GalleryPost[]): Promise<void> {
     ["/gallery.css", { contentType: "text/css; charset=utf-8", body: style }],
     ["/posts.json", { contentType: "application/json", body: postsJson }],
   ]);
-  let shutdownScheduled = false;
+  let closeTimer: ReturnType<typeof setTimeout>;
+  let loaded = false;
   const server = createServer((request, response) => {
-    const pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+    const pathname = request.url ?? "/";
     const asset = assets.get(pathname);
     if (!asset) {
       response.writeHead(404).end("Not found\n");
@@ -235,11 +220,13 @@ async function showGallery(posts: GalleryPost[]): Promise<void> {
       "cache-control": "no-store",
     });
     response.end(asset.body);
-    if (pathname === "/posts.json" && !shutdownScheduled) {
-      shutdownScheduled = true;
-      setTimeout(() => server.close(), 10_000).unref();
+    if (pathname === "/posts.json" && !loaded) {
+      loaded = true;
+      clearTimeout(closeTimer);
+      closeTimer = setTimeout(() => server.close(), 10_000).unref();
     }
   });
+  server.once("close", () => clearTimeout(closeTimer));
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
@@ -254,58 +241,45 @@ async function showGallery(posts: GalleryPost[]): Promise<void> {
     throw new Error("Could not determine gallery port");
   }
   const url = new URL(`http://127.0.0.1:${address.port}/`);
-  console.error(`Opening ${posts.length} posts at ${url.href}`);
+  closeTimer = setTimeout(() => server.close(), 60_000).unref();
+  console.error(`Gallery: ${posts.length} posts at ${url.href}`);
   openBrowser(url);
 }
 
-export async function main(options: Options): Promise<void> {
-  const session = await restoreOrAuthorize();
-  const agent = new Agent(session);
-  if (options.mode === "search") {
-    try {
-      const matches = searchLikes(agent, ME, options.terms, (scanned, matched) => {
-        console.error(`scanned ${scanned} feed posts; found ${matched} matches`);
-      }, options);
-      for await (const result of matches) {
-        console.log(options.json ? JSON.stringify(result) : `${formatResult(result)}\n`);
-      }
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      throw new Error(`Likes search stopped: ${reason}\nResults already printed are partial.`);
-    }
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export async function main(options: Exclude<Options, { command: "help" }>): Promise<void> {
+  if (options.command === "login") {
+    if (!process.stdin.isTTY) throw new Error("Run bsky-read login in an interactive terminal.");
+    await authorize();
+    console.error("Bluesky likes authorization saved.");
     return;
   }
-  let postsScanned = 0;
-  let likesFound = 0;
-  let cursor: string | undefined;
-  const likedPosts: GalleryPost[] = [];
-
-  do {
-    const page = await agent.getAuthorFeed({
-      actor: TARGET,
-      filter: "posts_with_media",
-      limit: 100,
-      cursor,
+  const agent = options.source === "posts"
+    ? new Agent({ service: "https://public.api.bsky.app" })
+    : new Agent(await restoreLikesSession());
+  const gallery: GalleryPost[] | undefined = options.output === "gallery" ? [] : undefined;
+  let printed = 0;
+  try {
+    const matches = readFeed(agent, ME, options, (scanned, matched) => {
+      console.error(`scanned ${scanned} feed entries; found ${matched} matches`);
     });
-
-    for (const item of page.data.feed) {
-      const post = item.post;
-      if (post.author.handle !== TARGET || !post.viewer?.like) continue;
-      if (!AppBskyFeedPost.isRecord(post.record)) continue;
-      const rkey = post.uri.slice(post.uri.lastIndexOf("/") + 1);
-      const url = `https://bsky.app/profile/${post.author.did}/post/${rkey}`;
-      console.log(url);
-      const text = typeof post.record.text === "string" ? post.record.text : "";
-      likedPosts.push({ url, text, embed: post.embed });
-      likesFound += 1;
+    for await (const { result, embed } of matches) {
+      if (gallery) {
+        gallery.push({ ...result, embed });
+      } else {
+        console.log(options.output === "json" ? JSON.stringify(result) : `${formatResult(result)}\n`);
+        printed += 1;
+      }
     }
-
-    postsScanned += page.data.feed.length;
-    console.error(
-      `scanned ${postsScanned} media posts; found ${likesFound} likes`,
-    );
-    cursor = page.data.cursor;
-  } while (cursor);
-
-  await showGallery(likedPosts);
+  } catch (error) {
+    const partial = printed > 0 ? "\nResults already printed are partial." : "";
+    throw new Error(`Could not finish reading ${options.source}: ${errorMessage(error)}${partial}`);
+  }
+  if (gallery) {
+    if (gallery.length > 0) await showGallery(gallery);
+    else console.error("No matching media posts; no gallery opened.");
+  }
 }

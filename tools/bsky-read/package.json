@@ -1,5 +1,5 @@
 {
-  "name": "search-bsky-likes",
+  "name": "bsky-read",
   "private": true,
   "type": "module",
   "engines": {

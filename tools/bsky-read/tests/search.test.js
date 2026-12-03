@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { searchLikes, formatResult } from "../src/search.ts";
-import { canRestoreSession } from "../src/search-bsky-likes.ts";
+import { readFeed, formatResult } from "../src/search.ts";
+
+const likes = (agent, account, terms, onProgress, filters = {}) =>
+  readFeed(agent, account, { source: "likes", terms, mediaOnly: false, ...filters }, onProgress);
+const resultsOf = matches => Array.fromAsync(matches, ({ result }) => result);
 
 function post(text, embed, facets) {
   return {
@@ -23,7 +26,7 @@ function external(title, description = "") {
 
 async function collect(posts, terms, filters = {}) {
   const agent = { getActorLikes: async () => ({ data: { feed: posts.map(post => ({ post })) } }) };
-  return Array.fromAsync(searchLikes(agent, "me.example", terms, () => {}, filters));
+  return resultsOf(likes(agent, "me.example", terms, () => {}, filters));
 }
 
 const matchingCases = [
@@ -81,8 +84,9 @@ test("article metadata replaces the duplicate facet link without fetching the ar
   const [result] = await collect([post("Read this", external("Education", "Many jobs"), facets)], ["education"]);
   assert.deepEqual(result.links, [{ url: "https://example.org/article", title: "Education", description: "Many jobs" }]);
   assert.equal(formatResult(result), [
+    "@writer.example · 2026-10-01T00:00:00Z", "Read this",
     "https://bsky.app/profile/did:plc:writer/post/example",
-    "Read this", "Education", "https://example.org/article", "Many jobs",
+    "Education", "https://example.org/article", "Many jobs",
   ].join("\n"));
   assert.deepEqual(JSON.parse(JSON.stringify(result)), result);
 });
@@ -103,6 +107,9 @@ for (const terms of [["credential"], ["learning"], ["credential", "learning"]]) 
     });
     const results = await collect([input], terms);
     assert.equal(results.length, 1);
+    assert.equal(results[0].text, "Two perspectives");
+    assert.deepEqual(results[0].quotedText, ["A different preview"]);
+    assert.match(formatResult(results[0]), /\n> A different preview\n/);
     assert.deepEqual(results[0].links.map(link => link.title).sort(), ["Credential factories", "Learning"]);
     assert.equal(new Set(results[0].links.map(link => link.url)).size, 1);
   });
@@ -120,7 +127,7 @@ test("pagination uses 100-item requests and searches later pages, including afte
     calls.push(args);
     return { data: pages.shift() };
   } };
-  const results = await Array.fromAsync(searchLikes(agent, "different.example", ["education", "ai"],
+  const results = await resultsOf(likes(agent, "different.example", ["education", "ai"],
     (...counts) => progress.push(counts)));
   assert.equal(results.length, 1);
   assert.deepEqual(calls, [
@@ -137,8 +144,8 @@ test("a later page error propagates after already streamed results", async () =>
     if (calls++ > 0) throw new Error("Rate limit");
     return { data: { feed: [{ post: post("Education") }], cursor: "next" } };
   } };
-  const matches = searchLikes(agent, "me.example", ["education"], () => {});
-  assert.equal((await matches.next()).value.text, "Education");
+  const matches = likes(agent, "me.example", ["education"], () => {});
+  assert.equal((await matches.next()).value.result.text, "Education");
   await assert.rejects(matches.next(), /Rate limit/);
 });
 
@@ -197,51 +204,103 @@ test("no terms exports all liked posts for downstream jq filtering", async () =>
   assert.deepEqual(results[0].author, { did: "did:plc:writer", handle: "writer.example" });
 });
 
-for (const profile of ["writer.example", "WRITER.EXAMPLE", "did:plc:writer"]) {
-  for (const mediaOnly of [false, true]) {
-    test(`profile feed filters likes, authors, and terms: ${profile}, media=${mediaOnly}`, async () => {
-      const calls = [];
-      const progress = [];
-      const unliked = post("Art", imageEmbed);
-      const foreign = { ...post("Art", imageEmbed), author: { did: "did:plc:someone", handle: "someone.example" }, viewer: { like: "at://me/like/foreign" } };
-      const unrelated = { ...post("Unrelated", imageEmbed), viewer: { like: "at://me/like/unrelated" } };
-      const matching = { ...post("Art", imageEmbed), viewer: { like: "at://me/like/matching" } };
-      if (profile.startsWith("did:")) matching.author.handle = "renamed.example";
-      const pages = [
-        { feed: [unliked, foreign, unrelated].map(post => ({ post })), cursor: "next" },
-        { feed: [{ post: matching }] },
-      ];
-      const agent = {
-        getActorLikes: () => assert.fail("A profile search must use the author's feed"),
-        getAuthorFeed: async args => {
-          calls.push(args);
-          return { data: pages.shift() };
-        },
-      };
-      const results = await Array.fromAsync(searchLikes(agent, "me.example", ["art"],
-        (...counts) => progress.push(counts), { profile, mediaOnly }));
-      assert.equal(results.length, 1);
-      assert.equal(results[0].text, "Art");
-      assert.equal(results[0].author.did, "did:plc:writer");
-      assert.equal(results[0].hasMedia, true);
-      assert.deepEqual(calls, [undefined, "next"].map(cursor => ({
-        actor: profile, filter: mediaOnly ? "posts_with_media" : "posts_with_replies",
-        includePins: false, limit: 100, cursor,
-      })));
-      assert.deepEqual(progress, [[3, 0], [4, 1]]);
-    });
-  }
+for (const author of ["writer.example", "WRITER.EXAMPLE", "did:plc:writer"]) {
+  test(`--author ${author} filters the user's likes, not the author's likes`, async () => {
+    const calls = [];
+    const foreign = { ...post("Art", imageEmbed), author: { did: "did:plc:someone", handle: "someone.example" } };
+    const matching = post("My favorite art", imageEmbed);
+    if (author.startsWith("did:")) matching.author.handle = "renamed.example";
+    const pages = [
+      { feed: [foreign, post("Unrelated", imageEmbed), post("Art without media")].map(post => ({ post })), cursor: "next" },
+      { feed: [{ post: matching }], cursor: "unused" },
+    ];
+    const agent = {
+      getAuthorFeed: () => assert.fail("A likes search must use the user's likes"),
+      getActorLikes: async args => {
+        calls.push(args);
+        assert.ok(pages.length > 0);
+        return { data: pages.shift() };
+      },
+    };
+    const selected = await Array.fromAsync(likes(agent, "me.example", ["art"], () => {},
+      { author, limit: 1, mediaOnly: true }));
+    assert.equal(selected.length, 1);
+    assert.equal(selected[0].result.text, "My favorite art");
+    assert.deepEqual(selected[0].embed, imageEmbed);
+    assert.deepEqual(calls, [undefined, "next"].map(cursor => ({ actor: "me.example", limit: 100, cursor })));
+  });
 }
 
-const authorScope = "rpc:app.bsky.feed.getAuthorFeed?aud=did:web:api.bsky.app%23bsky_appview";
-const likesScope = "rpc:app.bsky.feed.getActorLikes?aud=did:web:api.bsky.app%23bsky_appview";
-for (const [name, scopes, expected] of [
-  ["old gallery-only session requires reauthorization for the new OAuth client ID", `atproto ${authorScope}`, false],
-  ["likes permission alone does not match this client's permissions", `atproto ${likesScope}`, false],
-  ["both permissions can be restored", `atproto ${authorScope} ${likesScope}`, true],
-  ["scope order does not affect restoration", `${likesScope} atproto ${authorScope}`, true],
-  ["wrong audience cannot be restored", `atproto ${authorScope} rpc:app.bsky.feed.getActorLikes?aud=other`, false],
-  ["missing permissions cannot be restored", "atproto", false],
-]) {
-  test(name, () => assert.equal(canRestoreSession(scopes), expected));
-}
+test("public posts include unliked replies, exclude reposts and quote text, and stop at the match limit", async () => {
+  const calls = [];
+  const progress = [];
+  const reply = post("My education reply", {
+    $type: "app.bsky.embed.recordWithMedia#view",
+    media: imageEmbed,
+    record: {
+      $type: "app.bsky.embed.record#view",
+      record: {
+        $type: "app.bsky.embed.record#viewRecord",
+        value: { $type: "app.bsky.feed.post", text: "Someone else's text", createdAt: "2026-10-01T00:00:00Z" },
+      },
+    },
+  });
+  const foreign = { ...reply, author: { did: "did:plc:other", handle: "other.example" } };
+  const pages = [
+    { feed: [
+      { post: reply, reason: { $type: "app.bsky.feed.defs#reasonRepost" } },
+      { post: foreign },
+      { post: { ...reply, record: { ...reply.record, text: "Someone replied" } } },
+      { post: post("Education without media") },
+    ], cursor: "second" },
+    { feed: [{ post: reply, reply: {} }], cursor: "unused" },
+  ];
+  const agent = { getAuthorFeed: async args => {
+    calls.push(args);
+    assert.ok(pages.length > 0, "must not request another page after reaching the limit");
+    return { data: pages.shift() };
+  } };
+  const [result, ...rest] = await resultsOf(readFeed(agent, "me.example",
+    { source: "posts", author: "writer.example", terms: ["education"], mediaOnly: true, limit: 1 },
+    (...counts) => progress.push(counts)));
+  assert.deepEqual(rest, []);
+  assert.equal(result.text, "My education reply");
+  assert.equal(result.createdAt, "2026-10-01T00:00:00Z");
+  assert.deepEqual(result.quotedText, ["Someone else's text"]);
+  assert.match(formatResult(result), /^@writer\.example · 2026-10-01T00:00:00Z\nMy education reply\n/);
+  assert.deepEqual(calls, [undefined, "second"].map(cursor => ({
+    actor: "writer.example", filter: "posts_with_replies", includePins: false, limit: 100, cursor,
+  })));
+  assert.deepEqual(progress, [[4, 0], [5, 1]]);
+});
+
+test("a failed public feed page propagates after previously streamed posts", async () => {
+  const agent = { getAuthorFeed: async ({ cursor }) => {
+    if (cursor) throw new Error("Public AppView unavailable");
+    return { data: { feed: [{ post: post("First post") }], cursor: "second" } };
+  } };
+  const posts = readFeed(agent, "writer.example", { source: "posts", terms: [], mediaOnly: false }, () => {});
+  assert.equal((await posts.next()).value.result.text, "First post");
+  await assert.rejects(posts.next(), /Public AppView unavailable/);
+});
+
+test("public quote context is returned but does not contribute matches", async () => {
+  const quoted = post("My comment", {
+    $type: "app.bsky.embed.record#view",
+    record: {
+      $type: "app.bsky.embed.record#viewRecord",
+      value: { $type: "app.bsky.feed.post", text: "Quoted observation", createdAt: "2026-10-01T00:00:00Z" },
+      embeds: [external("Different headline")],
+    },
+  });
+  const agent = { getAuthorFeed: async () => ({ data: { feed: [{ post: quoted }] } }) };
+  for (const term of ["observation", "headline"]) {
+    assert.deepEqual(await resultsOf(readFeed(agent, "writer.example",
+      { source: "posts", terms: [term], mediaOnly: false }, () => {})), []);
+  }
+  const [result] = await resultsOf(readFeed(agent, "writer.example",
+    { source: "posts", terms: ["comment"], mediaOnly: false }, () => {}));
+  assert.equal(result.text, "My comment");
+  assert.deepEqual(result.quotedText, ["Quoted observation"]);
+  assert.deepEqual(result.links, []);
+});

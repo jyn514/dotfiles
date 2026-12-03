@@ -2,5 +2,5 @@
 set -eu
 
 script_path=$(realpath "$0")
-tool_dir=$(dirname "$script_path")/../tools/search-bsky-likes
+tool_dir=$(dirname "$script_path")/../tools/bsky-read
 exec node --experimental-strip-types "$tool_dir/src/cli.ts" "$@"

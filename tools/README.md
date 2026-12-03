@@ -253,7 +253,7 @@ Homebrew installs `gdu-go`; macOS local setup provides the `gdu` alias.
 | Search YouTube playlists | [`youtube_search`](../bin/youtube_search) sends a site-restricted query to ddg. |
 
 - [`archive-webpage`](archive-webpage/) implements `archive-webpage DIRECTORY URL [TITLE]`, saving a rendered page and JSON metadata through PhantomJS.
-- [`search-bsky-likes`](search-bsky-likes/) searches `jyn.dev`'s liked posts by text or link metadata; with no arguments, it opens the existing liked-media gallery. See the [operator README](search-bsky-likes/README.md).
+- [`bsky-read`](bsky-read/) reads public Bluesky posts, searches `jyn.dev`'s likes, and exports JSON lines or opens a media gallery.
 
 ### Agent session exports and imports
 

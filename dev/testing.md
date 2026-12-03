@@ -12,11 +12,11 @@ Run the install before starting tests, not alongside them:
 ```sh
 npm ci --ignore-scripts --no-audit --no-fund
 npm ci --prefix tools/pi-link --ignore-scripts --no-audit --no-fund
-npm ci --prefix tools/search-bsky-likes --ignore-scripts --no-audit --no-fund
+npm ci --prefix tools/bsky-read --ignore-scripts --no-audit --no-fund
 ```
 
 The second command installs the local pi-link fork's locked WebSocket dependency for its native regression tests.
-The third installs the Bluesky likes tool's locked dependencies for its native regression tests.
+The third installs `bsky-read`'s locked dependencies for its native regression tests.
 This makes tests and replays use the locked Pi SDK instead of Bun's auto-installed or cached version.
 
 Install the Python runtime requirements in `install/python.txt` in the same environment as pytest.
