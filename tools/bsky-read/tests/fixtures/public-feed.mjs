@@ -10,11 +10,11 @@ const image = {
   images: [{ thumb: "https://example.test/preview", fullsize: "https://example.test/full", alt: "A blue square" }],
 };
 const author = { did: "did:plc:fixture", handle: "jyn.dev" };
-const post = (key, text, embed) => ({
+const post = (key, text, embed, createdAt = "2026-10-01T00:00:00Z") => ({
   post: {
     author, cid: "bafyreicvfls5etffs43tucncrjbryerybdnv6sv3iwzex5sqgkvftphvnq",
     uri: `at://${author.did}/app.bsky.feed.post/${key}`,
-    record: { $type: "app.bsky.feed.post", text, createdAt: "2026-10-01T00:00:00Z" },
+    record: { $type: "app.bsky.feed.post", text, createdAt },
     indexedAt: "2026-10-01T00:00:00Z", embed,
   },
 });
@@ -25,7 +25,7 @@ globalThis.fetch = async (input) => {
   assert.equal(url.searchParams.get("actor"), "jyn.dev");
   if (url.searchParams.has("cursor")) return Response.json({ error: "UpstreamFailure", message: "Simulated upstream failure" }, { status: 502 });
   return Response.json({
-    feed: [post("plain", "Drawing notes"), post("image", "A drawing", image)],
+    feed: [post("image", "A drawing", image), post("plain", "Drawing notes", undefined, "2026-09-30T23:59:59Z")],
     ...(process.env.BSKY_FIXTURE_LATER_ERROR ? { cursor: "second" } : {}),
   });
 };

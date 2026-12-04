@@ -12,8 +12,7 @@ const COMMAND_HELP = {
   likes: "Read posts liked by jyn.dev. Run bsky-read login to authorize access.\nSearch also matches quoted text and quoted link metadata.",
 };
 
-const READ_OPTIONS = `Options:
-  --author HANDLE|DID   Select posts written by this author (optional @ prefix).
+const READ_OPTIONS = `  --author HANDLE|DID   Select posts written by this author (optional @ prefix).
   --limit N             Stop after N matches; no limit by default.
   --media-only          Keep posts with attached images, video, or image galleries.
   --json                Write one JSON object per post.
@@ -27,7 +26,10 @@ function help(topic?: "posts" | "likes" | "login"): string {
     return "Usage: bsky-read login\n\nAuthorize read-only access to the posts liked by jyn.dev in your browser.";
   }
   if (topic) {
-    return `Usage: bsky-read ${topic} [OPTIONS] [TERM ...]\n\n${COMMAND_HELP[topic]}\n\n${READ_OPTIONS}`;
+    const sinceOption = topic === "posts"
+      ? "  --since YYYY-MM-DD    Stop at posts older than midnight UTC on this date (feed time).\n"
+      : "";
+    return `Usage: bsky-read ${topic} [OPTIONS] [TERM ...]\n\n${COMMAND_HELP[topic]}\n\nOptions:\n${sinceOption}${READ_OPTIONS}`;
   }
   return `Usage: bsky-read {posts|likes} [OPTIONS] [TERM ...]
        bsky-read login
@@ -42,7 +44,7 @@ Commands:
 
 Examples:
   bsky-read posts --limit 20
-  bsky-read posts --limit 100 --json
+  bsky-read posts --since 2026-12-01 --json
   bsky-read likes "higher education" AI
   bsky-read likes --author @theotherhappyplace.bsky.social --gallery
 
@@ -71,6 +73,7 @@ export function parseOptions(args: string[]): Options {
       help: { type: "boolean", short: "h" },
       author: { type: "string" },
       limit: { type: "string" },
+      since: { type: "string" },
       "media-only": { type: "boolean" },
       json: { type: "boolean" },
       gallery: { type: "boolean" },
@@ -90,6 +93,16 @@ export function parseOptions(args: string[]): Options {
       throw new Error("--limit requires a positive integer.");
     }
   }
+  let sinceMs: number | undefined;
+  if (values.since !== undefined) {
+    if (command !== "posts") throw new Error("--since is only supported by bsky-read posts.");
+    const date = new Date(`${values.since}T00:00:00.000Z`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(values.since) || !Number.isFinite(date.getTime()) ||
+        date.toISOString().slice(0, 10) !== values.since) {
+      throw new Error("--since requires a valid date in YYYY-MM-DD format (UTC).");
+    }
+    sinceMs = date.getTime();
+  }
   return {
     command: "read",
     source: command,
@@ -98,6 +111,7 @@ export function parseOptions(args: string[]): Options {
     mediaOnly: Boolean(values.gallery || values["media-only"]),
     author,
     limit,
+    ...(sinceMs !== undefined ? { sinceMs } : {}),
   };
 }
 

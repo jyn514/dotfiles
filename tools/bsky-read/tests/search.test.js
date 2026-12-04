@@ -274,6 +274,35 @@ test("public posts include unliked replies, exclude reposts and quote text, and 
   assert.deepEqual(progress, [[4, 0], [5, 1]]);
 });
 
+test("the feed-time cutoff is inclusive and stops before requesting an older page", async () => {
+  const datedPost = (text, createdAt, indexedAt) => {
+    const input = post(text);
+    return { post: { ...input, indexedAt, record: { ...input.record, createdAt } }, reply: {} };
+  };
+  const pages = [
+    { feed: [
+      { ...datedPost("Old post reposted recently", "2026-09-01T00:00:00Z", "2026-09-01T00:00:00Z"),
+        reason: { $type: "app.bsky.feed.defs#reasonRepost", indexedAt: "2026-10-02T00:00:00Z" } },
+      datedPost("Later in UTC", "2026-09-30T23:30:00-01:00", "2026-10-01T01:00:00Z"),
+      datedPost("At cutoff", "2026-10-01T00:00:00Z", "2026-10-01T01:00:00Z"),
+    ], cursor: "second" },
+    { feed: [
+      datedPost("Future-dated but indexed at cutoff", "2026-10-03T00:00:00Z", "2026-10-01T00:00:00Z"),
+      datedPost("Future-dated but indexed before cutoff", "2026-10-03T00:00:00Z", "2026-09-30T23:59:59Z"),
+    ], cursor: "older" },
+  ];
+  const cursors = [];
+  const agent = { getAuthorFeed: async ({ cursor }) => {
+    cursors.push(cursor);
+    return { data: pages.shift() };
+  } };
+  const results = await resultsOf(readFeed(agent, "writer.example", {
+    source: "posts", mediaOnly: false, terms: [], sinceMs: Date.UTC(2026, 9, 1),
+  }, () => {}));
+  assert.deepEqual(cursors, [undefined, "second"]);
+  assert.deepEqual(results.map(result => result.text), ["Later in UTC", "At cutoff", "Future-dated but indexed at cutoff"]);
+});
+
 test("a failed public feed page propagates after previously streamed posts", async () => {
   const agent = { getAuthorFeed: async ({ cursor }) => {
     if (cursor) throw new Error("Public AppView unavailable");

@@ -17,6 +17,7 @@ export type FeedSelection = {
   author?: string;
   mediaOnly: boolean;
   limit?: number;
+  sinceMs?: number;
 };
 
 type SearchLink = {
@@ -130,6 +131,7 @@ export async function* readFeed(
 ): AsyncGenerator<{ result: ReadPost; embed: GalleryPost["embed"] }> {
   const { source, author, limit, mediaOnly } = selection;
   const publicPosts = source === "posts";
+  const sinceMs = publicPosts ? selection.sinceMs : undefined;
   const actor = publicPosts ? author ?? account : account;
   const authorFilter = publicPosts ? actor : author;
   const needles = selection.terms.map(term => term.toLowerCase());
@@ -146,7 +148,18 @@ export async function* readFeed(
       if ("reason" in item && AppBskyFeedDefs.isReasonRepost(item.reason)) continue;
       if (authorFilter !== undefined && !matchesAuthor(post.author, authorFilter)) continue;
       const result = readPost(post, !publicPosts);
-      if (!result || (mediaOnly && !result.hasMedia) || !matchesTerms(result, needles, !publicPosts)) continue;
+      if (!result) continue;
+      if (sinceMs !== undefined) {
+        // With pins disabled and reposts skipped, the author feed is descending by
+        // sortAt: Bluesky caps the record's creation time at the indexing time.
+        const sortAt = Math.min(Date.parse(result.createdAt), Date.parse(post.indexedAt));
+        if (!Number.isFinite(sortAt)) continue;
+        if (sortAt < sinceMs) {
+          onProgress(scanned, matched);
+          return;
+        }
+      }
+      if ((mediaOnly && !result.hasMedia) || !matchesTerms(result, needles, !publicPosts)) continue;
       matched += 1;
       yield { result, embed: post.embed };
       if (matched === limit) {

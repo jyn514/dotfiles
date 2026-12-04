@@ -15,6 +15,8 @@ for (const [args, expected] of [
   [["login"], { command: "login" }],
   [["posts"], { command: "read", source: "posts", terms: [], output: "text", mediaOnly: false, author: undefined, limit: undefined }],
   [["posts", "--author", "did:plc:writer", "--limit", "20", "--json"], { command: "read", source: "posts", terms: [], output: "json", mediaOnly: false, author: "did:plc:writer", limit: 20 }],
+  [["posts", "--since", "2024-02-29", "--json"], { command: "read", source: "posts", terms: [], output: "json", mediaOnly: false, author: undefined, limit: undefined, sinceMs: Date.UTC(2024, 1, 29) }],
+  [["posts", "--since", "1970-01-01"], { command: "read", source: "posts", terms: [], output: "text", mediaOnly: false, author: undefined, limit: undefined, sinceMs: 0 }],
   [["likes", "--author", "@writer.example", "higher education", "AI", "--gallery", "--limit", "1"], { command: "read", source: "likes", terms: ["higher education", "AI"], output: "gallery", mediaOnly: true, author: "writer.example", limit: 1 }],
   [["likes", "--media-only", "--json", "--", "--gallery"], { command: "read", source: "likes", terms: ["--gallery"], output: "json", mediaOnly: true, author: undefined, limit: undefined }],
 ]) {
@@ -26,6 +28,8 @@ for (const args of [
   ["likes", "--gallery", "--json"], ["posts", "--limit", "0"], ["likes", "--limit", "1e2"],
   ["likes", "--limit", "9007199254740992"], ["posts", "--author", "@"], ["posts", "--author"],
   ["posts", "--author", "writer example"], ["posts", "  "],
+  ["likes", "--since", "2026-10-01"], ["posts", "--since"], ["posts", "--since", "2026-02-29"],
+  ["posts", "--since", "2026-10-01T00:00:00Z"], ["posts", "--since", "2026-10-1"],
 ]) {
   test(`reject ${JSON.stringify(args)}`, () => assert.throws(() => parseOptions(args)));
 }
@@ -47,11 +51,13 @@ test("bare and scoped help work through the wrapper without dependencies or stat
     const env = { ...process.env, HOME: home, XDG_STATE_HOME: join(home, "state") };
     for (const [args, expected] of [
       [[], /Commands:\n  posts/], [["--help"], /Commands:\n  posts/],
+      [["posts", "--help"], /--since YYYY-MM-DD.*midnight UTC/],
       [["likes", "--help"], /--author HANDLE\|DID/], [["login", "-h"], /read-only access/],
     ]) {
       const result = spawnSync(wrapper, args, { env, encoding: "utf8", timeout: 10_000 });
       assert.equal(result.status, 0, result.stderr);
       assert.match(result.stdout, expected);
+      if (args[0] === "likes") assert.doesNotMatch(result.stdout, /--since/);
       assert.equal(result.stderr, "");
     }
     const invalid = spawnSync(wrapper, ["posts", "--json", "--gallery"], { env, encoding: "utf8", timeout: 10_000 });
@@ -62,6 +68,15 @@ test("bare and scoped help work through the wrapper without dependencies or stat
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("posts --since filters a JSON export through the wrapper", () => {
+  const preload = new URL("./fixtures/public-feed.mjs", import.meta.url).href;
+  const result = spawnSync(wrapperPath, ["posts", "--since", "2026-10-01", "--json"], {
+    env: { ...process.env, NODE_OPTIONS: `--import=${preload}`, BSKY_FIXTURE_LATER_ERROR: "yes" }, encoding: "utf8", timeout: 10_000,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.stdout.trim().split("\n").map(line => JSON.parse(line).text), ["A drawing"]);
 });
 
 test("gallery and JSON select the same media; a failed scan does not open a gallery", () => {

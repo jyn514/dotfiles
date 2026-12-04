@@ -13,13 +13,15 @@ npm ci --prefix tools/bsky-read --ignore-scripts
 
 ```sh
 bsky-read posts --limit 20
-bsky-read posts --limit 100 --json > posts.jsonl
+bsky-read posts --since 2026-12-01 --json > posts.jsonl
 bsky-read posts --author @writer.example --gallery --limit 12
 ```
 
 `posts` defaults to `jyn.dev` and requires no sign-in.
 It includes replies, but not reposts or the text of parent replies.
 Use `--author HANDLE|DID` to read another public author’s posts.
+Use `--since YYYY-MM-DD` to read posts and replies from midnight UTC on that date, inclusive.
+The command stops when the feed reaches an older post. It uses Bluesky's feed time: the earlier of the post's creation time and the time Bluesky indexed it.
 
 ## Search or browse your likes
 
