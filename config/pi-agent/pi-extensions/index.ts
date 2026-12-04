@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import askUser from "./ask-user.ts";
+import codemodeRetry from "./codemode-retry.ts";
 import contextBreakdown from "./context-breakdown.ts";
 import compactSession from "./compact-session.ts";
 import currentDate from "./current-date.ts";
@@ -32,6 +33,7 @@ export default function dotfilesExtensions(pi: ExtensionAPI) {
   askUser(pi);
   contextBreakdown(pi);
   editSuggestions(pi);
+  codemodeRetry(pi);
   currentDate(pi);
   localTime(pi);
   detailedReasoning(pi);

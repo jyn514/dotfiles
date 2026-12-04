@@ -22,6 +22,22 @@ Run `/reload` for native sessions after updating the bundle.
 Guest workers package the diagnostic module in their image: close existing sandbox panes and start a new sandbox after updating it.
 `/reload` alone does not replace the worker.
 
+`codemode-retry.ts` adds the model-facing `codemode_retry` tool when active `codemode` is callable from extensions.
+Use the retry number shown in a failed result and send only the exact text to replace:
+
+```json
+{"attempt":3,"edits":[{"oldText":"findHeading(\"title\")","newText":"findHeading(\"Title\")"}]}
+```
+
+Edits apply in order, and each `oldText` must match exactly once before anything runs.
+A failed retry gets its own number; edits to that attempt apply to the source it used.
+Numbers survive reloads and identify the same completed failure across branches of the session.
+When retrying from another branch, Pi reports where the source came from.
+The script starts at the beginning on the current branch, with its current Codemode store, tools, and permissions; earlier effects are not undone.
+If the previous attempt called tools or models, or its call record is incomplete, check for effects before passing `allowReplay: true`.
+This needs a Pi build with nested Codemode support.
+Run `./setup dotfiles` on the host to link the new extension file before reloading the bundle.
+
 `detailed-reasoning.ts` changes OpenAI Responses and Codex reasoning summaries from `auto` to `detailed`.
 Thinking effort, disabled summaries, and explicit summary choices remain unchanged.
 Run `/reload` to apply it to subsequent requests; existing saved summaries do not change.
