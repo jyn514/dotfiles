@@ -1,5 +1,5 @@
 import { createServer } from "node:net";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -226,6 +226,7 @@ const server = createServer((socket) => {
 });
 
 server.maxConnections = 32;
+if (process.env.SANDBOX_WORK) mkdirSync(process.env.SANDBOX_WORK, { recursive: true });
 server.listen(socketPath, () => {
   const readyPath = process.env.CODEX_SANDBOX_TOOL_READY;
   if (readyPath) writeFileSync(readyPath, "", { flag: "wx", mode: 0o600 });

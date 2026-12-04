@@ -15,6 +15,9 @@ import uuid
 from workspace_layout import workspace_work_volume, workspace_work_root, named_work_root, WorkspaceError
 
 
+SCRATCH_DIRECTORY = ".sandbox-scratch-v1"
+
+
 def assign_work_roots(workspaces):
     """Select deterministic readable roots; reject co-mounted name collisions.
 
@@ -35,10 +38,16 @@ def assign_work_roots(workspaces):
 
 @contextmanager
 def volume_admission(workspaces):
+    with volume_locks(workspace_work_volume(item)[0] for item in workspaces):
+        yield
+
+
+@contextmanager
+def volume_locks(names):
     directory = Path.home() / ".cache/codex-sandbox-proxies/work-locks"
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     with ExitStack() as stack:
-        for name in sorted({workspace_work_volume(item)[0] for item in workspaces}):
+        for name in sorted(set(names)):
             lock = stack.enter_context((directory / (name + ".lock")).open("a+b"))
             fcntl.flock(lock, fcntl.LOCK_EX)
         yield
@@ -75,6 +84,7 @@ def cleanup_work_storage(runtime, workspaces, image, mount_arguments, scratch):
         for workspace in idle:
             record = workspace.proxy_authority()
             record["volume"] = str(workspace_work_root(workspace))
+            record["scratch"] = str(workspace_work_root(workspace) / SCRATCH_DIRECTORY)
             authority.append(record)
         with tempfile.TemporaryDirectory(prefix="work-maintenance-", dir=scratch) as staging:
             temporary = Path(staging) / 'tmp'

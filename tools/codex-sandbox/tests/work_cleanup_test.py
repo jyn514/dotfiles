@@ -99,10 +99,28 @@ class WorkCleanupTest(unittest.TestCase):
         ignored = self.ignored_output()
         orphan = self.volume / "unclassified.tmp"
         orphan.write_text("keep")
+        scratch = self.volume / "test-scratch"
+        scratch.mkdir()
+        (scratch / "arbitrary-output").write_text("discard")
+        (scratch / "link").symlink_to(orphan)
+        self.authority["scratch"] = str(scratch)
         clean_volume(self.authority)
         self.assertTrue(tracked.exists())
         self.assertTrue(orphan.exists())
         self.assertFalse(ignored.exists())
+        self.assertFalse(scratch.exists())
+        clean_volume(self.authority)
+
+    def test_scratch_with_nested_mount_is_preserved(self):
+        scratch = self.volume / "test-scratch"
+        mounted = scratch / "mount"
+        mounted.mkdir(parents=True)
+        (mounted / "keep").touch()
+        self.authority["scratch"] = str(scratch)
+        with patch("work_cleanup_guest.mountpoints", return_value={self.volume, mounted}):
+            with self.assertRaisesRegex(ValueError, "scratch contains a mount"):
+                clean_volume(self.authority)
+        self.assertTrue((mounted / "keep").exists())
 
     def test_deleted_tracked_file_stays_deleted_and_conflicted_file_survives(self):
         ignored = self.ignored_output()

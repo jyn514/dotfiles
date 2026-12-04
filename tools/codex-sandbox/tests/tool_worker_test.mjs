@@ -56,6 +56,7 @@ before(async () => {
     env: {
       ...process.env,
       HOME: directory,
+      SANDBOX_WORK: join(directory, "work"),
       CODEX_SANDBOX_TOOL_SOCKET: socketPath,
       CODEX_SANDBOX_PI_TOOL_MODULE: pathToFileURL(join(here, "tool-worker-fixture.mjs")).href,
       CODEX_SANDBOX_CANCEL_MARKER: marker,
@@ -63,6 +64,7 @@ before(async () => {
     stdio: ["ignore", "ignore", "inherit"],
   });
   await eventually(() => existsSync(socketPath));
+  assert.ok((await stat(join(directory, "work"))).isDirectory());
   nativeSocket = join(directory, "native.sock");
   const staleFile = join(directory, "model.json");
   await writeFile(staleFile, JSON.stringify({ modelId: "stale-file-model" }));

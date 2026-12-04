@@ -32,10 +32,9 @@
 
 - jyn is in Central Europe (UTC+2 during daylight-savings-time).
 - When displaying paths in chat output, change `/home/codex/` to `~/` so paths work in both the guest and host.
-- Use guest-only `/work/<checkout-name>-<short-id>/` for caches, build trees, extracted data, and other high-cardinality intermediates.
-  Names use the checkout directory's basename plus a stable six-digit suffix, such as `/work/dotfiles-988384`.
-  `$SANDBOX_WORK` names the active workspace's directory; use it instead of `./work`, which is host-backed.
-  The launcher preserves the volume across sandbox sessions for the same workspace, but it remains disposable with the VM or manual volume removal.
+- Use `$SANDBOX_WORK` for guest-only caches, build trees, extracted data, and other temporary files.
+  The launcher removes this directory after the last agent or trusted proxy using the volume exits.
+  Use `$SANDBOX_KEEP` for linked JJ workspaces and files that need to survive across sessions in the same VM.
   Cargo uses `$SANDBOX_WORK/cargo-target` automatically.
   Python bytecode, mypy, and Ruff use `$SANDBOX_WORK/cache` automatically.
 - User-wide tool caches under `/home/codex/.cache` persist across workspaces and sandbox sessions in the same VM.

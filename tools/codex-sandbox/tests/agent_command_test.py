@@ -15,6 +15,30 @@ LAUNCHER = ROOT / "tools/codex-sandbox/codex-sandbox"
 
 
 class AgentCommandTest(unittest.TestCase):
+    def test_idle_cache_prune_waits_for_last_consumer_and_retries_after_failure(self):
+        launcher = runpy.run_path(str(LAUNCHER))
+        prune = launcher["prune_idle_user_cache"]
+        runtime = mock.MagicMock()
+        runtime.host_bind_identity.return_value = (501, 20)
+        runtime.run.return_value.stdout = "still-running"
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(Path, "home", return_value=Path(directory)):
+            with mock.patch.dict(prune.__globals__, resource_presence=mock.Mock(
+                    return_value=launcher["ResourcePresence"].OWNED)):
+                prune(runtime, "agent-image")
+                runtime.workload.assert_not_called()
+                runtime.run.return_value.stdout = ""
+                worker = runtime.workload.return_value.__enter__.return_value
+                worker.wait.side_effect = [1, 0]
+                with self.assertRaisesRegex(launcher["LauncherError"], "status 1"):
+                    prune(runtime, "agent-image")
+                prune(runtime, "agent-image")
+                prune(runtime, "agent-image")
+        self.assertEqual(runtime.workload.call_count, 2)
+        options, command = runtime.workload.call_args.args[2:]
+        self.assertIn("type=volume,src=codex-user-cache-v1,dst=/cache", options)
+        self.assertIn("uv cache prune", command[1])
+        self.assertIn("cache clean --force --cache /cache/npm", command[1])
+
     def test_user_cache_volume_has_stable_vm_wide_identity(self) -> None:
         launcher = runpy.run_path(str(LAUNCHER))
         runtime = mock.Mock()
@@ -158,11 +182,13 @@ class AgentCommandTest(unittest.TestCase):
                 )
             self.assertEqual("fixture-runtime", selected[selected.index("--entrypoint") + 1])
             project_work = Path('/work/repository-482193')
-            self.assertIn(f"SANDBOX_WORK={project_work}", command)
-            self.assertIn(f"CARGO_TARGET_DIR={project_work}/cargo-target", command)
-            self.assertIn(f"MYPY_CACHE_DIR={project_work}/cache/mypy", command)
-            self.assertIn(f"PYTHONPYCACHEPREFIX={project_work}/cache/python-bytecode", command)
-            self.assertIn(f"RUFF_CACHE_DIR={project_work}/cache/ruff", command)
+            scratch = project_work / launcher['SCRATCH_DIRECTORY']
+            self.assertIn(f"SANDBOX_KEEP={project_work}", command)
+            self.assertIn(f"SANDBOX_WORK={scratch}", command)
+            self.assertIn(f"CARGO_TARGET_DIR={scratch}/cargo-target", command)
+            self.assertIn(f"MYPY_CACHE_DIR={scratch}/cache/mypy", command)
+            self.assertIn(f"PYTHONPYCACHEPREFIX={scratch}/cache/python-bytecode", command)
+            self.assertIn(f"RUFF_CACHE_DIR={scratch}/cache/ruff", command)
             self.assertIn(
                 f"type=volume,src={launcher['workspace_work_volume'](state.workspaces[0])[0]},dst={project_work}",
                 command,

@@ -10,6 +10,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -109,11 +110,26 @@ def clean_volume(authority):
                 if pointer.is_file() else pointer).resolve(strict=True)
         if not repo.samefile(expected_repo):
             raise ValueError(f"workspace backing repository changed: {root}")
+    mounts = mountpoints()
+    scratch = Path(authority["scratch"]) if "scratch" in authority else None
+    if scratch is not None:
+        if scratch.parent != volume:
+            raise ValueError(f"scratch is not a direct child of the work volume: {scratch}")
+        if any(root.is_relative_to(scratch) or scratch.is_relative_to(root) for root in selected):
+            raise ValueError(f"scratch overlaps a registered workspace: {scratch}")
+        if any(mount.is_relative_to(scratch) for mount in mounts):
+            raise ValueError(f"scratch contains a mount: {scratch}")
     candidates = [path for root in sorted(selected)
-                  for path in workspace_candidates(root, volume, selected)]
+                  for path in workspace_candidates(root, volume, selected, mounts=mounts)]
     # Discovery and every snapshot/classification must succeed before deletion.
     for path in candidates:
         path.unlink()
+    if scratch is not None:
+        if scratch.is_symlink():
+            scratch.unlink()
+        elif scratch.exists():
+            shutil.rmtree(scratch)
+            print(f"Work cleanup: removed scratch at {scratch}", flush=True)
     return len(candidates)
 
 

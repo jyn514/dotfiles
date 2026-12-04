@@ -133,9 +133,10 @@ The name uses the canonical checkout directory's basename plus a deterministic s
 Names depend only on that checkout's canonical host path, never launch order, other checkouts, or a name registry.
 If two distinct checkouts would share a mount name in one launch, the launcher reports a collision instead of renumbering them.
 The underlying volume identity still derives from the canonical host checkout path, so readable names do not replace or empty existing volumes.
-`SANDBOX_WORK` names the active checkout's directory in the guest environment.
-Use `$SANDBOX_WORK` for guest-only caches, build outputs, and linked JJ workspaces; the same volume survives replacement of either consumer.
-After the last agent or trusted proxy using a volume exits, the launcher snapshots its registered JJ workspaces and removes ignored files within them.
+`SANDBOX_WORK` names the active checkout's scratch directory for caches, build outputs, and temporary files.
+Use `$SANDBOX_KEEP` for linked JJ workspaces and files you explicitly want to keep across sessions.
+Both directories are on the same volume, which survives replacement of either consumer.
+After the last agent or trusted proxy using a volume exits, the launcher snapshots its registered JJ workspaces, removes ignored files within them, and deletes the scratch directory.
 Tracked files, JJ metadata, workspace registrations, and unclassified files elsewhere in the volume survive.
 Ignored local data is deleted too; keep anything that must survive tracked or outside these guest-only workspaces.
 Idle proxies retain their existing five-minute timeout, so cleanup follows their teardown rather than the last Pi pane closing.
@@ -393,6 +394,9 @@ Sandbox sessions and workspaces in the same VM share it.
 The launcher directs XDG, npm, Bun, Go build and module, pip, and uv caches there;
 configuration, credentials, package installations, and project build outputs remain outside it.
 `cache clean` verifies the volume owner before removal and fails while a sandbox still mounts the volume.
+On Lima, the first sandbox exit that leaves the cache idle runs uv cache pruning and clears npm's download cache.
+After a successful run the launcher waits at least seven days before repeating it.
+The cleanup holds the cache lock until both commands finish, so a new sandbox cannot start using the cache during maintenance.
 
 Under tmux, `/split` opens a Pi pane with completed context, a fresh session ID,
 and focuses it, using the same guest container. `/split PROMPT` automatically

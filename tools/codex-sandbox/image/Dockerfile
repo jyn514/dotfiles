@@ -4,6 +4,7 @@ ARG BASE_IMAGE=node:24-alpine3.22
 ARG JJ_IMAGE
 
 FROM ${JJ_IMAGE} AS jj
+FROM ghcr.io/astral-sh/uv:0.13.12@sha256:32a7bb39b496babbd997b0a39a4d66c126bdaf5661b302bf6f06abda8deca6ff AS uv-tool
 
 FROM ${BASE_IMAGE} AS agent-deps
 COPY ./tools/codex-sandbox/image/install-deps.sh /usr/local/bin/install-agent-deps
@@ -121,6 +122,8 @@ FROM pi-runtime AS sandbox-runtime
 ARG PI_REVISION
 LABEL dev.codex.pi-revision="${PI_REVISION}"
 COPY --from=tools /opt/agent-tools /opt/agent-tools
+COPY --from=uv-tool /uv /opt/agent-tools/libexec/uv
+COPY --from=pi-build /usr/local/lib/node_modules/npm /opt/agent-tools/libexec/npm
 
 COPY ./tools/codex-sandbox/image/create-user.sh .
 ARG AGENT_UID=1000

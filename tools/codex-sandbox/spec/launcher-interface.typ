@@ -51,8 +51,9 @@ Persist the selected mount path in each session's workspace description so proxi
 Older session descriptions without a selected path retain their hash-based mount layout.
 The underlying `codex-work-*` volume identity remains derived from the canonical host checkout path.
 Changing the guest source path must not change storage identity or create a second volume.
-The guest environment exposes the active checkout's directory as `SANDBOX_WORK`; Cargo output and Python bytecode, mypy, and Ruff caches use it.
-Agent instructions direct guest-only caches, build trees, extracted data, and linked JJ workspaces there, not to `./work`.
+The guest environment exposes the active checkout's volume root as `SANDBOX_KEEP` and its scratch directory as `SANDBOX_WORK`.
+Cargo output and Python bytecode, mypy, and Ruff caches use the scratch directory, which the launcher removes after the last consumer exits.
+Agent instructions direct caches, build trees, and extracted data to `SANDBOX_WORK`, and linked JJ workspaces and explicitly retained files to `SANDBOX_KEEP`.
 Host-backed checkout paths, including any `work` file, directory, or symlink, remain untouched by storage preparation and must not block startup.
 Existing volumes retain their identities and contents; relocating pre-existing linked Git/JJ workspaces is a one-off operator action, not startup migration.
 Do not mount compatibility aliases over checkout-local `work` paths.
@@ -69,7 +70,7 @@ Do not follow symlinks or cross nested mounts to delete files outside the volume
 Preserve tracked files even if an ignore rule matches them, and preserve JJ metadata regardless of ignore rules.
 If workspace discovery, snapshotting, or exclusive ownership cannot be established, retain the affected files and report incomplete cleanup.
 Ignored files may contain local data as well as caches; their deletion after final sandbox exit is intentional.
-Files elsewhere in the volume that cannot be classified as ignored files of a tracked workspace remain untouched.
+Outside the scratch directory and registered JJ workspaces, the launcher preserves existing volume contents.
 
 == Host Pi and guest execution <host-pi-execution>
 
