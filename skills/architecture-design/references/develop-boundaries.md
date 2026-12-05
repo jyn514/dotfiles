@@ -22,6 +22,14 @@ This establishes what can be shared; its lifetime determines whether reuse is co
 For resource bindings, establish the owner, lifetime, and replacement event, including later-loaded executable contents.
 Check producer and consumer deployment lifetimes; a shared checkout does not make updates atomic.
 Reuse selection for its established lifetime, retain fresh admission checks where required, and identify dynamic observations such as identity, credentials, and contents.
+
+A spelling validator loads its word list for each row.
+Caching the parsed list still leaves a file check on every row if the validator must notice edits mid-run.
+If the contract instead gives one invocation one version of the list, load it at the start of validation, give each row fresh validation state, and discard the list when the run ends.
+The next run loads the current list; there is no cache to invalidate.
+A live editor that promises to pick up edits during use still needs a refresh path.
+Establish when a change must become visible before designing how to detect it.
+
 For ordered discovery caches, read the [unsuccessful-lookup example](caching-examples.md); for reuse or equality changes, read [Reuse and invalidation: equal for which observer?](../../references/data-and-effects.md#equal-for-which-observer).
 
 Inspect adjacent systems, generated contracts, issues, or prepared work when they can settle the choice or prevent duplication.
