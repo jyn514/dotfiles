@@ -258,7 +258,7 @@
             :revision "@" :reason "patch dry-run failed"}
            {:patch (str/replace selected-patch "+TWO" "+INVENTED")
             :revision "@" :reason "not contained"
-            :diagnostic "selected base line 2; original edit at base line 2: added lines differ"}
+            :diagnostic true}
            {:patch selected-patch :revision "@-" :reason "patch dry-run failed"}]]
     (with-repo*
       (fn [{:keys [repo]}]
@@ -275,7 +275,20 @@
           (is (= 1 (:exit result)))
           (is (= "" (:out result)) "failure diagnostics stay on stderr, including in JSON mode")
           (is (str/includes? (:err result) reason) (:err result))
-          (when diagnostic (is (str/includes? (:err result) diagnostic) (:err result)))
+          (when diagnostic
+            (is (= (str "preflight: selected change for note.txt is not contained in original diff\n"
+                        "selected base line 2; original edit at base line 2: "
+                        "added lines differ in content, count, order, replacement position, or newline state\n"
+                        "  Applied selection (1 removed, 1 added):\n"
+                        "    -two\n    +INVENTED\n"
+                        "  Original edit (1 removed, 1 added):\n"
+                        "    -two\n    +TWO\n"
+                        "\nInspect the original hunks:\n  bb agent-split list --path note.txt " commit "\n"
+                        "Preflight target: " revision "\n"
+                        "Resolved commit: " commit "\n"
+                        "Resolved parents: " (str/join ", " (sort parents)) "\n"
+                        "No split was run.\n")
+                   (:err result))))
           (is (str/includes? (:err result) (str "Preflight target: " revision "\n")))
           (is (str/includes? (:err result) (str "Resolved commit: " commit "\n")))
           (doseq [parent parents]

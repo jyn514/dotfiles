@@ -157,7 +157,7 @@
     1 (str "base line " start)
     (str "base lines " start "-" (+ start (dec (count removed))))))
 
-(defn- indexed-rejection-reason
+(defn- indexed-rejection
   "Validate one complete selected-diff representation against fixed full owners."
   [original selected]
   (let [regions (mapcat (fn [region]
@@ -172,21 +172,24 @@
                         regions)]
     (cond
       (nil? original)
-      (str (when-let [region (first (:edits selected))]
-             (str "selected " (region-location region) ": "))
-           "selected path has no change in the original diff")
+      (let [region (first (:edits selected))]
+        (cond-> {:reason (str (when region (str "selected " (region-location region) ": "))
+                              "selected path has no change in the original diff")}
+          region (assoc :selected-regions [region])))
       (not (or (seq (:modes selected)) (seq (:edits selected)) (seq (:binary selected))))
-      "selected diff has no edits"
+      {:reason "selected diff has no edits"}
       ;; Whole binary blobs are selected by canonical equality, not mode lines
       ;; or payload parsing. Binary and mode failures have no text coordinates.
       (and (seq (:binary selected))
            (not= (binary-section original) (binary-section selected)))
-      "selected binary patch differs from the original binary change"
+      {:reason "selected binary patch differs from the original binary change"}
       (not (set/subset? (:modes selected) (:modes original)))
-      "selected file-mode change is absent from the original diff"
+      {:reason "selected file-mode change is absent from the original diff"}
       (contains? groups nil)
-      (str "selected " (region-location (first (get groups nil)))
-           " does not fit an original edit region; crosses unchanged context or lies outside the original edits")
+      (let [region (first (get groups nil))]
+        {:reason (str "selected " (region-location region)
+                      " does not fit an original edit region; crosses unchanged context or lies outside the original edits")
+         :selected-regions [region]})
       :else
       ;; Pool fragments to prevent reused allowances, and inspect original
       ;; regions in source order so the first diagnostic is deterministic.
@@ -196,20 +199,22 @@
                     selected-regions {:edits regions}
                     removed (lines selected-regions :removed)
                     all-removals? (= removed (:removed region))
-                    location (str "selected " (str/join ", " (map region-location regions))
-                                  "; original edit at " (region-location region) ": ")]
-                (cond
-                  (not (subsequence? removed (:removed region)))
-                  (str location "removed lines differ in occurrence, count, order, or newline state")
-                  ;; With every original line removed, no surviving old line can
-                  ;; receive another line's replacement. Select additions within
-                  ;; this region by order, multiplicity and newline state alone.
-                  ;; Keep ordinal pairing when any original removal is omitted.
-                  (not (if all-removals?
-                         (subsequence? (mapcat :added regions) (:added region))
-                         (subsequence? (lines selected-regions :added)
-                                       (lines original-region :added))))
-                  (str location "added lines differ in content, count, order, replacement position, or newline state"))))
+                    mismatch (cond
+                               (not (subsequence? removed (:removed region)))
+                               "removed lines differ in occurrence, count, order, or newline state"
+                               ;; With all original lines removed, additions only
+                               ;; need to preserve order, count and newline state.
+                               ;; Otherwise keep the ordinal replacement pairing.
+                               (not (if all-removals?
+                                      (subsequence? (mapcat :added regions) (:added region))
+                                      (subsequence? (lines selected-regions :added)
+                                                    (lines original-region :added))))
+                               "added lines differ in content, count, order, replacement position, or newline state")]
+                (when mismatch
+                  {:reason (str "selected " (str/join ", " (map region-location regions))
+                                "; original edit at " (region-location region) ": " mismatch)
+                   :selected-regions regions
+                   :original-region region})))
             (sort-by key groups)))))
 
 (defn- edit-side [{:keys [removed added]}]
@@ -273,7 +278,7 @@
   (reduce (fn [candidate ordinal]
             (if (edit-side (nth (:edits candidate) ordinal))
               (or (some (fn [placement]
-                          (when (nil? (indexed-rejection-reason
+                          (when (nil? (indexed-rejection
                                        original
                                        (assoc placement :edits [(nth (:edits placement) ordinal)])))
                             placement))
@@ -283,15 +288,18 @@
           (update selected :edits vec)
           (range (count (:edits selected)))))
 
-(defn rejection-reason
-  "Return nil for a contained selection, otherwise identify the rejected edit
-   using parent/base coordinates. Retry only byte-preserving local rotations;
-   the same complete-diff validator owns all acceptance decisions."
+(defn rejection
+  "Return nil for a contained selection, otherwise report the rejected comparison.
+   Retry only byte-preserving local rotations; the same complete-diff validator
+   owns all acceptance decisions."
   [original selected]
-  (when-let [reason (indexed-rejection-reason original selected)]
+  (when-let [failure (indexed-rejection original selected)]
     (when-not (and original (seq (:edits selected))
                    (not (or (:non-regular? original) (:non-regular? selected)
                             (seq (:binary original)) (seq (:binary selected))))
-                   (nil? (indexed-rejection-reason original (align-edits original selected))))
+                   (nil? (indexed-rejection original (align-edits original selected))))
       ;; Preserve the original coordinates and diagnostic on unsuccessful retry.
-      reason)))
+      failure)))
+
+(defn rejection-reason [original selected]
+  (:reason (rejection original selected)))

@@ -372,16 +372,48 @@
 
 (def diff-change-index (ns-resolve 'scripts.containment 'change-index))
 
+(defn- preview-line [{:keys [text newline?]}]
+  (let [limit 120
+        shortened? (> (.codePointCount text 0 (count text)) limit)
+        preview (if shortened? (subs text 0 (.offsetByCodePoints text 0 limit)) text)]
+    (str (str/replace preview #"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]"
+                      #(format "\\u{%X}" (.codePointAt % 0)))
+         (when shortened? "…")
+         (when-not newline? "\n    \\ No newline at end of file"))))
+
+(defn- edit-preview [label regions]
+  (let [removed-count (transduce (map (comp count :removed)) + regions)
+        added-count (transduce (map (comp count :added)) + regions)
+        limit 2]
+    (str "\n  " label " (" removed-count " removed, " added-count " added"
+         (when (or (> removed-count limit) (> added-count limit))
+           "; showing up to 2 lines per side")
+         "):"
+         (apply str (for [[side marker] [[:removed "-"] [:added "+"]]
+                          line (take limit (mapcat side regions))]
+                      (str "\n    " marker (preview-line line)))))))
+
+(defn- containment-diagnostic [file {:keys [reason selected-regions original-region]}]
+  (str reason
+       (when (seq selected-regions)
+         (str (edit-preview "Applied selection" selected-regions)
+              (when original-region (edit-preview "Original edit" [original-region]))
+              (when-let [commit (:commit *preflight-revision*)]
+                (str "\n\nInspect the original hunks:\n  bb agent-split list"
+                     (when (re-matches #"[A-Za-z0-9._/-]+" file) (str " --path " file))
+                     " " commit))))))
+
 (defn- validate-contained! [original selected]
   (doseq [[file selected-changes] selected]
     (let [original-changes (get original file)]
       (when-not (or (seq (:modes selected-changes)) (seq (:edits selected-changes))
                     (seq (:binary selected-changes)))
         (fail! "preflight" (str "selected diff for " file " is empty or malformed")))
-      (when-let [reason ((ns-resolve 'scripts.containment 'rejection-reason)
-                         original-changes selected-changes)]
+      (when-let [failure ((ns-resolve 'scripts.containment 'rejection)
+                          original-changes selected-changes)]
         (fail! "preflight"
-               (str "selected change for " file " is not contained in original diff\n" reason))))))
+               (str "selected change for " file " is not contained in original diff\n"
+                    (containment-diagnostic file failure)))))))
 
 (defn- preflight! [patch-text revision helper-root]
   (validate-patch-paths! patch-text)

@@ -184,6 +184,20 @@
     (is (str/includes? err "preflight:"))
     (is (str/includes? err "not contained in original diff"))))
 
+(deftest containment-preview-keeps-blank-lines-and-newline-state-without-dumping-content
+  (let [preview (ns-resolve 'scripts.jj-split-patch 'edit-preview)
+        prefix (apply str (repeat 118 "x"))]
+    (is (= (str "\n  Applied selection (0 removed, 3 added; showing up to 2 lines per side):"
+                "\n    +\n    +" prefix "\\u{1B}\\u{D}…")
+           (preview "Applied selection"
+                    [{:removed []
+                      :added [{:text "" :newline? true}
+                              {:text (str prefix "\u001b\r" "not shown") :newline? true}
+                              {:text "another line not shown" :newline? true}]}])))
+    (is (= (str "\n  Original edit (0 removed, 1 added):\n    +last line"
+                "\n    \\ No newline at end of file")
+           (preview "Original edit" [{:added [{:text "last line" :newline? false}]}])))))
+
 (deftest jj-split-patch-verification-failures-use-distinct-status
   (let [{:keys [exit err]} (captured-failure
                             #((ns-resolve (quote scripts.jj-split-patch) (quote verify-fail!))

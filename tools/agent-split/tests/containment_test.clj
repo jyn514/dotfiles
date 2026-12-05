@@ -78,6 +78,14 @@
               (is (str/includes? error "not contained in original diff"))
               (doseq [fragment expected]
                 (is (str/includes? error fragment) (str label ": " error)))
+              (case label
+                :excess-insertion
+                (is (str/includes? error (str "Applied selection (0 removed, 2 added):\n    +new\n    +new\n"
+                                              "  Original edit (0 removed, 1 added):\n    +new")))
+                :blank-boundary-unrelated-occurrence
+                (do (is (str/includes? error "Applied selection (1 removed, 0 added):\n    -"))
+                    (is (not (str/includes? error "Original edit ("))))
+                nil)
               (when (= kind :binary)
                 (is (not (re-find #"base (?:line|gap)" error)) "binary failures must not invent text coordinates"))))
           original-diff))
