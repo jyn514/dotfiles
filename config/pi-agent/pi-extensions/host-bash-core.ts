@@ -86,7 +86,7 @@ export interface HostCommand {
   sandbox_permissions?: "use_default" | "require_escalated";
 }
 
-/** Check native exec policy, invoking Guardian only when that policy requires approval.
+/** Check native exec policy and obtain Guardian's assessment before executing.
  * The default retains the thread's workspace sandbox, even when a command-rule prompt is approved.
  * Only an explicit escalation permits full host access; failures never trigger an automatic retry.
  * command/exec supplies execution only: this owner must enforce Guardian's decision.
@@ -118,22 +118,21 @@ export async function reviewedHostCommand(rpc: Rpc, history: Item[], input: Host
     throw new Error("Codex did not disable hooks on the host review thread");
   }
   const callId = `pi-host-${randomUUID()}`;
-  await rpc.request("thread/inject_items", { threadId, items: [...history, {
+  const toolCall = {
     type: "function_call", name: "exec_command", call_id: callId,
     arguments: JSON.stringify({
       cmd: command, workdir: input.workspace, shell: "/bin/bash", login: false,
       sandbox_permissions: permissions, ...(input.justification ? { justification: input.justification } : {}),
     }),
-  }] });
-  const review = await rpc.request("thread/guardianReview", { threadId }, { timeoutMs: 110_000 });
-  if (review.callId !== callId || !Object.hasOwn(review, "assessment")) {
+  };
+  await rpc.request("thread/inject_items", { threadId, items: history });
+  const review = await rpc.request("thread/guardianReview", { threadId, toolCall }, { timeoutMs: 110_000 });
+  const assessment = review?.assessment;
+  if (review?.callId !== callId || typeof assessment?.rationale !== "string") {
     throw new Error("Guardian returned an invalid command assessment");
   }
-  if (review.assessment !== null) {
-    const assessment = review.assessment;
-    if (typeof assessment?.rationale !== "string" || assessment.outcome !== "allow") {
-      throw new Error(`Guardian did not approve this command: ${assessment?.rationale ?? "invalid assessment"}`);
-    }
+  if (assessment.outcome !== "allow") {
+    throw new Error(`Guardian did not approve this command: ${assessment.rationale}`);
   }
   const result = await rpc.request("command/exec", {
     command: ["/bin/bash", "-c", command], cwd: input.workspace,

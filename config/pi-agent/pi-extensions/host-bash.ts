@@ -129,7 +129,7 @@ export default function hostBash(pi: ExtensionAPI): void {
         ctx.ui.notify("host_bash is excluded by this session's tool allowlist", "warning");
         return;
       }
-      ctx.ui.notify("host_bash enabled; host commands run in Codex's sandbox. Guardian reviews actions requiring approval. Ordinary tools stay in the guest.", "info");
+      ctx.ui.notify("host_bash enabled; Guardian reviews every host command. Commands stay in Codex's sandbox unless explicitly escalated. Ordinary tools stay in the guest.", "info");
     },
   });
   pi.registerTool({
@@ -168,7 +168,7 @@ export default function hostBash(pi: ExtensionAPI): void {
           sandbox_permissions: params.sandbox_permissions,
         });
         return {
-          content: [{ type: "text", text: `Host sandbox workspace: ${hostWorkspace}\nHost execution directory: ${cwd}\nExecution: ${result.execution}\n${result.stdout}${result.stderr}\nExit code: ${result.exitCode}\nGuardian: ${result.review?.rationale ?? "not required by exec policy"}` }],
+          content: [{ type: "text", text: `Host sandbox workspace: ${hostWorkspace}\nHost execution directory: ${cwd}\nExecution: ${result.execution}\n${result.stdout}${result.stderr}\nExit code: ${result.exitCode}\nGuardian: ${result.review.rationale}` }],
           isError: result.exitCode !== 0,
           details: { workspace: hostWorkspace, cwd, exitCode: result.exitCode, review: result.review, execution: result.execution },
         };

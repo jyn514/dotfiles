@@ -2,7 +2,6 @@
 // Offline responses for the host tool's result presentation; no command is executed.
 import { createInterface } from "node:readline";
 
-let callId;
 for await (const line of createInterface({ input: process.stdin })) {
   const request = JSON.parse(line);
   if (request.id === undefined) continue;
@@ -18,11 +17,10 @@ for await (const line of createInterface({ input: process.stdin })) {
       result = { data: [{ hooks: [], errors: [] }] };
       break;
     case "thread/inject_items":
-      callId = request.params.items.at(-1).call_id;
       result = {};
       break;
     case "thread/guardianReview":
-      result = { callId, assessment: null };
+      result = { callId: request.params.toolCall.call_id, assessment: { outcome: "allow", rationale: "Fixture approved" } };
       break;
     case "command/exec": {
       const exitCode = Number(process.env.DOTFILES_TEST_HOST_EXIT_CODE ?? 0);

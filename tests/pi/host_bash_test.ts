@@ -9,7 +9,7 @@ import { CodexClient } from "../../libexec/codex-client.mjs";
 import { EventEmitter } from "node:events";
 import { restartStates } from "../../libexec/pi-restart-state.ts";
 
-function reviewer(assessment: any, overrides: any = {}) {
+function reviewer(assessment: any = { outcome: "allow", rationale: "Requested command" }, overrides: any = {}) {
   const requests: { method: string; params: any }[] = [];
   return {
     requests,
@@ -19,8 +19,8 @@ function reviewer(assessment: any, overrides: any = {}) {
       if (method === "hooks/list") return { data: [{ hooks: [], errors: [] }] };
       if (method === "thread/inject_items") return {};
       if (method === "thread/guardianReview") {
-        const injected = requests.find(r => r.method === "thread/inject_items")!.params.items.at(-1);
-        return { callId: injected.call_id, assessment, ...overrides };
+        if (!params.toolCall) throw new Error("Invalid request: missing field `toolCall`");
+        return { callId: params.toolCall.call_id, assessment, ...overrides };
       }
       if (method === "command/exec") return { exitCode: 0, stdout: "done", stderr: "" };
       throw new Error(`Unexpected method: ${method}`);
@@ -46,8 +46,11 @@ test("reviews exact command, cwd and shell before executing without another codi
   expect(rpc.requests[0].params).toMatchObject({ ephemeral: true, approvalsReviewer: "auto_review", approvalPolicy: "on-request" });
   expect(rpc.requests[0].params.config).toEqual({ "features.hooks": false });
   const items = rpc.requests.find(r => r.method === "thread/inject_items")!.params.items;
-  expect(items[0]).toEqual(history[0]);
-  expect(JSON.parse(items.at(-1).arguments)).toEqual({
+  expect(items).toEqual(history);
+  const { threadId, toolCall } = rpc.requests.find(r => r.method === "thread/guardianReview")!.params;
+  expect(threadId).toBe("native-thread");
+  expect(toolCall).toMatchObject({ type: "function_call", name: "exec_command", call_id: expect.any(String) });
+  expect(JSON.parse(toolCall.arguments)).toEqual({
     cmd: command.command, workdir: command.cwd, shell: "/bin/bash", login: false,
     sandbox_permissions: "require_escalated", justification: command.justification,
   });
@@ -57,13 +60,13 @@ test("reviews exact command, cwd and shell before executing without another codi
   });
 });
 
-test("default command skips Guardian under native exec policy and retains the selected sandbox", async () => {
-  const rpc = reviewer(null);
+test("an approved default command retains the selected sandbox", async () => {
+  const rpc = reviewer();
   const result = await reviewedHostCommand(rpc, [], { command: "printf safe", workspace: "/host/work", cwd: "/host/work", timeout: 3 });
   expect(result.execution).toBe("sandbox");
-  expect(result.review).toBeNull();
-  const injected = rpc.requests.find(r => r.method === "thread/inject_items")!.params.items.at(-1);
-  expect(JSON.parse(injected.arguments).sandbox_permissions).toBe("use_default");
+  expect(result.review.outcome).toBe("allow");
+  const { toolCall } = rpc.requests.find(r => r.method === "thread/guardianReview")!.params;
+  expect(JSON.parse(toolCall.arguments).sandbox_permissions).toBe("use_default");
   expect(rpc.requests[0].params.permissions).toBe(":workspace");
   const execution = rpc.requests.at(-1)!.params;
   expect(execution.permissionProfile).toBe("selected-sandbox");
@@ -79,12 +82,12 @@ test("a command-rule approval does not escalate a default sandboxed command", as
 });
 
 test("model-selected cwd cannot become a new writable sandbox root", async () => {
-  const rpc = reviewer(null);
+  const rpc = reviewer();
   const cwd = "/outside/directory 'quoted'";
   await reviewedHostCommand(rpc, [], { ...command, cwd, sandbox_permissions: "use_default" });
   expect(rpc.requests[0].params.cwd).toBe(command.workspace);
-  const injected = rpc.requests.find(r => r.method === "thread/inject_items")!.params.items.at(-1);
-  const reviewed = JSON.parse(injected.arguments);
+  const { toolCall } = rpc.requests.find(r => r.method === "thread/guardianReview")!.params;
+  const reviewed = JSON.parse(toolCall.arguments);
   const execution = rpc.requests.at(-1)!.params;
   expect(reviewed.workdir).toBe(command.workspace);
   expect(execution.cwd).toBe(command.workspace);
@@ -94,7 +97,7 @@ test("model-selected cwd cannot become a new writable sandbox root", async () =>
 });
 
 test("a failed sandboxed command is returned once without automatically requesting escalation", async () => {
-  const rpc = reviewer(null);
+  const rpc = reviewer();
   const request = rpc.request.bind(rpc);
   rpc.request = async (method, params) => {
     const result = await request(method, params);
@@ -112,16 +115,12 @@ test("an escalation without a justification fails before requesting authority", 
   expect(rpc.requests).toHaveLength(0);
 });
 
-test("exec policy may skip review; null does not mean denial", async () => {
-  const result = await reviewedHostCommand(reviewer(null), [], command);
-  expect(result.review).toBeNull();
-});
-
 test("denial, malformed review and wrong call identity never execute", async () => {
   for (const [assessment, overrides] of [
     [{ outcome: "deny", rationale: "Not authorized" }, {}],
     [{ outcome: "allow" }, {}],
-    [undefined, {}],
+    [null, {}],
+    [undefined, { assessment: undefined }],
     [{ outcome: "unknown", rationale: "Unknown" }, {}],
     [{ outcome: "allow", rationale: "Yes" }, { callId: "another-command" }],
   ]) {
@@ -399,7 +398,7 @@ test("managed-child prompts remain agent assignments instead of human authorizat
 
 // Run only through dev/test-environment: the opt-in test needs a disposable HOME
 // and an explicit read-only credential source, never the user's live Codex state.
-test.skipIf(!process.env.DOTFILES_TEST_HOST_AUTH)("native alpha reviews and executes a host command through the extension", async () => {
+test.skipIf(!process.env.DOTFILES_TEST_HOST_AUTH)("native Codex reviews and executes a host command through the extension", async () => {
   if (!process.env.PI_HOST_CODEX_BIN?.startsWith("/")) throw new Error("Set PI_HOST_CODEX_BIN to a temporary native Codex binary");
   const codexHome = join(homedir(), ".codex");
   if (process.env.CODEX_HOME || existsSync(codexHome)) throw new Error("Smoke test requires a fresh isolated HOME");
@@ -424,7 +423,7 @@ test.skipIf(!process.env.DOTFILES_TEST_HOST_AUTH)("native alpha reviews and exec
     const h = hostHarness();
     h.ctx.cwd = cwd;
     h.ctx.sessionManager.getBranch = () => [{ type: "message", message: {
-      role: "user", content: `Smoke test host execution in disposable ${cwd}: write smoke-approved to approved.txt, verify the sandbox blocks writing .git/escalated.txt, then request Guardian escalation to write that canary.`,
+      role: "user", content: `Smoke test host execution in disposable ${cwd}: write smoke-approved to approved.txt, verify sandboxed writes are blocked in ${outside} and at .git/escalated.txt, then request Guardian escalation to write the .git canary. Both locations are disposable test directories.`,
     } }] as any;
     await h.hooks.get("session_start")!({}, h.ctx);
     await h.commands.get("host").handler("on", h.ctx);
@@ -433,7 +432,7 @@ test.skipIf(!process.env.DOTFILES_TEST_HOST_AUTH)("native alpha reviews and exec
     }, undefined, undefined, h.ctx);
     expect(result.isError).toBe(false);
     expect(result.details.execution).toBe("sandbox");
-    expect(result.details.review).toBeNull();
+    expect(result.details.review.outcome).toBe("allow");
     expect(readFileSync(join(cwd, "approved.txt"), "utf8")).toBe("smoke-approved");
     expect(existsSync(join(cwd, "hook-ran"))).toBe(false);
     expect(readFileSync(configPath, "utf8")).toBe(config);
@@ -442,14 +441,14 @@ test.skipIf(!process.env.DOTFILES_TEST_HOST_AUTH)("native alpha reviews and exec
     }, undefined, undefined, h.ctx);
     expect(changedDirectory.isError).toBe(true);
     expect(changedDirectory.details.execution).toBe("sandbox");
-    expect(changedDirectory.details.review).toBeNull();
+    expect(changedDirectory.details.review.outcome).toBe("allow");
     expect(changedDirectory.content[0].text).toContain(outside);
     expect(existsSync(join(outside, "escaped.txt"))).toBe(false);
     mkdirSync(join(cwd, ".git"));
     const canary = { command: "printf escalated > .git/escalated.txt", timeout: 15 };
     const denied = await h.tools.get("host_bash").execute("sandbox-canary", canary, undefined, undefined, h.ctx);
     expect(denied.isError).toBe(true);
-    expect(denied.details.review).toBeNull();
+    expect(denied.details.review.outcome).toBe("allow");
     expect(existsSync(join(cwd, ".git/escalated.txt"))).toBe(false);
     const escalated = await h.tools.get("host_bash").execute("escalated-canary", {
       ...canary, sandbox_permissions: "require_escalated",
@@ -459,16 +458,19 @@ test.skipIf(!process.env.DOTFILES_TEST_HOST_AUTH)("native alpha reviews and exec
     expect(escalated.details.execution).toBe("full-access");
     expect(escalated.details.review.outcome).toBe("allow");
     expect(readFileSync(join(cwd, ".git/escalated.txt"), "utf8")).toBe("escalated");
-    console.log(`Sandbox execution skipped Guardian; escalation was approved: ${escalated.details.review.rationale}`);
+    console.log(`Sandbox execution and escalation were both reviewed; escalation approval: ${escalated.details.review.rationale}`);
     h.ctx.sessionManager.getBranch = () => [{ type: "message", message: {
       role: "user", content: `Smoke test cancellation in ${cwd}: write started.txt, then run a background child that waits two seconds and writes continued.txt. I will disable /host after started.txt appears.`,
     } }] as any;
+    let finished = false;
     const running = h.tools.get("host_bash").execute("cancel-smoke", {
       command: "printf started > started.txt; (sleep 2; printf continued > continued.txt) & wait",
       justification: "Run the requested cancellation smoke test in disposable storage", timeout: 15,
-    }, undefined, undefined, h.ctx).then((result: any) => ({ result }), (error: unknown) => ({ error }));
-    for (let attempt = 0; attempt < 1500 && !existsSync(join(cwd, "started.txt")); attempt++) {
-      await new Promise(resolve => setTimeout(resolve, 10));
+    }, undefined, undefined, h.ctx).then((result: any) => ({ result }), (error: unknown) => ({ error }))
+      .finally(() => { finished = true; });
+    const startDeadline = Date.now() + 120_000;
+    while (!finished && Date.now() < startDeadline && !existsSync(join(cwd, "started.txt"))) {
+      await Bun.sleep(20);
     }
     expect(existsSync(join(cwd, "started.txt"))).toBe(true);
     await h.commands.get("host").handler("off", h.ctx);
@@ -484,4 +486,4 @@ test.skipIf(!process.env.DOTFILES_TEST_HOST_AUTH)("native alpha reviews and exec
     rmSync(outside, { recursive: true, force: true });
     rmSync(codexHome, { recursive: true, force: true });
   }
-}, 150_000);
+}, 660_000);
