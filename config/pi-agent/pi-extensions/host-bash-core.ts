@@ -125,16 +125,16 @@ export async function reviewedHostCommand(rpc: Rpc, history: Item[], input: Host
       sandbox_permissions: permissions, ...(input.justification ? { justification: input.justification } : {}),
     }),
   };
+  const executionEnvironment = escalated
+    ? "on the host without the workspace sandbox"
+    : "on the host inside Codex's workspace sandbox";
   // Guardian's transcript drops ordinary developer messages. This is adapter
   // context, not a user instruction or an approval.
   const executionContext = {
     type: "message", role: "assistant",
     content: [{
       type: "output_text",
-      text: "Pi host_bash adapter context: The exec_command submitted for this review "
-        + (escalated
-          ? "would run on the host without the workspace sandbox, not in the VM guest."
-          : "would run on the host inside Codex's workspace sandbox, not in the VM guest."),
+      text: `Pi host_bash adapter context: The exec_command submitted for this review would run ${executionEnvironment}, not in the VM guest.`,
     }],
   };
   await rpc.request("thread/inject_items", { threadId, items: [...history, executionContext] });
@@ -144,7 +144,7 @@ export async function reviewedHostCommand(rpc: Rpc, history: Item[], input: Host
     throw new Error("Guardian returned an invalid command assessment");
   }
   if (assessment.outcome !== "allow") {
-    throw new Error(`Guardian did not approve this command: ${assessment.rationale}`);
+    throw new Error(`Guardian did not approve this command: ${assessment.rationale}\nRequested execution: ${executionEnvironment}. The command did not run.`);
   }
   const result = await rpc.request("command/exec", {
     command: ["/bin/bash", "-c", command], cwd: input.workspace,

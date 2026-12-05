@@ -139,6 +139,18 @@ test("denial, malformed review and wrong call identity never execute", async () 
   }
 });
 
+test("a Guardian denial reports the requested host environment and does not execute", async () => {
+  for (const [permissions, environment] of [
+    ["use_default", "on the host inside Codex's workspace sandbox"],
+    ["require_escalated", "on the host without the workspace sandbox"],
+  ] as const) {
+    const rpc = reviewer({ outcome: "deny", rationale: "Not authorized" });
+    await expect(reviewedHostCommand(rpc, [], { ...command, sandbox_permissions: permissions }))
+      .rejects.toThrow(`Guardian did not approve this command: Not authorized\nRequested execution: ${environment}. The command did not run.`);
+    expect(rpc.requests.some(r => r.method === "command/exec")).toBe(false);
+  }
+});
+
 test("missing experimental API fails closed on installed stable versions", async () => {
   const rpc = reviewer(null);
   const request = rpc.request.bind(rpc);

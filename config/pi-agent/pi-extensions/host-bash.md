@@ -24,6 +24,7 @@ The failed attempt must provide evidence that broader access would resolve a san
 The required `justification` describes the failed attempt, the restriction, and why the task needs broader host access.
 Ordinary command errors do not justify escalation.
 Policy or Guardian denial stops the operation; native exec policy rejects forbidden commands before invoking Guardian.
+A Guardian denial reports where the command would have run and whether it would have kept the workspace sandbox.
 Paths refer to the host; the default directory is Pi's host working directory.
 The writable workspace is selected when `/host` is enabled and inherited by managed children; selecting another `cwd` does not grant write access there.
 Guest write permissions, including the launcher dotfiles exception, do not apply to host commands.
