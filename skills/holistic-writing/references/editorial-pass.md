@@ -165,6 +165,11 @@ Skim headings and read changed sections independently: can readers still find th
 Check terms, numbers, examples, and single or composed cases for consistency.
 For instructions, can the reader act without inventing policy?
 
+Read the title, summary, headings, captions, and verdict labels without their supporting paragraphs.
+Do they tell the same story at the same strength as the full text?
+If a condition changes what the reader may conclude, put it in the claim they’ll see first.
+When you revise a conclusion, check the other places that state or imply it.
+
 Support the judgment with representative passages and sustained patterns, not an edit tally.
 Apply the same standard to writing and reviewing: recoverable meaning does not make prose worth following.
 Name remaining reading problems even when the revision improves the whole.
