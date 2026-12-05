@@ -125,7 +125,19 @@ export async function reviewedHostCommand(rpc: Rpc, history: Item[], input: Host
       sandbox_permissions: permissions, ...(input.justification ? { justification: input.justification } : {}),
     }),
   };
-  await rpc.request("thread/inject_items", { threadId, items: history });
+  // Guardian's transcript drops ordinary developer messages. This is adapter
+  // context, not a user instruction or an approval.
+  const executionContext = {
+    type: "message", role: "assistant",
+    content: [{
+      type: "output_text",
+      text: "Pi host_bash adapter context: The exec_command submitted for this review "
+        + (escalated
+          ? "would run on the host without the workspace sandbox, not in the VM guest."
+          : "would run on the host inside Codex's workspace sandbox, not in the VM guest."),
+    }],
+  };
+  await rpc.request("thread/inject_items", { threadId, items: [...history, executionContext] });
   const review = await rpc.request("thread/guardianReview", { threadId, toolCall }, { timeoutMs: 110_000 });
   const assessment = review?.assessment;
   if (review?.callId !== callId || typeof assessment?.rationale !== "string") {

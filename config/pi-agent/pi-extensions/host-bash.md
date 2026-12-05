@@ -45,6 +45,7 @@ Only managed children consume that inherited selection; ordinary root sessions s
 Each call starts its own Codex app-server and ephemeral review thread.
 Pi supplies the active branch's user and assistant text, tool arguments, and text results; it omits thinking and binary attachments.
 Summaries and extension messages remain assistant context rather than becoming new user authorization.
+The adapter adds a note identifying the pending command as host execution and stating whether it retains the workspace sandbox.
 Each host command sends that conversation context to the Codex reviewer, even when Pi uses another model provider.
 Codex uses its existing authentication and configuration; review or authentication failures prevent execution.
 

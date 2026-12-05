@@ -46,7 +46,11 @@ test("reviews exact command, cwd and shell before executing without another codi
   expect(rpc.requests[0].params).toMatchObject({ ephemeral: true, approvalsReviewer: "auto_review", approvalPolicy: "on-request" });
   expect(rpc.requests[0].params.config).toEqual({ "features.hooks": false });
   const items = rpc.requests.find(r => r.method === "thread/inject_items")!.params.items;
-  expect(items).toEqual(history);
+  expect(items.slice(0, -1)).toEqual(history);
+  expect(items.at(-1)).toMatchObject({
+    type: "message", role: "assistant",
+    content: [{ type: "output_text", text: expect.stringContaining("without the workspace sandbox") }],
+  });
   const { threadId, toolCall } = rpc.requests.find(r => r.method === "thread/guardianReview")!.params;
   expect(threadId).toBe("native-thread");
   expect(toolCall).toMatchObject({ type: "function_call", name: "exec_command", call_id: expect.any(String) });
@@ -67,6 +71,11 @@ test("an approved default command retains the selected sandbox", async () => {
   expect(result.review.outcome).toBe("allow");
   const { toolCall } = rpc.requests.find(r => r.method === "thread/guardianReview")!.params;
   expect(JSON.parse(toolCall.arguments).sandbox_permissions).toBe("use_default");
+  const { items } = rpc.requests.find(r => r.method === "thread/inject_items")!.params;
+  expect(items).toEqual([{
+    type: "message", role: "assistant",
+    content: [{ type: "output_text", text: expect.stringContaining("on the host inside Codex's workspace sandbox, not in the VM guest") }],
+  }]);
   expect(rpc.requests[0].params.permissions).toBe(":workspace");
   const execution = rpc.requests.at(-1)!.params;
   expect(execution.permissionProfile).toBe("selected-sandbox");
