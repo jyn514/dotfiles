@@ -82,6 +82,13 @@ A check can reveal part of the causal path or distinguish explanations about it.
 Causal identification depends on which explanations a comparison separates.
 When you have candidate explanations, keep a small set fitting the event, including faulty premises or measurements.
 For that set, identify each serious candidate's cheapest contradicting observation, then choose an available check separating the leading explanations.
+Say which outcomes would distinguish the candidates before running the check.
+A candidate's ability to explain the symptom that prompted it does not distinguish it from another candidate that explains the same symptom; look for a consequence on which they differ.
+For example, a stale cache hit and a worker still using old configuration can both serve the old value.
+Compare the same logical read on the same worker, verifying whether the lookup that could supply the response hit or missed.
+Keep the worker's active configuration fixed.
+If only the hit serves the old value, the worker using old configuration alone does not explain the difference.
+If the miss also serves the old value, a stale hit cannot explain that response.
 Leave unrelated defects separate.
 Use [work-selection](../work-selection/SKILL.md) before another substantive diagnostic round.
 
@@ -132,11 +139,16 @@ Retain failed experiments and inspect their failures before replacing the setup.
 ## Finish at the strongest supported conclusion
 
 Report the failure, explanations eliminated within tested scope, and remaining discriminating evidence.
+Put the scope in the verdict: name the mechanism, conditions, or range the result actually excludes.
+For example, “a stale cache hit cannot explain this verified miss” does not rule out caching elsewhere or in the original incident.
+If the check could not distinguish the remaining candidates, say what it established and what would separate them.
 Separate observations, textual reasoning, and untested hypotheses.
 Distinguish reproduced cause, supported but unconfirmed mechanism, current success with historical cause unresolved, and insufficient evidence.
 Withdraw contradicted claims and reassess the next action.
 After an authorized fix or workaround, re-check the original symptom; if it persists, demote the cause and reopen the explanation.
 Partial improvement can identify a contributor without explaining the incident.
+
+When a reader needs to follow several competing explanations or conditional tests, see [Explaining a debugging investigation](references/explaining-an-investigation.md) for ways to show the reasoning without replaying the investigation.
 
 When historical request, state, or timing is irrecoverable, stop trying to prove it from later success.
 Preserve useful findings in the established tracker and identify the smallest capture needed on recurrence.
