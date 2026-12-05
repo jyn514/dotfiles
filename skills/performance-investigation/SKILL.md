@@ -37,6 +37,11 @@ Archives or non-test suffixes are fallbacks; preserve original paths and bytes f
 
 ## Locate the active work
 
+If a phase may dominate and its default output does not identify active work, make progress visible on the first diagnostic run.
+Use native verbose output if it identifies the current case or stage; otherwise log timestamped starts as well as completions.
+Check that the capture shows starts as they happen, not only after a buffered line or the process finishes.
+If this changes the measured run, keep its diagnostic results separate from the uninstrumented timing.
+
 When a command exceeds its expected duration or stays unexpectedly silent for 30 seconds:
 
 1. Save elapsed time, output, and process trees in the evidence directory; shell timestamps suffice without a portable timing tool.
