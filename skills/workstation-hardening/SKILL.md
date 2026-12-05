@@ -152,6 +152,18 @@ Check the current boot loader and artifact layout before choosing the enrollment
 If the attacker can open firmware setup, decide separately whether Secure Boot must also be hard to disable.
 That may require a firmware admin password and external-boot restrictions.
 
+### A launcher needs to migrate an encrypted credential to a new hardware key
+
+Keep the old ciphertext, its matching identity file, and the key that decrypts it usable for rollback until the launcher completes a fresh authenticated request with the installed replacement pair.
+Confirm the destination slot is unused before generating a key. Test the new identity with dummy data before decrypting the real credential.
+
+When the tool supports encrypting to a public recipient, use it for the encryption side of a streaming conversion. Passing an identity instead can make encryption open the same token that decryption is using, even when the keys occupy different slots.
+Keep plaintext out of files and terminal output. Check both exit statuses before trusting the staged ciphertext: encryption can succeed on empty or partial input after decryption fails.
+Verify that the staged file uses the intended encryption and that the new key decrypts it before cutover. If the launcher reads two separate files, do not run it with only one replaced.
+
+Re-encryption protects the new ciphertext, not copies of the old ciphertext. If the plaintext is a revocable credential and an old copy may be exposed, decide separately whether to rotate it. Verify the replacement works before revoking the old credential when both can coexist.
+Do not erase the old hardware key until you know which other ciphertext still depends on it.
+
 ## Finish
 
 Report the observed facts, the chosen control, the effective state, the remaining exposure, and any recovery step the user still needs.
