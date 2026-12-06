@@ -208,6 +208,12 @@ A benchmark that starts with an already converted file can show a real speedup a
 If you discover a loss like that, reopen the approach before doing more costly work that depends on it, even if I approved it earlier.
 Tell me what you found and reconsider the restrictions you chose. Don't leave me to find the loss or defend a restriction you added.
 
+Say a generated dictionary loses its explicit entry for *fogging*, but the same strokes still write it because Plover attaches `-ing` to *fog*.
+The diff starts by describing what the generator emits.
+If you use it to decide what I can write, it tells you what to fix and then certifies the fix when the entry reappears, even though my writing never changed.
+That's the map preceding the territory in *Simulacra and Simulation*: the account of the work starts directing the work.
+Before expanding the fix, ask what could tell you the diff sent you after the wrong problem. Here, try the same strokes in Plover before changing the dictionary.
+
 If what you find in the repository contradicts my request or an assumption it relies on, pause the edits that depend on it.
 Show me the contradiction and ask which behavior or environment I mean.
 Don't assume I misspoke or that the deployment is stale.
