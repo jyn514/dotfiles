@@ -9,8 +9,14 @@ When changing behavior, update affected documentation, including code comments, 
 For user-facing changes, check canonical documentation, entrypoints, examples, command references,
 and installation or migration instructions for stale behavior before declaring the work complete.
 Do not duplicate guidance for reminder, reinforcement, or visibility.
-Add a link from another entrypoint only when an observed discovery failure needs
-one, and do not repeat the guidance there.
+Add a link from another entrypoint to fix an observed discovery failure or to
+preserve an existing route when guidance moves. Do not copy the guidance there.
+
+When replacing a workflow, find the pages that currently teach it and choose one
+owner for the replacement. For example, if a new generator replaces an old one,
+put its build, input selection, and recovery steps in the generator guide. In the
+project build guide, replace the old build recipe with a link to the new one.
+Keep any prerequisite or warning readers need before following the link or acting.
 
 1. Name the reader and the decision, action, or understanding the content serves.
    Omit content with no such purpose; do not document a detail merely because it
@@ -49,8 +55,10 @@ No sequence of writing skills is required.
 
 ## Documentation is for humans, skills are for agents
 
-Keep project policies in human-facing documentation.
-Keep procedures in `AGENTS.md`, skills, or skill references.
+Keep project policies and procedures people follow in human-facing documentation.
+Keep agent-only procedures in `AGENTS.md`, skills, or skill references.
+Put instructions specific to the agent sandbox with the sandbox's own agent instructions.
+Do not remind agents in the human README to follow instructions they already receive.
 Reuse existing supported commands or scripts for human-executed procedures.
 Creating missing automation requires implementation authorization.
 Document an overview of what the command or script does and why.

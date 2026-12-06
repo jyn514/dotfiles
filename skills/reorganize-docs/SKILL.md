@@ -123,7 +123,10 @@ Do not turn a historical decision into current policy without verifying that it 
 - Treat changed introductions, relative links, headings, and ownership statements as expected differences. Investigate unexplained omissions rather than automatically restoring old detail.
 - Read each common entrypoint alone first;
   confirm it still contains every rule needed to begin, decide, act safely, stop, and validate
-- Then follow its routers and judge whether conditionally needed material is easier to choose, not merely still reachable
+- Then follow its routers and judge whether conditionally needed material is easier to choose, not merely still reachable.
+  When work changes owners, follow the route to the new owner and check that it still owns the work.
+  Read the new record without the old page: can the next reader find the action, the evidence it depends on, and how to tell when the work is done?
+  A ticket may cite the retired checklist as history, but must not depend on it for instructions.
 - Run the smallest format-specific lint or compile check for every changed surface
 - Inspect the final diff for formatting-only churn and unrelated files
 - Obtain current-change review for broad, cross-boundary, or policy-ownership changes

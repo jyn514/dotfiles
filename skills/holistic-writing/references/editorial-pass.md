@@ -132,6 +132,9 @@ Compare reordering with deletion; supporting information may be useful once the 
 Make an aggressive deletion pass once the explanation works.
 Edit like you are a chainsaw-wielding maniac that just discovered the sentences are young adults who came to the lake at summer camp after sunset.
 Cut repeated claims, investigation narration, defensive qualifications, announcements, and paraphrases with no further purpose.
+Before telling readers they do not need something, ask what would lead them to think they do.
+“No Z3 required” introduces a concern if the current setup never mentions Z3.
+“Build the wheel; stop before installing it” is useful when the linked guide covers both and the check only needs the wheel file.
 Keep the request, concrete motivation, decisive evidence, and qualifications that change the conclusion or next action.
 Keep rationale, rejected alternatives, and examples that guide a future choice or prevent a likely mistake.
 Restore anything whose loss makes the reader reconstruct a necessary connection.
