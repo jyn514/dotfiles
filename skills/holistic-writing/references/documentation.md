@@ -39,6 +39,15 @@ Link to each concept's canonical owner instead of copying its procedure.
 Keep warnings about cost, destructive effects, and safety beside the affected actions.
 
 Follow the reader's route from its starting state through the task or lookup to the expected result.
+On the first skim, where can the reader tell which steps apply and what to do next?
+A guide can include every correct step and still make readers work too hard to find their own.
+In a task guide, order the steps around what readers want to do and what they already have, rather than the order in which the project's parts are built.
+
+For example, Cocoa's book preview needs only mdBook, but the full book check also needs a dictionary and runtime.
+Leading with wheel setup makes someone who only wants a preview sort through prerequisites for a different job.
+Put `mdbook serve` on the preview route and explain wheels on the check route.
+Likewise, someone who already has both Plover wheels should reach installation without reading the recipe for building them.
+
 Do prerequisites arrive before dependent actions and warnings before hazards?
 Are commands, examples, installation or migration instructions, and entrypoints current?
 Check supported versions, limitations, and unresolved decisions.
