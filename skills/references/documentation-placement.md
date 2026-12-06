@@ -25,6 +25,8 @@ one, and do not repeat the guidance there.
    - Code documentation: caller-facing purpose and usage contracts beside declarations;
      implementation rationale, algorithm summaries, and non-obvious constraints beside the relevant code.
      Keep operator instructions and guarantees between independently maintained components in their documentation.
+   - Put a TODO where the fix belongs. If a link is accurate but its target is incomplete, put the TODO in the target.
+     Put it beside the link only if the destination, label, or surrounding promise needs to change.
 4. Link to the owner from relevant entrypoints rather than copying its content.
    Keep safety constraints needed at the point of action; do not make a reader
    follow a link to discover that a command costs money or can destroy data.
