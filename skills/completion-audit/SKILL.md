@@ -1,6 +1,6 @@
 ---
 name: completion-audit
-description: Check whether a completed substantial owned change fulfills the original request, governing requirements, and acceptance conditions, using final-state evidence. Use after multi-component implementation, refactoring, or migration, or for an explicit completion-audit request. Map requirements to concrete final-state evidence and report unmet outcomes. Routine localized edits need diff review and native validation, not this audit. Not for standalone specification critique or a whole-spec conformance survey.
+description: Check whether a completed substantial owned change fulfills the original request, governing requirements, and acceptance conditions, using final-state evidence. Use after multi-component implementation, refactoring, or migration, or for an explicit completion-audit request. Also use the findings-only check before reporting completion of a substantial investigation when the requested verdict requires judgment beyond the collected results, such as identifying actual bugs from a list of mismatches. Map requirements to concrete final-state evidence and report unmet outcomes. Routine localized edits need diff review and native validation, not this audit. Not for standalone specification critique or a whole-spec conformance survey.
 ---
 
 # Completion audit
@@ -8,9 +8,17 @@ description: Check whether a completed substantial owned change fulfills the ori
 Apply the [shared actual-use judgment](~/.agents/shared.md#trace-a-proposed-change-through-actual-use) to connect final evidence to the promised outcome.
 A multi-component refactor or persisted-data migration needs this audit; a documented keybinding change needs diff review and native config validation.
 
-Audit after owned edits are complete, while the patch is uncommitted.
+For implementation work, audit after owned edits are complete, while the patch is uncommitted.
 Before then, identify required evidence from the request and governing specification without starting the audit.
 Use [Evidence standards](../references/review-evidence.md) to interpret checks; consulting them does not start an audit.
+
+## Findings-only check
+
+Before reporting completion, state the question asked, the question your evidence answers, and what remains undecided.
+An exhaustive comparison answers “which outputs differ from this reference?”
+If the request is “which outputs are wrong?”, use evidence that distinguishes errors from valid differences, or lead with the fact that the verdict is unfinished.
+If the request was just to list the differences, the comparison already answers it.
+Use this check on its own for findings-only work; skip the implementation audit and acceptance matrix below.
 
 ## Fix the acceptance scope
 
