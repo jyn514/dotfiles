@@ -43,6 +43,40 @@ if [ "$mode" = reload-systemd ] || [ "$mode" = reload-no-systemd ]; then
 	exit "$?"
 fi
 
+if [ "$mode" = tailscale-ssh ] \
+	|| [ "$mode" = tailscale-ssh-missing ] \
+	|| [ "$mode" = tailscale-ssh-unloaded ] \
+	|| [ "$mode" = tailscale-ssh-enable-failure ]
+then
+	exists() { [ "$1" = systemctl ]; }
+	installed_global_matches() {
+		record installed_global_matches "$@"
+		[ "$mode" != tailscale-ssh-missing ] || [ "$1" != global/sshd-tailscale.conf ]
+	}
+	systemctl() {
+		record systemctl "$@"
+		if [ "$1" = show ]; then
+			if [ "$mode" = tailscale-ssh-unloaded ] && [ "$4" = tailscale-ssh.target ]; then
+				printf 'error\n'
+			else
+				printf 'loaded\n'
+			fi
+		elif [ "$1" = enable ] && [ "$mode" = tailscale-ssh-enable-failure ]; then
+			return 19
+		fi
+	}
+	setup_tailscale_ssh
+	exit "$?"
+fi
+
+if [ "$mode" = install-tailscale-ssh ]; then
+	copy_globals() { record copy_globals "$@"; }
+	reload_systemd_after_globals() { record reload_systemd_after_globals; }
+	setup_tailscale_ssh() { record setup_tailscale_ssh; }
+	install_tailscale_ssh
+	exit "$?"
+fi
+
 if [ "$mode" = browser ] || [ "$mode" = browser-main ]; then
 	browser_group_present=${FIXTURE_BROWSER_GROUP_PRESENT:-0}
 	uname() { printf '%s\n' "${FIXTURE_BROWSER_OS:-Linux}"; }
@@ -78,6 +112,7 @@ if [ "$mode" = browser ] || [ "$mode" = browser-main ]; then
 		install_device() { :; }
 		copy_globals() { :; }
 		reload_systemd_after_globals() { :; }
+		setup_tailscale_ssh() { :; }
 		setup_pcscd() { :; }
 		remove_unwanted() { :; }
 		encrypt() { :; }

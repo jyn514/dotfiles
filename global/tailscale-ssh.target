@@ -1,0 +1,4 @@
+[Unit]
+Description=Tailscale-backed SSH is ready
+Wants=sshd.service
+

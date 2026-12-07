@@ -94,6 +94,12 @@ class SetupSudoTests(unittest.TestCase):
             text=True, capture_output=True, timeout=10,
         )
 
+    def run_tailscale_ssh(self, mode):
+        return subprocess.run(
+            self.command(mode), cwd=ROOT, env=self.environment,
+            text=True, capture_output=True, timeout=10,
+        )
+
     def run_browser(self, *, mode="browser", **environment):
         return subprocess.run(
             self.command(mode), cwd=ROOT, env=self.environment | environment,
@@ -288,6 +294,68 @@ class SetupSudoTests(unittest.TestCase):
         )
         self.assertNotIn(
             ["systemctl", "enable", "--now", "pcscd.socket"],
+            self.commands(),
+        )
+
+    def test_tailscale_ssh_starts_from_timer_instead_of_boot_target(self):
+        result = self.run_tailscale_ssh("tailscale-ssh")
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        commands = self.commands()
+        self.assertEqual(
+            [
+                ["installed_global_matches", "global/sshd-tailscale.conf",
+                 "/etc/systemd/system/sshd.service.d/override.conf"],
+                ["installed_global_matches", "global/tailscale-ssh.target",
+                 "/etc/systemd/system/tailscale-ssh.target"],
+                ["installed_global_matches", "global/tailscale-ssh.timer",
+                 "/etc/systemd/system/tailscale-ssh.timer"],
+            ],
+            commands[:3],
+        )
+        self.assertLess(
+            commands.index(["systemctl", "enable", "--now", "tailscale-ssh.timer"]),
+            commands.index(["systemctl", "disable", "tailscaled.service", "sshd.service"]),
+        )
+
+    def test_tailscale_ssh_keeps_existing_boot_state_when_units_are_missing(self):
+        result = self.run_tailscale_ssh("tailscale-ssh-missing")
+
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertNotIn("systemctl", [command[0] for command in self.commands()])
+
+    def test_tailscale_ssh_keeps_existing_boot_state_when_a_unit_does_not_load(self):
+        result = self.run_tailscale_ssh("tailscale-ssh-unloaded")
+
+        self.assertEqual(1, result.returncode, result.stderr)
+        commands = self.commands()
+        self.assertNotIn(
+            ["systemctl", "enable", "--now", "tailscale-ssh.timer"], commands,
+        )
+        self.assertNotIn(
+            ["systemctl", "disable", "tailscaled.service", "sshd.service"], commands,
+        )
+
+    def test_tailscale_ssh_keeps_direct_startup_when_enabling_timer_fails(self):
+        result = self.run_tailscale_ssh("tailscale-ssh-enable-failure")
+
+        self.assertEqual(19, result.returncode, result.stderr)
+        self.assertNotIn(
+            ["systemctl", "disable", "tailscaled.service", "sshd.service"],
+            self.commands(),
+        )
+
+    def test_tailscale_ssh_install_only_changes_its_owned_configuration(self):
+        result = self.run_tailscale_ssh("install-tailscale-ssh")
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(
+            [
+                ["copy_globals", "", "sshd-tailscale.conf"],
+                ["copy_globals", "", "tailscale-ssh.target"],
+                ["copy_globals", "", "tailscale-ssh.timer"],
+                ["setup_tailscale_ssh"],
+            ],
             self.commands(),
         )
 

@@ -195,6 +195,41 @@ reload_systemd_after_globals() {
 	fi
 }
 
+setup_tailscale_ssh() {
+	if ! exists systemctl; then
+		return
+	fi
+
+	if ! installed_global_matches global/sshd-tailscale.conf \
+		/etc/systemd/system/sshd.service.d/override.conf \
+		|| ! installed_global_matches global/tailscale-ssh.target \
+		/etc/systemd/system/tailscale-ssh.target \
+		|| ! installed_global_matches global/tailscale-ssh.timer \
+		/etc/systemd/system/tailscale-ssh.timer
+	then
+		echo "error: Tailscale-backed SSH configuration is not fully installed" >&2
+		return 1
+	fi
+
+	systemctl daemon-reload
+	for unit in sshd.service tailscale-ssh.target tailscale-ssh.timer; do
+		if [ "$(systemctl show --property=LoadState --value "$unit")" != loaded ]; then
+			echo "error: systemd could not load $unit" >&2
+			return 1
+		fi
+	done
+
+	systemctl enable --now tailscale-ssh.timer
+	systemctl disable tailscaled.service sshd.service
+}
+
+install_tailscale_ssh() {
+	copy_globals '' sshd-tailscale.conf
+	copy_globals '' tailscale-ssh.target
+	copy_globals '' tailscale-ssh.timer
+	setup_tailscale_ssh
+}
+
 encrypt() {
 	if fscrypt_supported; then
 		encrypt_home_dir
@@ -304,6 +339,7 @@ main() {
 	set +x
 	copy_globals ''
 	reload_systemd_after_globals
+	setup_tailscale_ssh
 	setup_pcscd
 	set -x
 

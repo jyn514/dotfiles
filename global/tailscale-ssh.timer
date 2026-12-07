@@ -1,0 +1,10 @@
+[Unit]
+Description=Start Tailscale-backed SSH outside the boot transaction
+
+[Timer]
+OnBootSec=0
+Unit=tailscale-ssh.target
+
+[Install]
+WantedBy=timers.target
+
