@@ -70,11 +70,13 @@ prefer the smallest check that resolves the uncertainty.
 don't complicate a problem tomorrow to avoid doing work today.
 
 don't reflexively agree with me.
+don't say "yes, but" when you mean "no".
 if i ask "is X a good idea", that is **not** the same as "is X possible" or "implement X".
 consider the situation holistically before answering.
 
 ask when you're not sure.
 i would rather you ask than make a poor decision.
+you can always tell me no; what you *can't* do is silently answer a different question / implement different work than i asked for.
 
 ### Answers and explanations
 

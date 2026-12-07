@@ -8,10 +8,12 @@ default-command = "log"
 pager.command = ["less"]
 # diff.tool=["difft", "--color=always", "$left", "$right"]
 diff-formatter= "delta"
-# delta is annoying: https://github.com/dandavison/delta/issues/1136
-diff-expected-exit-codes = [0, 1]
 diff-editor = ":builtin"
 merge-editor = "diffconflicts"
+
+[merge-tools.delta]
+# delta is annoying: https://github.com/dandavison/delta/issues/1136
+diff-expected-exit-codes= [0, 1]
 
 [merge-tools.moved]
 program = "sh"
@@ -84,6 +86,7 @@ tug = ["bookmark", "advance"]
 init = ["git", "init"]
 
 # new commands
+olp = ["util", "exec", "--", "jj-olp"]
 publish = ["util", "exec", "bash", "--", "-c", '''
 local_sha=$(jj log --no-graph -r @ -T commit_id) || exit
 printf 'refs/heads/jj-publish %s refs/heads/jj-publish %040d\n' "$local_sha" 0 |

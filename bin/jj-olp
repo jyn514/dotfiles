@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+file=$1
+jj op log --config 'revsets.short-prefixes="none()"' \
+          --op-diff --name-only --show-changes-in 'all()' \
+          --no-graph -T '"OP " ++ id.short() ++ " " ++ description.first_line() ++ " " ++ time.end().ago()' \
+  | awk -v file="$file" \
+      '/^OP / { op = $0; next }
+       $0 == file && op != "" { print op; op = "" }' \
+  | while read -r _ op description time; do
+       echo "OP $op $description $time"
+       jj diff --from "at_operation($op-, @)" --to "at_operation($op, @)" -- \
+          "$file"
+       echo
+     done | less

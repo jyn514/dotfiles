@@ -365,7 +365,19 @@ if first_run then
 				},
 			}
 		},
-		{ "chenxin-yan/footnote.nvim",          ft = "markdown", opts = {} },
+		{
+			"chenxin-yan/footnote.nvim",
+			ft = "markdown",
+			opts = {
+				keys = {
+					n = {
+						new_footnote = "",
+						organize_footnotes = "",
+						link_footnote = "",
+					}
+				}
+			}
+		},
 		{
 			'ymich9963/mdnotes.nvim',
 			ft = "markdown",
@@ -902,11 +914,16 @@ pickers.setup {
 		-- breaks horribly on rust :(
 		-- https://github.com/ibhagwan/fzf-lua/issues/2392#issuecomment-3418641875
 		--path_shorten = 2,
-		winopts = { preview = { winopts = {
-			wrap = true,
-			-- https://github.com/ibhagwan/fzf-lua/issues/2518#issuecomment-3764040980
-			--tabstop = 2,
-		} } },
+		winopts = {
+			preview = {
+				delay = 150,
+				winopts = {
+					wrap = true,
+					-- https://github.com/ibhagwan/fzf-lua/issues/2518#issuecomment-3764040980
+					--tabstop = 2,
+				}
+			}
+		},
 	},
 	files = {
 		-- file_icons = false,
