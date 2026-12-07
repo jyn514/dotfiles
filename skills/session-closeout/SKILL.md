@@ -64,6 +64,9 @@ For remaining work, distinguish:
 - **Recommended follow-up:** worthwhile but outside current authority or scope.
 - **Rejected:** considered and deliberately not recommended.
 
+When reconciling an existing issue, read its current description, not just the latest comment.
+If the description gives stale instructions or no longer reflects what remains, update it as part of closeout. Use comments for supporting evidence and rationale.
+
 Recommend only concrete work supported by the session.
 Prioritize wrong behavior, lost work, misleading validation, repeated operator error, and avoidable process cost over cosmetic polish.
 Do not manufacture suggestions to fill a list.
