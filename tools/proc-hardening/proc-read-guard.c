@@ -33,6 +33,12 @@ static void destroy_partial_skeleton(struct bpf_object_skeleton *skeleton)
 #define PROGRAM_NAME "proc_read_guard"
 #define YAMA_PTRACE_SCOPE "/proc/sys/kernel/yama/ptrace_scope"
 #define TRUSTED_READER_GROUP "onepassword"
+#define STEAM_GROUP "steam"
+
+struct group_config {
+	__u32 trusted_reader_gid;
+	__u32 steam_gid;
+};
 
 _Static_assert(offsetof(struct proc_read_guard_bpf__rodata, protected_uid) == 0,
 	       "protected_uid must remain the compatible recovery prefix");
@@ -142,30 +148,43 @@ static void release_link_reference(struct bpf_link *link)
 			strerror(-error));
 }
 
-static __u32 read_trusted_reader_gid(void)
+static __u32 resolve_optional_group(const char *name)
 {
 	struct group *group;
 
 	errno = 0;
-	group = getgrnam(TRUSTED_READER_GROUP);
+	group = getgrnam(name);
 	if (!group) {
 		if (errno != 0 && errno != ENOENT && errno != ESRCH)
 			fprintf(stderr, "proc-read-guard: cannot resolve %s: %s; "
-				"group exemption disabled\n", TRUSTED_READER_GROUP,
+				"group exemption disabled\n", name,
 				strerror(errno));
 		return UINT32_MAX;
 	}
+	/* The host service and its tokenless BPF load use the initial user
+	 * namespace. Its GIDs match the kernel kgid_t values in task creds,
+	 * even for tasks that see those groups renumbered in a user namespace.
+	 */
 	return (__u32)group->gr_gid;
 }
 
-static void configure_rodata(struct proc_read_guard_bpf *skel, __u32 uid,
-			     __u32 trusted_gid)
+static struct group_config resolve_groups(void)
 {
-	skel->rodata->protected_uid = uid;
-	skel->rodata->trusted_reader_gid = trusted_gid;
+	return (struct group_config) {
+		.trusted_reader_gid = resolve_optional_group(TRUSTED_READER_GROUP),
+		.steam_gid = resolve_optional_group(STEAM_GROUP),
+	};
 }
 
-static int read_expected_prog_tag(__u32 uid, __u32 trusted_gid,
+static void configure_rodata(struct proc_read_guard_bpf *skel, __u32 uid,
+			     const struct group_config *groups)
+{
+	skel->rodata->protected_uid = uid;
+	skel->rodata->trusted_reader_gid = groups->trusted_reader_gid;
+	skel->rodata->steam_gid = groups->steam_gid;
+}
+
+static int read_expected_prog_tag(__u32 uid, const struct group_config *groups,
 				  __u8 tag[BPF_TAG_SIZE])
 {
 	struct proc_read_guard_bpf *skel = NULL;
@@ -177,7 +196,7 @@ static int read_expected_prog_tag(__u32 uid, __u32 trusted_gid,
 	skel = proc_read_guard_bpf__open();
 	if (!skel)
 		return report_errno("open expected BPF skeleton", errno ? errno : ENOMEM);
-	configure_rodata(skel, uid, trusted_gid);
+	configure_rodata(skel, uid, groups);
 	error = proc_read_guard_bpf__load(skel);
 	if (error != 0) {
 		proc_read_guard_bpf__destroy(skel);
@@ -200,12 +219,6 @@ out:
 	return error;
 }
 
-enum link_validation_mode {
-	/* Keep recovery working when later builds grow rodata or add maps. */
-	LINK_VALIDATE_COMPATIBLE,
-	LINK_VALIDATE_CURRENT,
-};
-
 static bool map_name_has_rodata(const char name[BPF_OBJ_NAME_LEN])
 {
 	char map_name[BPF_OBJ_NAME_LEN + 1] = {};
@@ -214,8 +227,11 @@ static bool map_name_has_rodata(const char name[BPF_OBJ_NAME_LEN])
 	return strstr(map_name, ".rodata") != NULL;
 }
 
+/* Status supplies current group configuration. Reload and unload pass NULL
+ * to validate only the stable identity and UID prefix across builds.
+ */
 static int open_expected_link(const char *link_path, __u32 uid,
-			      enum link_validation_mode mode, __u32 trusted_gid,
+			      const struct group_config *groups,
 			      struct bpf_link **link_out, int *prog_fd_out)
 {
 	struct proc_read_guard_bpf__rodata rodata = {};
@@ -275,8 +291,7 @@ static int open_expected_link(const char *link_path, __u32 uid,
 	}
 	memcpy(pinned_tag, prog_info.tag, sizeof(pinned_tag));
 	map_count = prog_info.nr_map_ids;
-	if (map_count == 0 ||
-	    (mode == LINK_VALIDATE_CURRENT && map_count != 1)) {
+	if (map_count == 0 || (groups && map_count != 1)) {
 		error = report_unexpected_link(link_path, uid, "unexpected map count");
 		goto out;
 	}
@@ -325,14 +340,12 @@ static int open_expected_link(const char *link_path, __u32 uid,
 		if (map_info.type != BPF_MAP_TYPE_ARRAY ||
 		    map_info.key_size != sizeof(map_key) ||
 		    map_info.max_entries != 1 ||
-		    (mode == LINK_VALIDATE_CURRENT &&
-		     map_info.value_size != sizeof(rodata)) ||
-		    (mode == LINK_VALIDATE_COMPATIBLE &&
-		     map_info.value_size < sizeof(protected_uid))) {
+		    (groups && map_info.value_size != sizeof(rodata)) ||
+		    (!groups && map_info.value_size < sizeof(protected_uid))) {
 			error = report_unexpected_link(link_path, uid, "unexpected rodata map shape");
 			goto out;
 		}
-		if (mode == LINK_VALIDATE_CURRENT) {
+		if (groups) {
 			if (bpf_map_lookup_elem(map_fd, &map_key, &rodata) != 0) {
 				error = report_errno("read pinned BPF rodata map", errno);
 				goto out;
@@ -366,13 +379,18 @@ static int open_expected_link(const char *link_path, __u32 uid,
 			link_path, protected_uid, uid);
 		goto out;
 	}
-	if (mode == LINK_VALIDATE_CURRENT) {
-		if (rodata.trusted_reader_gid != trusted_gid) {
+	if (groups) {
+		if (rodata.trusted_reader_gid != groups->trusted_reader_gid) {
 			error = report_unexpected_link(link_path, uid,
 						       "trusted-reader group changed; reload required");
 			goto out;
 		}
-		if (read_expected_prog_tag(uid, trusted_gid, expected_tag) != 0)
+		if (rodata.steam_gid != groups->steam_gid) {
+			error = report_unexpected_link(link_path, uid,
+						       "Steam group changed; reload required");
+			goto out;
+		}
+		if (read_expected_prog_tag(uid, groups, expected_tag) != 0)
 			goto out;
 		if (memcmp(pinned_tag, expected_tag, sizeof(pinned_tag)) != 0) {
 			error = report_unexpected_link(link_path, uid,
@@ -453,8 +471,7 @@ static int remove_pending_link(const char *path, __u32 uid)
 
 	if (!path_exists(path))
 		return 0;
-	if (open_expected_link(path, uid, LINK_VALIDATE_COMPATIBLE,
-			       UINT32_MAX, &pending, NULL) != 0)
+	if (open_expected_link(path, uid, NULL, &pending, NULL) != 0)
 		return 1;
 	error = bpf_link__unpin(pending);
 	if (error != 0) {
@@ -471,7 +488,7 @@ static int load_guard(__u32 uid)
 	struct proc_read_guard_bpf *skel = NULL;
 	char uid_dir[PATH_MAX];
 	char link_path[PATH_MAX];
-	__u32 trusted_gid;
+	struct group_config groups;
 	int old_prog_fd = -1;
 	char pending_path[PATH_MAX];
 	int written;
@@ -479,7 +496,7 @@ static int load_guard(__u32 uid)
 
 	if (require_yama_scope_one() != 0)
 		return 1;
-	trusted_gid = read_trusted_reader_gid();
+	groups = resolve_groups();
 	if (!format_paths(uid, uid_dir, sizeof(uid_dir), link_path, sizeof(link_path))) {
 		fprintf(stderr, "proc-read-guard: pin path is too long\n");
 		return 1;
@@ -491,8 +508,7 @@ static int load_guard(__u32 uid)
 	}
 	/* If only the pending pin survived, publish it before attempting reload. */
 	if (!path_exists(link_path) && path_exists(pending_path)) {
-		if (open_expected_link(pending_path, uid, LINK_VALIDATE_COMPATIBLE,
-				       trusted_gid, &link, NULL) != 0)
+		if (open_expected_link(pending_path, uid, NULL, &link, NULL) != 0)
 			return 1;
 		if (rename(pending_path, link_path) != 0) {
 			int saved_errno = errno;
@@ -504,8 +520,7 @@ static int load_guard(__u32 uid)
 		link = NULL;
 	}
 	if (path_exists(link_path)) {
-		if (open_expected_link(link_path, uid, LINK_VALIDATE_COMPATIBLE,
-				       trusted_gid, &link, &old_prog_fd) != 0)
+		if (open_expected_link(link_path, uid, NULL, &link, &old_prog_fd) != 0)
 			return 1;
 		if (remove_pending_link(pending_path, uid) != 0) {
 			close_bpf_fd(old_prog_fd, "program fd");
@@ -520,7 +535,7 @@ static int load_guard(__u32 uid)
 			release_link_reference(link);
 			return report_errno("open BPF skeleton", open_error);
 		}
-		configure_rodata(skel, uid, trusted_gid);
+		configure_rodata(skel, uid, &groups);
 		error = proc_read_guard_bpf__load(skel);
 		if (error != 0) {
 			proc_read_guard_bpf__destroy(skel);
@@ -565,7 +580,7 @@ reload_out:
 	skel = proc_read_guard_bpf__open();
 	if (!skel)
 		return report_errno("open BPF skeleton", errno ? errno : ENOMEM);
-	configure_rodata(skel, uid, trusted_gid);
+	configure_rodata(skel, uid, &groups);
 	error = proc_read_guard_bpf__load(skel);
 	if (error != 0) {
 		proc_read_guard_bpf__destroy(skel);
@@ -619,8 +634,7 @@ static int unload_guard(__u32 uid)
 		remove_empty_directory(BPF_PIN_ROOT);
 		return 0;
 	}
-	if (open_expected_link(link_path, uid, LINK_VALIDATE_COMPATIBLE,
-			       UINT32_MAX, &link, NULL) != 0)
+	if (open_expected_link(link_path, uid, NULL, &link, NULL) != 0)
 		return 1;
 	if (remove_pending_link(pending_path, uid) != 0) {
 		release_link_reference(link);
@@ -640,13 +654,21 @@ static int unload_guard(__u32 uid)
 	return 0;
 }
 
+static void print_group_gid(__u32 gid)
+{
+	if (gid == UINT32_MAX)
+		printf("disabled");
+	else
+		printf("%u", gid);
+}
+
 static int status_guard(__u32 uid)
 {
 	struct bpf_link *link = NULL;
 	char uid_dir[PATH_MAX];
 	char link_path[PATH_MAX];
 	unsigned int scope;
-	__u32 trusted_gid;
+	struct group_config groups;
 	bool loaded;
 
 	if (!format_paths(uid, uid_dir, sizeof(uid_dir), link_path, sizeof(link_path))) {
@@ -655,21 +677,20 @@ static int status_guard(__u32 uid)
 	}
 	if (read_yama_scope(&scope) != 0)
 		return 1;
-	trusted_gid = read_trusted_reader_gid();
+	groups = resolve_groups();
 	loaded = path_exists(link_path);
 	if (loaded) {
-		if (open_expected_link(link_path, uid, LINK_VALIDATE_CURRENT,
-				       trusted_gid, &link, NULL) != 0)
+		if (open_expected_link(link_path, uid, &groups, &link, NULL) != 0)
 			return 1;
 		release_link_reference(link);
 	}
 	printf("proc-read-guard: uid=%u loaded=%s yama_ptrace_scope=%u pin=%s "
 	       "trusted_reader_group=%s trusted_reader_gid=",
 	       uid, loaded ? "yes" : "no", scope, link_path, TRUSTED_READER_GROUP);
-	if (trusted_gid == UINT32_MAX)
-		puts("disabled");
-	else
-		printf("%u\n", trusted_gid);
+	print_group_gid(groups.trusted_reader_gid);
+	printf(" steam_group=%s steam_gid=", STEAM_GROUP);
+	print_group_gid(groups.steam_gid);
+	putchar('\n');
 	return loaded && scope == 1 ? 0 : 1;
 }
 

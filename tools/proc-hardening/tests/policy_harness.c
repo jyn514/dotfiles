@@ -11,11 +11,12 @@
 #undef const
 
 struct task_struct *test_current;
+void *test_failed_read;
 
 static void task_init(struct task_struct *task, struct cred *cred, int tgid,
                       struct task_struct *parent)
 {
-    task->cred = cred;
+    task->cred = task->real_cred = cred;
     task->tgid = tgid;
     task->group_leader = task;
     task->real_parent = parent;
@@ -26,7 +27,7 @@ int main(int argc, char **argv)
     static struct cred reader = {
         .uid = {1000}, .gid = {42}, .egid = {42}, .sgid = {42}, .fsgid = {42},
     };
-    static struct cred other, root_cred;
+    static struct cred other, root_cred, overridden;
     static struct task_struct root, common, current, target, thread;
     static struct task_struct chain[34];
     struct task_struct *subject = &target;
@@ -77,6 +78,41 @@ int main(int argc, char **argv)
     } else if (!strcmp(scenario, "prior-denial")) {
         reader.sgid.val = 1001;
         earlier_result = -13;
+    } else if (!strcmp(scenario, "steam")) {
+        if (argc != 3)
+            return 2;
+        steam_gid = 1002;
+        /* The launcher sets a supplementary group; match the actual path. */
+        groups = calloc(1, sizeof(*groups) + sizeof(kgid_t));
+        if (!groups)
+            return 3;
+        groups->ngroups = 1;
+        groups->gid[0].val = steam_gid;
+        if (strcmp(argv[2], "target-only") != 0)
+            reader.group_info = groups;
+        if (strcmp(argv[2], "reader-only") != 0)
+            other.group_info = groups;
+        if (!strcmp(argv[2], "disabled")) {
+            steam_gid = (__u32)-1;
+            reader.gid.val = other.gid.val = steam_gid;
+        } else if (!strcmp(argv[2], "prior-denial")) {
+            earlier_result = -13;
+        } else if (!strcmp(argv[2], "fscreds")) {
+            access_mode |= 8;
+        } else if (!strcmp(argv[2], "subjective-target-only")) {
+            overridden = other;
+            target.cred = &overridden;
+            other.group_info = NULL;
+        } else if (!strcmp(argv[2], "invalid-count")) {
+            groups->ngroups = 65537;
+        } else if (!strcmp(argv[2], "failed-read")) {
+            steam_gid = reader.gid.val = 0;
+            test_failed_read = &other.gid.val;
+        } else if (strcmp(argv[2], "both") && strcmp(argv[2], "reader-only") &&
+                   strcmp(argv[2], "target-only")) {
+            free(groups);
+            return 2;
+        }
     } else if (!strcmp(scenario, "attach")) {
         access_mode = 2;
     } else if (!strcmp(scenario, "read-fscreds")) {

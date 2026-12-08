@@ -17,6 +17,15 @@ exemption, and it does not override denials from other security modules.
 This permits 1Password's native connector to verify the browser through
 `/proc/$pid/exe` without letting ordinary same-uid processes read live secrets.
 
+The optional `steam` group works differently: the guard allows the extra read
+only when both the reader and the target hold the group.
+Reserve this group for Steam and its helpers.
+The loader resolves it at load time; if the group does not exist, the exception is disabled.
+Steam launches `lsof` to identify the process at the other end of its UI's
+local connection; `lsof` is a separate process and is not the UI's ancestor.
+Without the exception, the guard can cause Steam to reject that connection
+repeatedly even though Steam and its web helper are still running.
+
 The [design](design.typ) records the threat model and why this uses a BPF LSM
 instead of `hidepid`, AppArmor, or a target-only SELinux policy.
 
@@ -174,6 +183,57 @@ The new launch path does not use that account; setup leaves the account and its 
 Retire that data only after deciding it is no longer needed.
 Keep the `browser` group when retiring the account: the active supplementary-group services and profile storage still use it.
 
+## Native Steam launch
+
+Steam can use the same socket-activated launcher as Glide, with its own
+supplementary `steam` group and the same home directory and game library as
+an ordinary launch.
+Do not add `steam` to the account or login session; the system service grants
+it to Steam and programs it starts.
+Programs that inherit the group, including games, can inspect other Steam
+processes under the same UID.
+The rule gives them no new access to applications outside the group.
+The launcher and Steam's game launch settings are available to the desktop
+user, so this group is not a way to identify trusted binaries or to keep other
+same-UID code out of the Steam group.
+
+Install native Steam first. From the dotfiles checkout, as the desktop user:
+
+```sh
+./setup private-desktop --steam
+```
+
+This prepares a Steam-only `install.fish` block; it does not install Glide or
+1Password or move game files.
+**Exit Steam before installing.** Steam can otherwise forward launch requests
+to the old process, which still lacks its supplementary group.
+Review the generated commands and paste them into Fish; do not run the file
+with sudo.
+The commands create the group, reload the guard, enable the Steam launch
+socket, and write a per-user override of the native Steam desktop entry.
+
+Launch Steam from the application menu or with `steam` on the dotfiles PATH,
+not the native `/usr/bin/steam` path, and open the Library.
+Launch a game, then open a `steam://` URI from the desktop to check the normal
+launch routes.
+Check the supplementary group on the running client, web helper, and game,
+and check that unrelated same-UID processes still cannot read their `/proc`
+links (and that a Steam-group reader cannot read an unrelated peer).
+
+If the guard reload fails, the previous rule stays attached and the install
+block stops before it enables the Steam socket.
+Inspect the guard unit's journal before retrying.
+Do not stop the guard to retry: this also stops the private desktop services.
+
+To remove the Steam launcher, exit Steam and disable its
+`private-desktop-UID-steam.socket` unit.
+Remove that unit and its matching `private-desktop-UID-steam@.service` file
+from `/etc/systemd/system/` and run `systemctl daemon-reload`.
+Remove the generated `steam.desktop` override from your user applications
+directory to restore the native entry.
+To remove the `/proc` exception too, delete the dedicated `steam` group once no
+processes hold it, then reload `proc-read-guard@UID.service` without stopping it.
+
 ## Policy tests
 
 From the repository root:
@@ -183,9 +243,9 @@ dev/test-environment python3 tools/proc-hardening/tests/policy_test.py
 ```
 
 These compile the actual policy as native C with test-only kernel-access shims.
-They check group credentials and supplementary membership, unchanged parent and
-sibling behavior, and preservation of prior security denials.
-They do not replace kernel-verifier acceptance or a fresh live 1Password connection.
+They check the 1Password reader exemption, the two-sided Steam group rule,
+unchanged parent and sibling behavior, and preservation of prior security denials.
+They do not replace kernel-verifier acceptance or live application checks.
 
 The native skeleton regressions need the build dependencies and host BTF, but
 not root:

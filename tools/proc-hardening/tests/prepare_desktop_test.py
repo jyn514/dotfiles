@@ -1,4 +1,5 @@
 """Exercise portable preparation and native moves only in disposable directories."""
+import grp
 import json
 import os
 from pathlib import Path
@@ -182,6 +183,50 @@ class PreparationTests(unittest.TestCase):
         self.assertNotIn("1000", service)
         self.assertIn(setup.fish_quote(self.stage / "desktop.py"), content)
         self.assertNotIn("/var/lib/browser", content)
+        self.assertNotIn("steam", content)
+
+    def test_steam_preparation_only_installs_its_launcher_after_reloading_guard(self):
+        loader = self.root / "guard-loader"
+        loader.write_bytes(b"guard snapshot fixture")
+        account = pwd.struct_passwd(("fixture", "x", 4321, 8765, "", str(self.home), "/bin/fish"))
+        self.storage.mkdir()  # Steam must not inspect or migrate Glide storage.
+        with patch.object(setup.shutil, "which", return_value=None):
+            commands, description = setup.prepare(account, self.stage, loader, self.storage, steam=True)
+        self.assertIn("normal HOME and library", description)
+        content = commands.read_text()
+        self.assertIn("/usr/bin/groupadd --force --system steam", content)
+        self.assertIn("not /usr/bin/pgrep -a -u 4321 -x steam", content)
+        self.assertIn("not /usr/bin/pgrep -a -u 4321 -x steamwebhelper", content)
+        self.assertIn("/usr/local/libexec/dotfiles-private-steam", content)
+        self.assertNotIn("/usr/local/libexec/dotfiles-private-desktop", content)
+        self.assertNotIn("glide", content)
+        self.assertNotIn("1password", content)
+        self.assertNotIn("usermod", content)
+        self.assertLess(content.index("groupadd"), content.index("reload-or-restart proc-read-guard@4321.service"))
+        self.assertLess(content.index("reload-or-restart"), content.index("enable --now private-desktop-4321-steam.socket"))
+        self.assertLess(content.index("enable --now"), content.index("--private-desktop-steam"))
+        self.assertEqual({"private-desktop-4321-steam.socket", "private-desktop-4321-steam@.service"},
+                         {path.name for path in self.stage.glob("private-desktop-*")})
+
+    @unittest.skipUnless(shutil.which("systemd-analyze"), "systemd is needed for unit verification")
+    def test_systemd_verifies_steam_socket_and_worker_pair(self):
+        root = self.root / "systemd-root"
+        units = root / "etc/systemd/system"
+        units.mkdir(parents=True)
+        for path in ("usr/bin/python3", "usr/local/libexec/dotfiles-private-steam", "usr/local/libexec/proc-read-guard"):
+            executable = root / path
+            executable.parent.mkdir(parents=True, exist_ok=True)
+            executable.touch(mode=0o755)
+        for target in ("basic", "sysinit", "sockets", "shutdown"):
+            (units / f"{target}.target").write_text("[Unit]\nDefaultDependencies=no\n")
+        (units / "proc-read-guard@.service").write_bytes((SOURCE / "proc-read-guard@.service").read_bytes())
+        names = desktop.render_units(4321, 8765, ("steam",))
+        for name, content in names.items():
+            (units / name).write_text(content)
+        result = subprocess.run(["systemd-analyze", "verify", "--man=no", "--generators=no", f"--root={root}", *names],
+                                text=True, capture_output=True, timeout=10)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertEqual("", result.stderr)
 
     def test_setup_command_dispatches_without_privilege_or_profile_mutation(self):
         binaries = self.root / "bin"
@@ -191,12 +236,12 @@ class PreparationTests(unittest.TestCase):
         log = self.root / "dispatch.json"
         env = dict(os.environ, HOME=str(self.home), PATH=f"{binaries}:{os.defpath}",
                    PRIVATE_DESKTOP_SETUP_LOG=str(log), SETUP_NONINTERACTIVE="1")
-        for option in ("private-desktop", "13"):
-            with self.subTest(option=option):
-                result = subprocess.run(["sh", str(setup.ROOT / "setup"), option], env=env,
+        for option, args in (("private-desktop", []), ("13", []), ("private-desktop", ["--steam"])):
+            with self.subTest(option=option, args=args):
+                result = subprocess.run(["sh", str(setup.ROOT / "setup"), option, *args], env=env,
                                         text=True, capture_output=True, timeout=10)
                 self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-                self.assertEqual(["tools/proc-hardening/prepare_desktop.py"], json.loads(log.read_text()))
+                self.assertEqual(["tools/proc-hardening/prepare_desktop.py", *args], json.loads(log.read_text()))
         self.assertFalse(self.registry.exists())
 
     def test_preflight_checks_both_current_and_persistent_groups(self):
@@ -214,6 +259,37 @@ class PreparationTests(unittest.TestCase):
                 else:
                     with self.assertRaisesRegex(ValueError, "ordinary login"):
                         setup.preflight(self.account)
+
+    def test_steam_preflight_accepts_only_a_dedicated_group_and_only_checks_steam(self):
+        empty = grp.struct_group(("steam", "x", 2222, []))
+        member = grp.struct_group(("steam", "x", 2222, ["another-user"]))
+        alias = grp.struct_group(("onepassword", "x", 2222, []))
+        primary = pwd.struct_passwd(("another-user", "x", 2345, 2222, "", "/home/other", "/bin/sh"))
+        for group, accounts, current, other, error in (
+            (None, [], [], None, None),
+            (empty, [], [], None, None),
+            (member, [], [], None, "dedicated group"),
+            (empty, [primary], [], None, "dedicated group"),
+            (empty, [], [2222], None, "ordinary login"),
+            (empty, [], [], alias, "must not share a gid with onepassword"),
+        ):
+            groups = {name: info for name, info in (("steam", group), ("onepassword", other)) if info is not None}
+            with self.subTest(group=group, accounts=accounts, current=current, other=other), \
+                 patch.object(setup.os, "geteuid", return_value=1000), \
+                 patch.object(setup.os, "access", return_value=True) as access, \
+                 patch.object(setup.os, "getgroups", return_value=current), \
+                 patch.object(setup.os, "getgrouplist", return_value=[]), \
+                 patch.object(setup.pwd, "getpwall", return_value=accounts), \
+                 patch.object(setup.grp, "getgrnam", side_effect=groups.__getitem__), \
+                 patch.object(setup.subprocess, "run") as run:
+                if error is None:
+                    setup.preflight(self.account, steam=True)
+                    run.assert_called_once_with([*setup.desktop_refresh(True), "--dry-run"], check=True)
+                else:
+                    with self.assertRaisesRegex(ValueError, error):
+                        setup.preflight(self.account, steam=True)
+                    run.assert_not_called()
+                access.assert_called_once_with("/usr/bin/steam", os.X_OK)
 
     @unittest.skipUnless(shutil.which("fish"), "Fish is needed for native command-block parsing")
     def test_fish_argument_roundtrip_and_failure_stops_later_commands(self):

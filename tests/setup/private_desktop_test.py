@@ -28,7 +28,7 @@ class PrivateDesktopTests(unittest.TestCase):
         self.system.mkdir(parents=True)
         self.bin = self.root / "checkout/bin"
         self.bin.mkdir(parents=True)
-        for name in ("glide-bin", "1password"):
+        for name in ("glide-bin", "1password", "steam"):
             (self.bin / name).symlink_to(ROOT / "tests/setup/fixtures/xdg-open-recorder.py")
         self.environment = {
             "XDG_DATA_HOME": str(self.data), "XDG_CONFIG_HOME": str(self.config),
@@ -103,19 +103,71 @@ class PrivateDesktopTests(unittest.TestCase):
             setup.onepassword_desktop(False)
         self.assertEqual(original, target.read_text())
 
+    def test_steam_routes_package_desktop_actions_and_preserves_uri_defaults(self):
+        source = self.system / "steam.desktop"
+        native = (
+            "[Desktop Entry]\nName=Steam\nType=Application\nExec=/usr/bin/steam %U\n"
+            "MimeType=x-scheme-handler/steam;x-scheme-handler/steamlink;\n"
+            "DBusActivatable=true\nTryExec=/usr/bin/steam\nActions=Library;BigPicture;\n"
+            "[Desktop Action Library]\nName=Library\nExec=/usr/bin/steam steam://open/games\n"
+            "[Desktop Action BigPicture]\nName=Big Picture\nExec=steam steam://open/bigpicture\n"
+        )
+        source.write_text(native)
+        self.config.mkdir()
+        associations = self.config / "mimeapps.list"
+        defaults = "[Default Applications]\nx-scheme-handler/steam=steam.desktop\nx-scheme-handler/steamlink=custom.desktop\n"
+        associations.write_text(defaults)
+        setup.steam_desktop(True)
+        self.assertFalse(self.data.exists())
+        setup.steam_desktop(False)
+        destination = self.data / "applications/steam.desktop"
+        entry = self.entry(destination)
+        wrapper = str(self.bin / "steam")
+        expected = setup.desktop_exec_argument(wrapper)
+        self.assertEqual(expected + " %U", entry["Desktop Entry"]["Exec"])
+        self.assertEqual(wrapper, entry["Desktop Entry"]["TryExec"])
+        self.assertEqual("false", entry["Desktop Entry"]["DBusActivatable"])
+        self.assertEqual("Library;BigPicture;", entry["Desktop Entry"]["Actions"])
+        self.assertEqual("x-scheme-handler/steam;x-scheme-handler/steamlink;", entry["Desktop Entry"]["MimeType"])
+        self.assertEqual(expected + " steam://open/games", entry["Desktop Action Library"]["Exec"])
+        self.assertEqual(expected + " steam://open/bigpicture", entry["Desktop Action BigPicture"]["Exec"])
+        self.assertEqual(defaults, associations.read_text())
+        self.assertEqual(native, source.read_text())
+        source.write_text(native.replace("Name=Steam", "Name=Steam updated"))
+        setup.steam_desktop(False)
+        self.assertEqual("Steam updated", self.entry(destination)["Desktop Entry"]["Name"])
+        steam_override = destination.read_text()
+        setup.glide_desktop(False)
+        setup.onepassword_desktop(False)
+        self.assertEqual(steam_override, destination.read_text())
+
+    def test_steam_dry_run_rejects_unmanaged_override_or_unknown_native_action(self):
+        source = self.system / "steam.desktop"
+        source.write_text("[Desktop Entry]\nExec=/usr/bin/steam %U\n[Desktop Action Custom]\nExec=not-steam\n")
+        with self.assertRaisesRegex(RuntimeError, "unrecognized desktop command"):
+            setup.steam_desktop(True)
+        destination = self.data / "applications/steam.desktop"
+        self.assertFalse(destination.exists())
+        destination.parent.mkdir(parents=True)
+        original = "[Desktop Entry]\nExec=/custom/steam\n"
+        destination.write_text(original)
+        with self.assertRaisesRegex(RuntimeError, "unmanaged desktop entry"):
+            setup.steam_desktop(False)
+        self.assertEqual(original, destination.read_text())
+
     @unittest.skipUnless(shutil.which("gio"), "GIO is required for native desktop-entry consumption")
-    def test_gio_delivers_urls_to_both_wrappers_with_spaces_in_checkout_path(self):
+    def test_gio_delivers_urls_to_wrappers_with_spaces_in_checkout_path(self):
         for app, name, native, target_uri in (
             ("glide-bin", "glide-browser-bin.desktop", "/usr/bin/glide-bin %u", "https://example.invalid/a?b=1&c=2"),
             ("1password", "com.onepassword.OnePassword.desktop", "/opt/1Password/1password %U", "onepassword://open?vault=fixture"),
+            ("steam", "steam.desktop", "/usr/bin/steam %U", "steam://rungameid/620"),
         ):
             with self.subTest(app=app):
                 source = self.system / name
                 source.write_text(f"[Desktop Entry]\nName=Fixture\nType=Application\nExec={native}\n")
-                if app == "glide-bin":
-                    setup.glide_desktop(False)
-                else:
-                    setup.onepassword_desktop(False)
+                refresh = {"glide-bin": setup.glide_desktop, "1password": setup.onepassword_desktop,
+                           "steam": setup.steam_desktop}
+                refresh[app](False)
                 log = self.root / f"{app}.json"
                 environment = dict(os.environ, XDG_OPEN_TEST_LOG=str(log),
                                    DBUS_SESSION_BUS_ADDRESS="unix:path=/nonexistent-fixture-bus")

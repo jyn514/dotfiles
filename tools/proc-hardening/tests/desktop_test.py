@@ -1,5 +1,6 @@
 """Exercise the real Unix transport, stdio handoff, and fixed app boundary."""
 import array
+from dataclasses import replace
 import grp
 import importlib.util
 import json
@@ -61,6 +62,22 @@ class RequestTests(unittest.TestCase):
             root = pwd.struct_passwd(("root", "x", 0, 0, "", "/root", "/bin/sh"))
             with self.assertRaises(ValueError):
                 desktop.check_identity(application, root)
+
+    def test_steam_worker_rejects_inherited_browser_or_password_groups(self):
+        steam = desktop.APPLICATIONS["steam"]
+        account = pwd.struct_passwd(("desktop", "x", 4321, 8765, "", "/home/desktop", "/bin/fish"))
+        available = {name: grp.struct_group((name, "x", gid, []))
+                     for name, gid in (("steam", 2222), ("onepassword", 3333), ("browser", 4444))}
+        with patch.object(desktop.os, "getresuid", return_value=(4321,) * 3), \
+             patch.object(desktop.os, "getresgid", return_value=(8765,) * 3), \
+             patch.object(desktop.grp, "getgrnam", side_effect=available.__getitem__), \
+             patch.object(desktop.os, "getgroups", return_value=[8765, 2222]):
+            desktop.check_identity(steam, account)
+            for group in ("browser", "onepassword"):
+                with self.subTest(group=group), \
+                     patch.object(desktop.os, "getgroups", return_value=[8765, 2222, available[group].gr_gid]), \
+                     self.assertRaisesRegex(ValueError, f"must not have group {group}"):
+                    desktop.check_identity(steam, account)
 
     def test_onepassword_accepts_desktop_launches_but_rejects_executable_switches(self):
         app = desktop.APPLICATIONS["onepassword"]
@@ -133,6 +150,40 @@ class RequestTests(unittest.TestCase):
                     desktop.main()
                 self.assertNotIn("MOZ_APP_LAUNCHER", os.environ)
 
+    def test_steam_opt_in_depends_on_its_unit_not_another_installed_app(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            units = Path(temporary)
+            steam_worker = units / "not-installed-steam-worker"
+            with patch.object(desktop, "SYSTEM_UNIT_DIR", units), \
+                 patch.object(desktop, "STEAM_WORKER", steam_worker), \
+                 patch.object(sys, "argv", ["steam", "-silent", "steam://open/games"]), \
+                 patch.object(desktop.os, "getuid", return_value=4321), \
+                 patch.object(desktop.os, "execv", side_effect=SystemExit(0)) as execute:
+                (units / "private-desktop-4321-glide.socket").touch()
+                (units / "private-desktop-4322-steam.socket").touch()
+                with self.assertRaises(SystemExit):
+                    desktop.main()
+                execute.assert_called_once_with("/usr/bin/steam", ["/usr/bin/steam", "-silent", "steam://open/games"])
+                execute.reset_mock()
+                (units / "private-desktop-4321-steam.socket").touch()
+                # An opted-in account doesn't fall back when the worker or
+                # its runtime socket is unavailable.
+                execute.side_effect = FileNotFoundError
+                with self.assertRaises(FileNotFoundError):
+                    desktop.main()
+                execute.assert_called_once_with("/usr/bin/python3", ["/usr/bin/python3", "-I", str(steam_worker),
+                    "launch", "steam", "--", "-silent", "steam://open/games"])
+
+    def test_rendered_steam_service_is_opt_in_and_keeps_desktop_identity(self):
+        self.assertNotIn("private-desktop-4321-steam.socket", desktop.render_units(4321, 8765))
+        units = desktop.render_units(4321, 8765, ("steam",))
+        self.assertEqual({"private-desktop-4321-steam@.service", "private-desktop-4321-steam.socket"}, set(units))
+        service = units["private-desktop-4321-steam@.service"]
+        self.assertIn("User=4321\nGroup=8765\nSupplementaryGroups=steam\n", service)
+        self.assertIn("Requires=proc-read-guard@4321.service", service)
+        self.assertIn(" serve steam\n", service)
+        self.assertIn("SocketUser=4321\nSocketMode=0600", units["private-desktop-4321-steam.socket"])
+
     def test_rendered_service_follows_application_authority(self):
         application = desktop.Application("/synthetic/browser", "synthetic-group")
         with patch.dict(desktop.APPLICATIONS, {"glide": application}):
@@ -183,14 +234,16 @@ class TransportTests(unittest.TestCase):
         self.assertFalse(self.thread.is_alive(), "worker did not finish")
         self.assertEqual([], self.failures)
 
-    def client(self, *argv):
+    def client(self, *argv, app="glide"):
         # Explicitly remove ambient selectors; no real profile, bus or socket is used.
         env = {"PATH": "/usr/bin:/bin", "HOME": str(self.root), "LANG": "C.UTF-8",
                "WAYLAND_DISPLAY": "fixture-wayland", "LC_NUMERIC": "C",
                "MOZ_APP_LAUNCHER": "/home/desktop/bin/glide-bin",
+               "XDG_CONFIG_HOME": str(self.root / "custom config"), "STEAM_RUNTIME": "1",
+               "XDG_DATA_HOME": str(self.root / "custom data"),
                "PYTHONPATH": "/untrusted", "LD_LIBRARY_PATH": "/untrusted"}
         return subprocess.run(
-            [sys.executable, str(HERE / "desktop_client_fixture.py"), str(SOURCE), str(self.path), *argv],
+            [sys.executable, str(HERE / "desktop_client_fixture.py"), str(SOURCE), str(self.path), app, *argv],
             input="test input\n", text=True, capture_output=True, env=env, cwd=self.root, timeout=15,
         )
 
@@ -209,10 +262,27 @@ class TransportTests(unittest.TestCase):
         self.assertEqual("/home/desktop/bin/glide-bin", report["env"]["MOZ_APP_LAUNCHER"])
         self.assertNotIn("PYTHONPATH", report["env"])
         self.assertNotIn("LD_LIBRARY_PATH", report["env"])
+        self.assertNotIn("XDG_CONFIG_HOME", report["env"])
+        self.assertNotIn("STEAM_RUNTIME", report["env"])
         self.assertEqual([], report["sockets"])
         self.assertIn("fixture diagnostic", result.stderr)
         self.join_worker()
         self.assertEqual([0], self.results)
+
+    def test_steam_preserves_normal_home_config_and_cli_options_through_worker(self):
+        steam = replace(self.application, extra_environment=desktop.APPLICATIONS["steam"].extra_environment)
+        self.start_worker(steam)
+        argv = ["-silent", "-applaunch", "620", "two words", "steam://open/games"]
+        result = self.client(*argv, app="steam")
+        self.assertEqual(0, result.returncode, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(argv, report["argv"])
+        self.assertEqual(self.account.pw_dir, report["env"]["HOME"])
+        self.assertEqual(str(self.root / "custom config"), report["env"]["XDG_CONFIG_HOME"])
+        self.assertEqual(str(self.root / "custom data"), report["env"]["XDG_DATA_HOME"])
+        self.assertEqual("1", report["env"]["STEAM_RUNTIME"])
+        self.assertNotIn("LD_LIBRARY_PATH", report["env"])
+        self.assertNotIn("PYTHONPATH", report["env"])
 
     def test_cli_reports_app_exit_and_signal(self):
         for argument, expected in (("--failure", 7), ("--signal", 143)):

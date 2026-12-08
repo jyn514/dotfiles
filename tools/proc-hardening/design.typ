@@ -176,12 +176,16 @@ if caller's process leader appears in the target process leader's `real_parent` 
     allow
 if caller holds the configured onepassword group:
     allow
+if both caller and target hold the configured steam group:
+    allow
 deny with EPERM
 ```
 
-This blocks sibling `/proc/$pid/environ`, `/proc/$pid/maps`, and other read-class procfs inspection for readers without the trusted group.
-The exemption checks real, effective, saved, filesystem, and supplementary group credentials.
-It includes inherited group credentials and imposes no executable or target-ancestry requirement on trusted readers.
+This blocks sibling `/proc/$pid/environ`, `/proc/$pid/maps`, and other read-class procfs inspection outside these exceptions.
+The group checks include real, effective, saved, filesystem, and supplementary group credentials.
+The 1Password exemption imposes no executable or target-ancestry requirement on those readers.
+The Steam group allows Steam's `lsof` helper to identify web UI socket peers without granting it access to unrelated same-uid targets.
+Steam and its games can share this group; the exception does not isolate them from one another.
 Earlier security denials remain effective, and attach-class access stays with Yama.
 It keeps parent-to-child reads and post-hoc debugging for the normal shallow process trees on this host.
 The ancestry walk normalizes both sides to thread-group leaders before comparing, matching Yama's process-level semantics for multithreaded parents.
@@ -200,8 +204,8 @@ The setup path builds as the invoking user, snapshots the loader and unit bytes,
 That removes post-elevation checkout races, but it does not make an already-compromised uid a trusted build source before those bytes are snapshotted.
 A root-owned `proc-read-guard@UID.service` oneshot loads one program instance for one uid, pins the attached link at `/sys/fs/bpf/proc-read-guard/UID/link`, and exits.
 The loader resolves `%i` as the numeric uid and writes it into BPF `.rodata` before load.
-It also resolves the `onepassword` group and stores its numeric gid in `.rodata`.
-If that group is absent or lookup fails, the group exemption is disabled; lookup errors produce a warning while the ordinary guard remains available.
+It also resolves the `onepassword` and `steam` groups and stores their numeric gids in `.rodata`.
+If a group is absent or lookup fails, its exemption is disabled; lookup errors produce a warning while the ordinary guard remains available.
 The invalid kernel gid value disables the exemption, so gid zero remains distinguishable from a disabled configuration.
 Changing the group requires a reload to update an already-loaded rule.
 The loader refuses to attach unless `/proc/sys/kernel/yama/ptrace_scope` is `1`.
@@ -209,7 +213,7 @@ Changing that sysctl after load is unsupported because it weakens attach-class p
 `ExecStop` reopens and unpins that link, which detaches the program when the last reference disappears.
 When `load` sees an existing pin, it reopens that link, verifies the stable program identity and protected uid, loads the replacement program, and swaps the link with `BPF_LINK_UPDATE`.
 That keeps the old rule attached unless the new program is ready.
-`status` verifies the current program name, program type, program tag, exact rodata map shape, protected uid, and trusted-reader gid.
+`status` verifies the current program name, program type, program tag, exact rodata map shape, protected uid, and configured group gids.
 `unload` verifies the stable program identity, a compatible rodata prefix, and protected uid, but does not require the current build to load successfully first.
 The stable recovery contract is one `.rodata` array map whose first field remains `protected_uid`; later fields and unrelated maps may be added without making old pins impossible to remove.
 Multiple protected users use multiple service instances.

@@ -10,7 +10,7 @@ struct cred {
     struct group_info *group_info;
 };
 struct task_struct {
-    struct cred *cred;
+    struct cred *cred, *real_cred;
     int tgid;
     struct task_struct *real_parent, *group_leader;
 };

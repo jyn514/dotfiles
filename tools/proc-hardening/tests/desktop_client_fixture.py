@@ -8,6 +8,6 @@ module = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = module
 spec.loader.exec_module(module)
 try:
-    sys.exit(module.launch("fixture", sys.argv[3:], Path(sys.argv[2])))
+    sys.exit(module.launch(sys.argv[3], sys.argv[4:], Path(sys.argv[2])))
 except (OSError, ValueError) as error:
     sys.exit(f"private-desktop: {error}")

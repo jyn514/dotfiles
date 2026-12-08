@@ -62,6 +62,21 @@ class PolicyTests(unittest.TestCase):
     def test_read_mode_with_other_flags_still_uses_group_exemption(self):
         self.assertEqual(0, self.decision("read-fscreds"))
 
+    def test_steam_pair_requires_membership_on_both_sides(self):
+        for membership, expected in (("both", 0), ("reader-only", -1),
+                                     ("target-only", -1), ("fscreds", 0)):
+            with self.subTest(membership=membership):
+                self.assertEqual(expected, self.decision("steam", membership))
+
+    def test_steam_pair_respects_prior_denial(self):
+        self.assertEqual(-13, self.decision("steam", "prior-denial"))
+
+    def test_steam_pair_needs_configured_gid_and_readable_credentials(self):
+        for scenario in ("disabled", "invalid-count", "failed-read",
+                         "subjective-target-only"):
+            with self.subTest(scenario=scenario):
+                self.assertEqual(-1, self.decision("steam", scenario))
+
     def test_existing_allowed_cases_are_unchanged(self):
         for scenario in ("attach", "same-process", "parent-reader",
                          "threaded-parent-reader", "other-caller-uid",

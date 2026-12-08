@@ -26,6 +26,8 @@ import sys
 
 
 INSTALLED = Path("/usr/local/libexec/dotfiles-private-desktop")
+STEAM_WORKER = Path("/usr/local/libexec/dotfiles-private-steam")
+SYSTEM_UNIT_DIR = Path("/etc/systemd/system")
 PRIVATE_STORAGE = Path("/var/lib/glide-private")
 MAX_FRAME = 256 * 1024
 REQUEST_TIMEOUT = 10
@@ -46,28 +48,42 @@ class Application:
     group: str
     arguments: tuple[str, ...] = ()
     private_profiles: bool = False
+    extra_environment: frozenset[str] = frozenset()
 
 
 APPLICATIONS = {
     "glide": Application("/opt/glide-browser-bin/glide-bin", "browser", private_profiles=True),
     "onepassword": Application("/opt/1Password/1password", "onepassword"),
+    "steam": Application("/usr/bin/steam", "steam", extra_environment=frozenset({
+        "XDG_CONFIG_HOME", "STEAM_RUNTIME", "STEAM_RUNTIME_LOGGER",
+        "STEAM_RUNTIME_PREFER_HOST_LIBRARIES",
+    })),
 }
-ENTRYPOINTS = {"glide-bin": "glide", "1password": "onepassword"}
+DEFAULT_APPLICATIONS = ("glide", "onepassword")
+ENTRYPOINTS = {"glide-bin": "glide", "1password": "onepassword", "steam": "steam"}
 
 
 def socket_path(app: str, uid: int) -> Path:
     return Path(f"/run/dotfiles-private-desktop-{uid}/{app}.sock")
 
 
-def allowed_environment(name: str) -> bool:
-    return name in ENVIRONMENT or re.fullmatch(r"LC_[A-Z_]+", name) is not None
+def unit_name(app: str, uid: int) -> str:
+    return f"private-desktop-{uid}-{app}"
+
+
+def installed_worker(app: str) -> Path:
+    return STEAM_WORKER if app == "steam" else INSTALLED
+
+
+def allowed_environment(name: str, extra: frozenset[str]) -> bool:
+    return name in ENVIRONMENT or name in extra or re.fullmatch(r"LC_[A-Z_]+", name) is not None
 
 
 def string(value: object) -> bool:
     return isinstance(value, str) and "\0" not in value
 
 
-def parse_request(value: object) -> dict:
+def parse_request(value: object, extra_environment: frozenset[str] = frozenset()) -> dict:
     """Recognize the complete private request before creating any subprocess."""
     if not isinstance(value, dict) or set(value) != {"argv", "cwd", "env"}:
         raise ValueError("expected argv, cwd, and env")
@@ -77,7 +93,7 @@ def parse_request(value: object) -> dict:
     if not string(cwd) or not os.path.isabs(cwd):
         raise ValueError("cwd must be an absolute path")
     if not isinstance(env, dict) or not all(
-        string(key) and allowed_environment(key) and string(item)
+        string(key) and allowed_environment(key, extra_environment) and string(item)
         for key, item in env.items()
     ):
         raise ValueError("unsupported environment variable or value")
@@ -130,13 +146,33 @@ def receive_stdio(connection: socket.socket) -> list[int]:
         raise
 
 
+def browser_or_password_group(gids: set[int]) -> str | None:
+    for name in DEFAULT_APPLICATIONS:
+        group = APPLICATIONS[name].group
+        try:
+            if grp.getgrnam(group).gr_gid in gids:
+                return group
+        except KeyError:
+            pass
+    return None
+
+
 def check_identity(application: Application, account: pwd.struct_passwd) -> None:
     if account.pw_uid == 0 or os.getresuid() != (account.pw_uid,) * 3:
         raise ValueError("worker must run as the desktop user, never root")
     if os.getresgid() != (account.pw_gid,) * 3:
         raise ValueError("worker primary gids must match the desktop user")
-    if grp.getgrnam(application.group).gr_gid not in os.getgroups():
+    groups = set(os.getgroups())
+    gid = grp.getgrnam(application.group).gr_gid
+    if gid not in groups:
         raise ValueError(f"worker is missing supplementary group {application.group}")
+    if application.group == "steam":
+        # systemd adds SupplementaryGroups to the login groups. Never run
+        # Steam with browser storage access or the broad 1Password read rule.
+        if gid in {0, account.pw_gid}:
+            raise ValueError("worker must have steam only as a non-root supplementary group")
+        if group := browser_or_password_group({account.pw_gid, *groups}):
+            raise ValueError(f"Steam worker must not have group {group}")
 
 
 def registered_profiles(registry: Path) -> set[Path]:
@@ -236,7 +272,7 @@ def serve(connection: socket.socket, application: Application,
             raise ValueError("request uid does not match service uid")
         check_identity(application, account)
         descriptors = receive_stdio(connection)
-        request = parse_request(receive_frame(connection))
+        request = parse_request(receive_frame(connection), application.extra_environment)
         if connection.recv(1):
             raise ValueError("unexpected data after request")
         if application.private_profiles:
@@ -277,11 +313,12 @@ def serve(connection: socket.socket, application: Application,
 
 
 def launch(app: str, argv: list[str], path: Path | None = None) -> int:
+    extra = APPLICATIONS[app].extra_environment
     request = parse_request({
         "argv": argv,
         "cwd": os.getcwd(),
-        "env": {key: value for key, value in os.environ.items() if allowed_environment(key)},
-    })
+        "env": {key: value for key, value in os.environ.items() if allowed_environment(key, extra)},
+    }, extra)
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
         connection.settimeout(REQUEST_TIMEOUT)
         connection.connect(str(path or socket_path(app, os.getuid())))
@@ -299,13 +336,14 @@ def launch(app: str, argv: list[str], path: Path | None = None) -> int:
         return response["exit"]
 
 
-def render_units(uid: int, gid: int) -> dict[str, str]:
+def render_units(uid: int, gid: int, apps: tuple[str, ...] = DEFAULT_APPLICATIONS) -> dict[str, str]:
     """Render per-account fixed services; no request text enters systemd syntax."""
     if uid <= 0 or gid <= 0:
         raise ValueError("desktop uid and primary gid must be non-root")
     result = {}
-    for name, application in APPLICATIONS.items():
-        unit = f"private-desktop-{uid}-{name}"
+    for name in apps:
+        application = APPLICATIONS[name]
+        unit = unit_name(name, uid)
         result[f"{unit}.socket"] = (
             f"[Unit]\nDescription=Private desktop launch socket ({name}, uid {uid})\n\n"
             f"[Socket]\nListenStream={socket_path(name, uid)}\n"
@@ -318,7 +356,7 @@ def render_units(uid: int, gid: int) -> dict[str, str]:
             f"Requires=proc-read-guard@{uid}.service\nAfter=proc-read-guard@{uid}.service\n\n"
             f"[Service]\nType=exec\nUser={uid}\nGroup={gid}\n"
             f"SupplementaryGroups={application.group}\n"
-            f"ExecStart=/usr/bin/python3 -I {INSTALLED} serve {name}\n"
+            f"ExecStart=/usr/bin/python3 -I {installed_worker(name)} serve {name}\n"
             "StandardInput=socket\nStandardOutput=journal\nStandardError=journal\n"
         )
     return result
@@ -327,16 +365,22 @@ def render_units(uid: int, gid: int) -> dict[str, str]:
 def main() -> int:
     entry = ENTRYPOINTS.get(Path(sys.argv[0]).name)
     if entry is not None:
-        if not INSTALLED.exists():
-            # The tracked PATH wrapper can precede rollout. Once installed,
-            # unavailable sockets are errors, never unprotected native launches.
-            os.execv(APPLICATIONS[entry].executable, [APPLICATIONS[entry].executable, *sys.argv[1:]])
+        worker = installed_worker(entry)
+        if entry == "steam":
+            # The installed unit, not the live socket, records this account's
+            # opt-in. A stopped service must not launch ungrouped Steam.
+            marker = SYSTEM_UNIT_DIR / f"{unit_name(entry, os.getuid())}.socket"
+        else:
+            marker = worker
+        if not marker.exists():
+            executable = APPLICATIONS[entry].executable
+            os.execv(executable, [executable, *sys.argv[1:]])
         if entry == "glide":
             # Gecko compares default-handler commands with this path.
             os.environ["MOZ_APP_LAUNCHER"] = os.path.abspath(sys.argv[0])
         # Client and worker use the same installed protocol version even when
         # this live checkout changes before the next privileged installation.
-        os.execv("/usr/bin/python3", ["/usr/bin/python3", "-I", str(INSTALLED), "launch", entry, "--", *sys.argv[1:]])
+        os.execv("/usr/bin/python3", ["/usr/bin/python3", "-I", str(worker), "launch", entry, "--", *sys.argv[1:]])
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     worker = commands.add_parser("serve", help="systemd worker (not for direct use)")

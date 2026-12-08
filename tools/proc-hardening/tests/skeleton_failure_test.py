@@ -12,7 +12,7 @@ import unittest
 HERE = Path(__file__).resolve().parent
 SOURCE = HERE.parent
 WRAPPED = (
-    "calloc", "close", "strerror", "access", "fopen", "mkdir", "rmdir",
+    "calloc", "close", "strerror", "access", "fopen", "mkdir", "rmdir", "getgrnam",
     "bpf_object__load_skeleton", "bpf_object__attach_skeleton", "bpf_link_update",
     "bpf_object__destroy_skeleton", "bpf_program__fd", "rename",
     "bpf_link__pin", "bpf_link__unpin",
@@ -79,6 +79,24 @@ class SkeletonFailureTests(unittest.TestCase):
             with self.subTest(stage=stage):
                 result = self.run_case("reload", stage)
                 self.assertEqual(0, result.returncode, result.stderr)
+
+    def test_replace_previous_guard_and_verify_current_gid_configuration(self):
+        for stage in ("upgrade", "upgrade-without-steam", "upgrade-publish"):
+            with self.subTest(stage=stage):
+                result = self.run_case("reload", stage)
+                self.assertEqual(0, result.returncode, result.stderr)
+        for stage in ("current", "missing-steam", "changed-steam", "previous"):
+            with self.subTest(stage=stage):
+                result = self.run_case("status", stage)
+                self.assertEqual(0, result.returncode, result.stderr)
+                if stage == "current":
+                    self.assertIn("steam_group=steam steam_gid=6309", result.stdout)
+                elif stage == "missing-steam":
+                    self.assertIn("steam_group=steam steam_gid=disabled", result.stdout)
+                elif stage == "changed-steam":
+                    self.assertIn("Steam group changed; reload required", result.stderr)
+                else:
+                    self.assertIn("unexpected rodata map shape", result.stderr)
 
     def test_unload_recovers_pending_guard_without_removing_foreign_pin(self):
         for stage in ("stale", "wrong"):

@@ -22,6 +22,7 @@ On Linux, `./setup sudo` also creates the `browser` system group without creatin
 For private Glide profiles and passwordless desktop/CLI launch, run `./setup private-desktop` as your ordinary user.
 It prepares a complete block of direct commands to review and paste into Fish; it does not run sudo or move profiles itself.
 See [browser setup](tools/proc-hardening/README.md#prepare-and-install-launch-services) for prerequisites and migration.
+If the proc read guard prevents native Steam from opening its UI, see [Steam setup](tools/proc-hardening/README.md#native-steam-launch).
 
 ### User services
 

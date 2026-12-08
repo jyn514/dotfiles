@@ -12,6 +12,8 @@
 #include "wrapper_types.h"
 
 #define TEST_UID 2345U
+#define TEST_TRUSTED_GID 6310U
+#define TEST_STEAM_GID 6309U
 
 static unsigned int allocations;
 static unsigned int fail_at;
@@ -26,7 +28,15 @@ static max_align_t new_link_token;
 static max_align_t pending_token;
 static int pending_fd = -1;
 static bool pending_exists, pending_ref, wrong_pending, unloading, validating_pending;
-static bool reload_test, old_ref, old_pin, new_active, new_pin, published;
+static bool reload_test, status_test, old_ref, old_pin, new_active, new_pin, published;
+static bool previous_pin, missing_steam, changed_steam;
+
+static __u32 expected_steam_gid(void)
+{
+	if (missing_steam)
+		return UINT32_MAX;
+	return TEST_STEAM_GID;
+}
 static const char *failure;
 
 static void require_state(bool ok)
@@ -86,7 +96,7 @@ int __wrap_access(const char *path, int mode)
 	char expected[PATH_MAX];
 
 	snprintf(expected, sizeof(expected), BPF_PIN_ROOT "/%u/link", TEST_UID);
-	if ((loader_test || reload_test) && strcmp(path, expected) == 0) {
+	if ((loader_test || reload_test || status_test) && strcmp(path, expected) == 0) {
 		if (reload_test && !old_pin) { errno = ENOENT; return -1; }
 		return 0;
 	}
@@ -117,9 +127,14 @@ int __wrap_rmdir(const char *path)
 
 int __wrap_bpf_object__load_skeleton(struct bpf_object_skeleton *skeleton)
 {
-	(void)skeleton;
-	if (reload_test) {
-		require_state(old_pin && old_ref);
+	if (reload_test || status_test) {
+		const struct proc_read_guard_bpf__rodata *rodata = *skeleton->maps[0].mmaped;
+
+		require_state(rodata->protected_uid == TEST_UID &&
+			      rodata->trusted_reader_gid == TEST_TRUSTED_GID &&
+			      rodata->steam_gid == expected_steam_gid());
+		if (reload_test)
+			require_state(old_pin && old_ref);
 		return strcmp(failure, "load") == 0 ? -EIO : 0;
 	}
 	return -EPERM;
@@ -141,7 +156,7 @@ int __wrap_bpf_object__attach_skeleton(struct bpf_object_skeleton *skeleton)
 int __wrap_bpf_program__fd(const struct bpf_program *program)
 {
 	(void)program;
-	return reload_test ? program_fd : -EINVAL;
+	return (reload_test || status_test) ? program_fd : -EINVAL;
 }
 
 int __wrap_bpf_link_update(int old_fd, int new_fd, const struct bpf_link_update_opts *opts)
@@ -200,7 +215,10 @@ int __wrap_rename(const char *old, const char *new)
 		return 0;
 	}
 	require_state(old_pin && old_ref && new_active && new_pin);
-	if (strcmp(failure, "publish") == 0) { errno = EIO; return -1; }
+	if (!strcmp(failure, "publish") || !strcmp(failure, "upgrade-publish")) {
+		errno = EIO;
+		return -1;
+	}
 	old_pin = false;
 	new_pin = false;
 	published = true;
@@ -211,9 +229,22 @@ FILE *__wrap_fopen(const char *path, const char *mode)
 {
 	static char scope[] = "1\n";
 
-	if ((loader_test || reload_test) && strcmp(path, YAMA_PTRACE_SCOPE) == 0)
+	if ((loader_test || reload_test || status_test) && strcmp(path, YAMA_PTRACE_SCOPE) == 0)
 		return fmemopen(scope, sizeof(scope) - 1, "r");
 	return __real_fopen(path, mode);
+}
+
+struct group *__wrap_getgrnam(const char *name)
+{
+	static struct group group;
+
+	if (!strcmp(name, "onepassword"))
+		group.gr_gid = TEST_TRUSTED_GID;
+	else if (!strcmp(name, "steam") && !missing_steam)
+		group.gr_gid = TEST_STEAM_GID;
+	else
+		return NULL;
+	return &group;
 }
 
 struct bpf_link *__wrap_bpf_link__open(const char *path)
@@ -301,8 +332,13 @@ int __wrap_bpf_map_get_info_by_fd(int fd, struct bpf_map_info *info, __u32 *size
 	info->type = BPF_MAP_TYPE_ARRAY;
 	info->key_size = sizeof(__u32);
 	info->max_entries = 1;
-	/* The update path must also accept an older UID-only rodata map. */
-	info->value_size = sizeof(__u32);
+	/* Test both previous layouts: UID only, then UID and trusted group. */
+	if (previous_pin)
+		info->value_size = 2 * sizeof(__u32);
+	else if (status_test)
+		info->value_size = sizeof(struct proc_read_guard_bpf__rodata);
+	else
+		info->value_size = sizeof(__u32);
 	memcpy(info->name, "fixture.rodata", sizeof("fixture.rodata"));
 	return 0;
 }
@@ -313,7 +349,19 @@ int __wrap_bpf_map_lookup_elem(int fd, const void *key, void *value)
 
 	(void)fd;
 	(void)key;
-	memcpy(value, &uid, sizeof(uid));
+	if (status_test && !previous_pin) {
+		struct proc_read_guard_bpf__rodata rodata = {
+			.protected_uid = uid,
+			.trusted_reader_gid = TEST_TRUSTED_GID,
+			.steam_gid = expected_steam_gid(),
+		};
+
+		if (changed_steam)
+			rodata.steam_gid = TEST_STEAM_GID + 1;
+		memcpy(value, &rodata, sizeof(rodata));
+	} else {
+		memcpy(value, &uid, sizeof(uid));
+	}
 	/* Start fault injection after the real compatibility checks complete. */
 	allocations = 0;
 	counting = true;
@@ -331,9 +379,19 @@ int main(int argc, char **argv)
 	loader_test = strcmp(argv[1], "errno") == 0;
 	reload_test = strcmp(argv[1], "reload") == 0 || strcmp(argv[1], "unload") == 0;
 	unloading = strcmp(argv[1], "unload") == 0;
+	status_test = strcmp(argv[1], "status") == 0;
+	failure = argv[2];
+	previous_pin = !strncmp(failure, "upgrade", 7) || !strcmp(failure, "previous");
+	missing_steam = !strcmp(failure, "missing-steam") || !strcmp(failure, "upgrade-without-steam");
+	changed_steam = !strcmp(failure, "changed-steam");
+	if (status_test) {
+		int result = status_guard(TEST_UID);
+
+		require_state(result == (previous_pin || changed_steam));
+		return 0;
+	}
 	if (reload_test) {
 		int result;
-		failure = argv[2];
 		old_pin = strcmp(failure, "orphan") != 0 && strcmp(failure, "restore-fail") != 0;
 		pending_exists = strcmp(failure, "stale") == 0 || strcmp(failure, "wrong") == 0 || !old_pin;
 		wrong_pending = strcmp(failure, "wrong") == 0;
@@ -351,7 +409,9 @@ int main(int argc, char **argv)
 			require_state(result == 0 && !old_pin && !pending_exists);
 			return 0;
 		}
-		if (strcmp(failure, "success") == 0 || strcmp(failure, "stale") == 0 || strcmp(failure, "orphan") == 0)
+		if ((previous_pin && strcmp(failure, "upgrade-publish") != 0) ||
+		    strcmp(failure, "success") == 0 || strcmp(failure, "stale") == 0 ||
+		    strcmp(failure, "orphan") == 0)
 			require_state(result == 0 && published && new_active && !old_pin);
 		else
 			require_state(result != 0 && old_pin && !published && !new_active && !new_pin);
