@@ -93,6 +93,12 @@ Describe the contract without making callers understand how the implementation f
 Can a caller skip this implementation and still predict the effects and failure outcomes relevant to its task?
 If not, expose the missing contract or reconsider the helper's responsibilities.
 
+Distinguish domain concepts from the code that represents them.
+When you mean a particular type, field, or variant, name it as code and use a symbol link if it helps the reader find the declaration.
+When you mean a domain concept, define it in prose or link to its definition.
+For example, a reading is a supplied pronunciation; the `reading` field on a `Claim` stores its ID.
+Linking the field shows where the ID lives, but does not tell a reader what a reading is.
+
 Put implementation comments beside the code they explain.
 Explain why a surprising choice exists and what a simpler alternative would break.
 Use higher-level summaries to explain an algorithm's intent or invariant when readers would otherwise need to mentally execute the code.
