@@ -12,6 +12,28 @@ pi -e ./config/pi-agent/pi-extensions/index.ts
 
 Do not load `ask-user.ts` independently alongside the bundle.
 
+## Conversation map (`/tree-map`)
+
+Open `/tree-map` to see conversation branches side by side. The highlighted
+path leads to the current point (`◆`); brackets mark the point you’re previewing.
+Use ↑/↓ (or `k`/`j`) to follow a branch and ←/→ (or `h`/`l`) to move to the
+same row in the neighboring branch, or to its tip if it ends earlier. Page Up
+and Page Down move one screen along a branch. Home selects the root; End
+selects the current conversation point. The map pans if it doesn’t fit. Select `⋮` and press Enter
+to reveal just that stretch, or use Tab to toggle all stretches. On a message,
+Enter jumps without summarizing. Esc or `q` closes without moving. Jumping to a user
+message reopens that prompt if the editor is empty; jumping to an assistant
+reply resumes after it.
+
+Labels set in Pi’s `/tree` appear beside fork points when there’s room. Recorded
+sandbox directory switches appear as `cd → <directory>` even in collapsed
+stretches. Select the marker to see both paths in the preview.
+
+On an existing host install, run `./setup dotfiles` to link the new file, then
+`/reload` in Pi. To try the extension without installing it, start Pi with
+`pi -e ./config/pi-agent/pi-extensions/tree-map.ts`. If you already loaded it
+through the bundle, just use `/tree-map`.
+
 `edit-suggestions.ts` adds closest-match diffs, expected-text previews, and duplicate-match line numbers to failed edits.
 Approximate suggestions never select a replacement; Pi still owns matching, successful writes, and successful diff rendering.
 Native registration inherits Pi's renderers and effective `editContextLines` setting.

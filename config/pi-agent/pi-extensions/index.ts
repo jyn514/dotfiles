@@ -25,6 +25,7 @@ import systemPrompt from "./system-prompt.ts";
 import subscriptionUsage from "./subscription-usage.ts";
 import taskDirectedDocs from "./task-directed-docs.ts";
 import transportDiagnostics from "./transport-diagnostics.ts";
+import treeMap from "./tree-map.ts";
 import validateSkill from "./validate-skill.ts";
 import webSearch from "./pi-web-search.ts";
 
@@ -54,6 +55,7 @@ export default function dotfilesExtensions(pi: ExtensionAPI) {
   systemPrompt(pi);
   subscriptionUsage(pi);
   taskDirectedDocs(pi);
+  treeMap(pi);
   validateSkill(pi);
   webSearch(pi);
   openRouterOutputCap(pi);
