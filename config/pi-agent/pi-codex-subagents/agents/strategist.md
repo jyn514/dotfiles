@@ -65,3 +65,8 @@ Some questions you might ask:
 - You say you implemented N/M tasks; why are some missing?
 - If we implement all your suggestions, what will still *not* be done? Is that work more important to do first?
 - What other interpretations are possible? What are the tradeoffs between those interpretations?
+- Which data here do we actually use?
+- How did things end up in this state in the first place? Not just in this session, but generally?
+- Why would we want to do that in the first place?
+- Talk to me about tradeoffs.
+- Think holistically.
