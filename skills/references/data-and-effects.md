@@ -39,6 +39,12 @@ When structured data has incompatible meanings encoded as strings, fix the model
 Avoid overloaded representations and in-band signalling unless an abstraction contains the unsafety.
 Make invalid states unrepresentable when language tools can do so without poor ergonomics, such as needless singleton types.
 
+When adding a field to a shared record or changing what a field means, trace the record from the affected producers through one real consumer.
+Use the same check when reviewing an existing model.
+Look for fields a producer must clear when changing a tag, display text a consumer compares to decide behavior, and fields that must change together to record one decision.
+If a producer has to clear the new field because its variant cannot use it, ask whether the field belongs only to the variant that can.
+Ask what distinction callers have to reconstruct and whether one typed value could express it directly.
+
 ### Invalid states across steps
 
 A state can be invalid because values describe different points in an operation.
