@@ -1,4 +1,5 @@
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { type ExtensionAPI, type ExtensionContext, getMarkdownTheme } from "@earendil-works/pi-coding-agent";
+import { Markdown } from "@earendil-works/pi-tui";
 import {
   addWebSearchToPayload,
   appendWebSearchSources,
@@ -8,16 +9,46 @@ import {
   SUPPORTED_SEARCH_APIS,
 } from "./pi-web-search-core";
 
+const DISPLAY_ENTRY = "web-search-display";
+
+interface WebSearchDisplay {
+  messageId: string;
+  links: [original: string, linked: string][];
+  footer: string;
+}
+
 const SEARCH_INSTRUCTIONS = `Web search is available through the active model provider.
 Use provider-native web search directly, outside codemode.
 Native search is not listed in ALL_TOOLS or searchTools(); an empty discovery result does not mean search is unavailable.
 Use it for current facts, recent events, or information requiring external sources.
 Search results and snippets may lag behind origin sites. For claims about what is latest or current, verify against a live first-party page, feed, or source repository instead of relying only on result ordering or snippets.
 Honor any domain, date-range, result-count, or primary-source constraints in the user's request.
-Web activity messages record provider-reported operations, not page contents or proof of correct interpretation. An absent activity record does not prove that no retrieval happened.`;
+Web search records describe provider-reported operations, not page contents or proof of correct interpretation. An absent activity record does not prove that no retrieval happened.`;
 
 export default function webSearch(pi: ExtensionAPI) {
   let collector = createMetadataCollector();
+  const savedLinks = new Map<string, Map<string, string>>();
+  const liveLinks = new Map<string, string | null>();
+  let display: Omit<WebSearchDisplay, "messageId"> | undefined;
+
+  function restore(ctx: ExtensionContext) {
+    savedLinks.clear();
+    liveLinks.clear();
+    for (const entry of ctx.sessionManager.getBranch()) {
+      if (entry.type !== "custom" || entry.customType !== DISPLAY_ENTRY) continue;
+      const data = entry.data as WebSearchDisplay;
+      savedLinks.set(data.messageId, new Map(data.links));
+    }
+  }
+
+  pi.registerMarkdownTransformer((markdown, { messageId, isStreaming }) => {
+    if (isStreaming) return markdown;
+    return (messageId ? savedLinks.get(messageId)?.get(markdown) : liveLinks.get(markdown)) ?? markdown;
+  }, { messageTypes: ["assistant"] });
+
+  pi.registerEntryRenderer<WebSearchDisplay>(DISPLAY_ENTRY, (entry, { outputPadY }) => {
+    if (entry.data?.footer) return new Markdown(entry.data.footer, 1, outputPadY, getMarkdownTheme());
+  });
 
   function clearWidget(ctx: ExtensionContext) {
     if (ctx.mode === "tui") ctx.ui.setWidget("web-activity", undefined);
@@ -38,7 +69,11 @@ export default function webSearch(pi: ExtensionAPI) {
   }
 
   pi.on("agent_end", (_event, ctx) => clearWidget(ctx));
-  pi.on("session_start", (_event, ctx) => clearWidget(ctx));
+  pi.on("session_start", (_event, ctx) => {
+    clearWidget(ctx);
+    restore(ctx);
+  });
+  pi.on("session_tree", (_event, ctx) => restore(ctx));
   pi.on("session_shutdown", (_event, ctx) => clearWidget(ctx));
 
   pi.on("before_provider_request", (event, ctx) => {
@@ -55,6 +90,7 @@ export default function webSearch(pi: ExtensionAPI) {
 
   pi.on("turn_start", (_event, ctx) => {
     collector = createMetadataCollector();
+    display = undefined;
     clearWidget(ctx);
   });
 
@@ -76,16 +112,37 @@ export default function webSearch(pi: ExtensionAPI) {
     if (event.message.role !== "assistant") return;
     clearWidget(ctx);
     const { sources, annotatedTexts, activities } = collector.metadata;
-    const activity = formatWebSearchActivity(activities);
-    if (activity) {
-      pi.sendMessage({ customType: "web-activity", content: activity, display: true }, { triggerTurn: false });
+    const content = event.message.content;
+    const linked = linkWebSearchCitations(content, annotatedTexts);
+    const links: WebSearchDisplay["links"] = [];
+    for (const [index, original] of content.entries()) {
+      const replacement = linked[index];
+      if (original.type !== "text" || replacement.type !== "text" || !original.text.includes("\uE200cite\uE202")) continue;
+      const raw = original.text.trim();
+      const rendered = replacement.text.trim();
+      // Live components have no entry ID. If the same text means different
+      // things in two live replies, leave it alone and show the source list.
+      const previous = liveLinks.get(raw);
+      liveLinks.set(raw, previous === undefined || previous === rendered ? rendered : null);
+      if (raw !== rendered) links.push([raw, rendered]);
     }
-    if (sources.length === 0) return;
-    return {
-      message: {
-        ...event.message,
-        content: appendWebSearchSources(linkWebSearchCitations(event.message.content, annotatedTexts), sources),
-      },
-    };
+    // Include a source again when its live inline link is ambiguous.
+    const visible = linked.map((block, index) => {
+      const original = content[index];
+      return original.type === "text" && liveLinks.get(original.text.trim()) === null ? original : block;
+    });
+    const withSources = appendWebSearchSources(visible, sources);
+    const sourceBlock = withSources.length > visible.length ? withSources.at(-1) : undefined;
+    const sourceList = sourceBlock?.type === "text" ? sourceBlock.text : undefined;
+    const footer = [formatWebSearchActivity(activities), sourceList].filter(Boolean).join("\n\n");
+    if (links.length || footer) display = { links, footer };
+  });
+
+  pi.on("turn_end", (event) => {
+    if (!display) return;
+    const data = { ...display, messageId: event.messageEntryId };
+    display = undefined;
+    savedLinks.set(data.messageId, new Map(data.links));
+    return { entries: [...event.entries, { type: "custom", customType: DISPLAY_ENTRY, data }] };
   });
 }

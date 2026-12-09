@@ -232,30 +232,26 @@ Web search uses stock request-payload and provider-event hooks, not the fork's
 `registerProviderTool()` API. It adds native search to Anthropic Messages,
 OpenAI/Azure/Codex Responses, and Google/Vertex requests without replacing local
 tool declarations. OpenAI search uses medium context; search options supplied by
-an earlier payload handler remain unchanged. On OpenAI/Azure/Codex Responses,
-finalized URL annotations convert provider citation markers into ordinary Markdown
-links on the same stored assistant message. Conversion requires an unambiguous
-match between the final provider text, its annotation positions, and Pi's text
-block; missing, invalid, or ambiguous annotations leave the text unchanged.
-Other sources are appended in a `Sources:` list without repeating URLs already
-in the answer. Streaming text can still show raw markers until the message ends.
+an earlier payload handler remain unchanged.
+On OpenAI/Azure/Codex Responses, the terminal renders provider citation markers as Markdown links after the answer finishes.
+This requires an unambiguous match between the final provider text, its annotation positions, and Pi's text block.
+Sources without an inline link appear in a separate `Sources:` list.
+Citation rendering and the source list survive reopening the session without changing the saved assistant text.
 
 On OpenAI/Azure/Codex Responses, a live widget above the editor shows provider-reported web activity.
 Operations appear muted while running, green when completed, and red when failed or incomplete.
 Status-only events show “Web operation: details not reported” until the provider supplies the action, query, or URL.
 The widget clears when the assistant message finishes or the run ends.
-Visible `web-activity` custom messages preserve the final queries, URLs, find patterns, and observed operation statuses in the transcript and model context.
-They do not start another model turn; Pi inserts them after the current turn's tool results.
-Repeated notifications for one call produce one record; separate calls to the same URL remain separate.
-These records survive session reload and are included in later model requests without retaining page contents.
+The final activity list is display-only, including failed, incomplete, or unfinished operations.
+Repeated notifications for one call produce one row; separate calls to the same URL remain separate.
+For model context, the extension requires a Pi build with native `webSearch` assistant blocks (change `vqtzmswp`).
+Pi replays finalized search actions and statuses in order for the same provider and API, without saving page contents.
 `completed` means the provider reported completion, not that the model read the whole page or interpreted it correctly.
-Failed and incomplete operations remain recorded even without citations; unfinished operations keep their observed status.
 An absent activity record does not prove that no retrieval happened.
-Other providers retain their existing citation behavior without inferred activity records.
+Other providers show reported sources without inferring activity that the provider did not report.
 
-Run `/reload` to activate this in existing Pi processes; saved old messages are
-not rewritten. Both the installed SDK's `provider_event` and v0.99's
-`provider_stream_event` are supported.
+After updating Pi, run `/reload` to load the updated extension.
+Previously saved `web-activity` messages and assistant text are unchanged.
 The selected model must identify a supported API; virtual selectors that hide the
 routed provider's API receive neither search injection nor search guidance.
 

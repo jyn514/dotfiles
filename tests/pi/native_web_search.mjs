@@ -11,7 +11,7 @@ const packageDir = process.env.PI_PACKAGE_DIR || "/opt/agent-pi/src/packages/cod
 const manifest = JSON.parse(await readFile(join(packageDir, "package.json"), "utf8"));
 assert.equal(manifest.name, "@earendil-works/pi-coding-agent");
 const sdkEntry = resolve(packageDir, manifest.exports["."].import);
-const { createAgentSession, createCodemodeExtension, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } =
+const { createAgentSession, createCodemodeExtension, DefaultResourceLoader, initTheme, ModelRuntime, SessionManager, SettingsManager } =
   await import(pathToFileURL(sdkEntry).href);
 const installedRequire = createRequire(sdkEntry);
 let aiPackageDir;
@@ -42,10 +42,10 @@ const markdownTheme = Object.fromEntries([
   "hr", "listBullet", "bold", "italic", "strikethrough", "underline",
 ].map((name) => [name, (text) => text]));
 
-function responseEvents(answer, withSource, activity) {
+function responseEvents(answer, withSource, activity, call) {
   const messageIndex = activity ? 2 : 0;
   const reasoning = { type: "reasoning", id: "rs_fixture", summary: [] };
-  const item = { type: "message", id: "msg_fixture", role: "assistant", status: "completed",
+  const item = { type: "message", id: `msg_${activity?.id ?? "followup"}`, role: "assistant", status: "completed",
     content: [{ type: "output_text", text: answer, annotations: withSource ? [source] : [] }] };
   return [
     { type: "response.created", response: { id: "resp_fixture", status: "in_progress" } },
@@ -69,7 +69,12 @@ function responseEvents(answer, withSource, activity) {
       annotation_index: 0, annotation: source }] : []),
     { type: "response.output_text.done", output_index: messageIndex, content_index: 0, text: answer },
     { type: "response.output_item.done", output_index: messageIndex, item },
-    { type: "response.completed", response: { id: "resp_fixture", status: "completed", output: activity ? [reasoning, activity, item] : [item],
+    ...(call ? [
+      { type: "response.output_item.added", output_index: messageIndex + 1, item: call },
+      { type: "response.output_item.done", output_index: messageIndex + 1, item: call },
+    ] : []),
+    { type: "response.completed", response: { id: "resp_fixture", status: "completed",
+      output: [...(activity ? [reasoning, activity] : []), item, ...(call ? [call] : [])],
       usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } } },
   ];
 }
@@ -93,6 +98,9 @@ test("native search citations and activity survive storage, reload, and request 
   const endedMessages = [];
   const guidance = [];
   let responsesCount = 0;
+  let localCalls = 0;
+  const localCall = { type: "function_call", id: "fc_lookup", call_id: "call_lookup", name: "lookup",
+    arguments: "{}", status: "completed" };
   // Fail closed: even accidental model discovery or retries cannot contact a
   // real endpoint. No inherited credential store is opened; this literal is a
   // dummy value required by the built-in OpenAI client, never a paid API key.
@@ -104,9 +112,11 @@ test("native search citations and activity survive storage, reload, and request 
     requests.push({ url, body });
     if (url.endsWith("/responses")) {
       responsesCount++;
+      if (responsesCount === 2) return sse(responseEvents("Local lookup finished.", false));
       const activity = { type: "web_search_call", id: `ws_${responsesCount}`,
         action: { type: "open_page", url: source.url }, status: responsesCount === 1 ? "completed" : "failed" };
-      return sse(responseEvents(`Offline answer ${responsesCount}. ${marker}`, responsesCount === 1, activity));
+      const call = responsesCount === 1 ? localCall : undefined;
+      return sse(responseEvents(`Offline answer ${responsesCount}. ${marker}`, responsesCount === 1, activity, call));
     }
     return sse([
       { id: "chat_fixture", object: "chat.completion.chunk", choices: [{ index: 0,
@@ -128,6 +138,14 @@ test("native search citations and activity survive storage, reload, and request 
     noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
     additionalExtensionPaths: [extensionPath], systemPrompt: "Offline native web-search regression.",
     extensionFactories: [(pi) => {
+      pi.registerTool({
+        name: "lookup", label: "Lookup", description: "Look up a local fixture.",
+        parameters: { type: "object", properties: {} },
+        async execute() {
+          localCalls++;
+          return { content: [{ type: "text", text: "local lookup result" }], details: {} };
+        },
+      });
       for (const [name, api] of [["offline-search-responses", "openai-responses"],
         ["offline-search-unsupported", "openai-completions"]]) {
         pi.registerProvider(name, { baseUrl, api, apiKey: "offline-not-a-credential",
@@ -156,7 +174,7 @@ test("native search citations and activity survive storage, reload, and request 
     cwd, agentDir, resourceLoader: loader, settingsManager, modelRuntime,
     model: { id: "fixture", name: "Offline fixture", provider: "offline-search-responses", api: "openai-responses",
       baseUrl, reasoning: false, input: ["text"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      contextWindow: 8192, maxTokens: 256 }, tools: [],
+      contextWindow: 8192, maxTokens: 256 }, noTools: "builtin",
   };
   const first = await createAgentSession({ ...sessionOptions, sessionManager: SessionManager.create(cwd, join(root, "sessions")) });
   let session = first.session;
@@ -174,7 +192,9 @@ test("native search citations and activity survive storage, reload, and request 
         assistantEnded: endedMessages.length > 0 });
     },
   }, onError: (error) => extensionErrors.push(error) });
+  session.setActiveToolsByName(["lookup"]);
   await session.prompt("Find an offline source.");
+  assert.equal(localCalls, 1, "the native search does not dispatch a local tool");
   assert.deepEqual(extensionErrors, []);
   for (const status of ["in_progress", "searching"]) {
     assert.ok(widgets.some(({ lines, textStarted, assistantEnded }) => !textStarted && !assistantEnded &&
@@ -192,40 +212,72 @@ test("native search citations and activity survive storage, reload, and request 
   const savedAssistant = stored.find((entry) => entry.type === "message" && entry.message.role === "assistant").message;
   assert.ok(savedAssistant.content.some((block) => block.type === "thinking" && block.thinking === ""),
     "empty visible reasoning must not erase the activity record");
-  const savedActivity = stored.find((entry) => entry.type === "custom_message" && entry.customType === "web-activity");
-  assert.ok(savedActivity, "provider-reported activity must be stored even when reasoning text is empty");
-  assert.equal(savedActivity.content, completedFooter);
-  assert.equal(savedActivity.display, true, "activity must be visible in both the model context and TUI");
+  const savedEntry = stored.find((entry) => entry.type === "message" && entry.message.role === "assistant");
+  const savedActivity = stored.find((entry) => entry.type === "custom" && entry.customType === "web-search-display");
+  assert.equal(savedActivity.data.messageId, savedEntry.id);
+  assert.equal(savedActivity.data.footer, completedFooter);
+  assert.ok(stored.every((entry) => entry.type !== "custom_message" || entry.customType !== "web-activity"));
+  const raw = `Offline answer 1. ${marker}`;
+  assert.equal(savedAssistant.content.find((block) => block.type === "text").text, raw);
+  const liveTransform = extensionsResult.extensions[0].markdownTransformer.transformer;
+  assert.equal(liveTransform(raw, { messageType: "assistant", isStreaming: true }), raw);
+  const liveMarkdown = liveTransform(raw, { messageType: "assistant", isStreaming: false });
+  assert.notEqual(liveMarkdown, raw);
   assert.ok(!savedAssistant.content.some((block) => block.type === "text" && block.text.includes("Web activity:")),
     "activity must not appear in the visible assistant answer");
   session.dispose();
   // A replacement session needs freshly loaded extension runtimes, not APIs bound to the disposed session.
   await loader.reload();
-  session = (await createAgentSession({ ...sessionOptions, sessionManager: SessionManager.open(sessionFile) })).session;
+  const reopened = await createAgentSession({ ...sessionOptions, sessionManager: SessionManager.open(sessionFile) });
+  session = reopened.session;
+  await session.bindExtensions({ onError: (error) => extensionErrors.push(error) });
   assert.deepEqual(session.messages.find((message) => message.role === "assistant"), savedAssistant,
     "reload restores the authoritative saved assistant message");
-  assert.ok(session.messages.some((message) => message.role === "custom" && message.customType === "web-activity" &&
-    message.display === true && message.content === completedFooter), "reload restores visible activity in model context");
+  assert.ok(!session.messages.some((message) => message.role === "custom" && message.customType === "web-activity"));
+  const reopenedExtension = reopened.extensionsResult.extensions[0];
+  const transform = reopenedExtension.markdownTransformer.transformer;
+  const reopenedMarkdown = transform(raw, { messageType: "assistant", messageId: savedEntry.id, isStreaming: false });
+  assert.equal(reopenedMarkdown, liveMarkdown);
+  initTheme("dark", false);
+  const renderEntry = reopenedExtension.entryRenderers.get("web-search-display");
+  const activityLines = renderEntry(savedActivity, { outputPadY: 0 }).render(120).join("\n");
+  assert.match(activityLines, /Web activity:/);
+  assert.match(activityLines, /completed/);
   await session.prompt("Answer without sources this time.");
   await session.setModel(modelRuntime.getModel("offline-search-unsupported", "fixture"));
   await session.prompt("Search is unsupported here.");
-  assert.equal(requests.length, 3, "all turns reach a built-in provider through mocked HTTP");
-  for (const request of requests.slice(0, 2)) {
-    assert.deepEqual(request.body.tools, [{ type: "web_search", search_context_size: "medium" }],
+  assert.equal(requests.length, 4, "all turns reach a built-in provider through mocked HTTP");
+  for (const request of requests.slice(0, 3)) {
+    assert.deepEqual(request.body.tools.filter((tool) => tool.type === "web_search"),
+      [{ type: "web_search", search_context_size: "medium" }],
       "the outgoing serialized request contains exactly one stock native search tool");
   }
-  const replayedText = requests[1].body.input.flatMap((item) => item.role === "user"
+  const immediate = requests[1].body.input;
+  const replay = requests[2].body.input;
+  assert.deepEqual(replay.slice(0, immediate.length), immediate,
+    "reopening preserves the prefix sent to Responses after the local tool result");
+  const replayedText = replay.flatMap((item) => item.role === "user"
     ? item.content.filter((part) => part.type === "input_text").map((part) => part.text) : []);
-  assert.ok(replayedText.includes(completedFooter), "the next serialized request contains the prior activity, not just citations");
-  assert.ok(!requests[2].body.tools || requests[2].body.tools.length === 0,
+  assert.deepEqual(replayedText, ["Find an offline source.", "Answer without sources this time."]);
+  const activityIndex = replay.findIndex((item) => item.type === "web_search_call");
+  assert.equal(replay[activityIndex - 1].type, "reasoning");
+  assert.deepEqual(replay[activityIndex], { type: "web_search_call", id: "ws_1",
+    action: { type: "open_page", url: source.url }, status: "completed" });
+  assert.equal(replay[activityIndex + 1].id, "msg_ws_1");
+  assert.equal(replay[activityIndex + 1].content[0].text, raw);
+  assert.equal(replay[activityIndex + 2].call_id, localCall.call_id);
+  assert.deepEqual(replay[activityIndex + 3], {
+    type: "function_call_output", call_id: localCall.call_id, output: "local lookup result",
+  });
+  assert.ok(!requests[3].body.tools?.some((tool) => tool.type === "web_search"),
     "unsupported API must not receive native search tools");
   assert.match(guidance[0], /Web search is available through the active model provider/);
   assert.match(guidance[1], /Web search is available through the active model provider/);
   assert.match(guidance[0], /An absent activity record does not prove that no retrieval happened/);
   assert.equal(guidance[2], undefined, "unsupported API must not receive search guidance");
   const assistants = session.messages.filter((message) => message.role === "assistant");
-  assert.equal(assistants.length, 3, "sources must not create a separate assistant message");
-  assert.deepEqual(assistants.map((message) => message.stopReason), ["stop", "stop", "stop"]);
+  assert.equal(assistants.length, 4, "sources must not create a separate assistant message");
+  assert.deepEqual(assistants.map((message) => message.stopReason), ["toolUse", "stop", "stop", "stop"]);
   const lastSystem = session.messages.filter((message) => message.role === "system").at(-1);
   assert.equal(getSystemMessageText(lastSystem).includes("Web search is available"), false,
     "unsupported guidance is removed from the native transcript");
@@ -235,24 +287,26 @@ test("native search citations and activity survive storage, reload, and request 
   t.diagnostic(`Pi ${manifest.version}: ${[...notificationKinds].join(", ")}`);
   const text = (message) => message.content.filter((block) => block.type === "text").map((block) => block.text).join("\n");
   assert.match(text(assistants[0]), /^Offline answer 1\./);
-  assert.equal(text(assistants[0]), "Offline answer 1. [Offline \\[source\\]](<https://example.invalid/native-(source)>)");
+  assert.equal(text(assistants[0]), raw);
   const labels = [];
-  const rendered = new Markdown(text(assistants[0]), 0, 0, {
+  const rendered = new Markdown(reopenedMarkdown, 0, 0, {
     ...markdownTheme, link: (label) => { labels.push(label); return label; },
   }).render(120).join("\n");
   assert.deepEqual(labels, [source.title], "render only the citation, without an activity footer");
   assert.ok(rendered.includes(source.url), "the real Markdown renderer recognizes the citation URL");
   assert.ok(!rendered.includes(marker), "provider citation markup must not reach the rendered answer");
-  assert.equal(text(assistants[1]), `Offline answer 2. ${marker}`,
+  assert.equal(text(assistants[2]), `Offline answer 3. ${marker}`,
     "missing annotations do not reuse an earlier inline citation or insert activity into the assistant answer");
-  const activities = session.messages.filter((message) => message.role === "custom" && message.customType === "web-activity");
-  assert.deepEqual(activities.map((message) => ({ content: message.content, display: message.display })), [
-    { content: completedFooter, display: true },
-    { content: `Web activity:\n- Open page: ${source.url} — failed`, display: true },
-  ], "record each operation once, including failures without citations, with no stale activity from unsupported turns");
-  assert.deepEqual(endedMessages, assistants, "message_end replacement survives in the real session transcript");
+  const history = SessionManager.open(sessionFile).getBranch();
+  const activities = history.filter((entry) => entry.type === "custom" && entry.customType === "web-search-display");
+  assert.deepEqual(activities.map((entry) => entry.data.footer), [
+    completedFooter,
+    `Web activity:\n- Open page: ${source.url} — failed`,
+  ], "display each operation once, including failures without citations");
+  assert.deepEqual(endedMessages, assistants, "display handling leaves assistant messages unchanged");
+  assert.deepEqual(extensionErrors, []);
   assert.equal(text(assistants[1]).includes("— completed"), false, "collector resets between turns");
-  assert.equal(text(assistants[2]).includes(source.url), false, "unsupported turn inherits no stale citations");
+  assert.equal(text(assistants[3]).includes(source.url), false, "unsupported turn inherits no stale citations");
 });
 
 

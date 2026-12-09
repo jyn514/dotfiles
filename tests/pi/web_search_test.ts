@@ -21,6 +21,8 @@ describe("provider web search extension", () => {
         on(event: string, handler: (...args: unknown[]) => unknown) {
           handlers.set(event, handler);
         },
+        registerMarkdownTransformer() {},
+        registerEntryRenderer() {},
       } as unknown as ExtensionAPI;
       webSearch(pi);
 
@@ -60,17 +62,15 @@ describe("provider web search extension", () => {
       const ctx = { mode: "print" };
       handlers.get("turn_start")?.({}, ctx);
       handlers.get(notificationName)?.(notification, ctx);
-      const result = handlers.get("message_end")?.({
-        message: {
-          role: "assistant",
-          content: [{ type: "text", text: "The answer." }],
-        },
-      }, ctx) as { message: { content: unknown[] } };
-
-      expect(result.message.content).toEqual([
-        { type: "text", text: "The answer." },
-        { type: "text", text: "Sources:\n- A: https://example.com/a" },
-      ]);
+      expect(handlers.get("message_end")?.({
+        message: { role: "assistant", content: [{ type: "text", text: "The answer." }] },
+      }, ctx)).toBeUndefined();
+      expect(handlers.get("turn_end")?.({ messageEntryId: "answer", entries: [] }, ctx)).toEqual({
+        entries: [{
+          type: "custom", customType: "web-search-display",
+          data: { messageId: "answer", links: [], footer: "Sources:\n- A: https://example.com/a" },
+        }],
+      });
       handlers.get("turn_start")?.({}, ctx);
       expect(handlers.get("message_end")?.({
         message: { role: "assistant", content: [{ type: "text", text: "Next answer." }] },
@@ -83,9 +83,9 @@ describe("live web activity widget", () => {
   function setup(mode = "tui") {
     const handlers = new Map<string, (...args: unknown[]) => unknown>();
     const widgets: { key: string; lines: string[] | undefined; options: unknown }[] = [];
-    const sent: unknown[] = [];
     const ctx = {
       mode,
+      sessionManager: { getBranch: () => [] },
       ui: {
         theme: { fg: (color: string, text: string) => `<${color}>${text}</${color}>` },
         setWidget: (key: string, lines: string[] | undefined, options: unknown) => widgets.push({ key, lines, options }),
@@ -93,15 +93,16 @@ describe("live web activity widget", () => {
     };
     webSearch({
       on: (event: string, handler: (...args: unknown[]) => unknown) => handlers.set(event, handler),
-      sendMessage: (message: unknown) => sent.push(message),
+      registerMarkdownTransformer() {},
+      registerEntryRenderer() {},
     } as unknown as ExtensionAPI);
     const emit = (name: string, event: unknown = {}) => handlers.get(name)?.(event, ctx);
-    return { widgets, sent, emit };
+    return { widgets, emit, finish: () => emit("turn_end", { messageEntryId: "answer", entries: [] }) };
   }
 
   for (const name of ["provider_event", "provider_stream_event"]) {
     test(`${name} rewrites the widget before the answer finishes and then persists one final record`, () => {
-      const { widgets, sent, emit } = setup();
+      const { widgets, emit, finish } = setup();
       const notify = (item: unknown) => emit(name, name === "provider_event"
         ? { event: { payload: item } } : { data: item });
       emit("turn_start");
@@ -114,7 +115,7 @@ describe("live web activity widget", () => {
         expect(widgets.at(-1)?.lines).toEqual([
           "<muted>Web activity:</muted>", `<${color}>- Web operation: details not reported — ${status}</${color}>`,
         ]);
-        expect(sent).toEqual([]);
+        expect(finish()).toBeUndefined();
       }
       for (const [status, color] of [
         ["in_progress", "success"], ["completed", "success"],
@@ -124,7 +125,7 @@ describe("live web activity widget", () => {
         expect(widgets.at(-1)).toEqual({ key: "web-activity", options: { placement: "aboveEditor" }, lines: [
           "<muted>Web activity:</muted>", `<${color}>- Search: "example domain" — completed</${color}>`,
         ] });
-        expect(sent).toEqual([]);
+        expect(finish()).toBeUndefined();
       }
       for (const status of ["failed", "incomplete"]) {
         notify({ type: "web_search_call", id: "open-1", status,
@@ -138,10 +139,12 @@ describe("live web activity widget", () => {
       expect(widgets.at(-1)?.lines).toHaveLength(3);
       emit("message_end", { message: { role: "assistant", content: [{ type: "text", text: "Answer." }] } });
       expect(widgets.at(-1)?.lines).toBeUndefined();
-      expect(sent).toEqual([{
-        customType: "web-activity", display: true,
-        content: 'Web activity:\n- Search: "example domain" — completed\n- Open page: https://example.com/ — incomplete',
-      }]);
+      expect(finish()).toEqual({ entries: [{
+        type: "custom", customType: "web-search-display",
+        data: { messageId: "answer", links: [],
+          footer: 'Web activity:\n- Search: "example domain" — completed\n- Open page: https://example.com/ — incomplete\n\nSources:\n- https://example.com/' },
+      }] });
+      expect(finish()).toBeUndefined();
       emit("turn_start");
       notify({ type: "url_citation", url: "https://example.com/new" });
       expect(widgets.at(-1)?.lines).toBeUndefined();
@@ -161,16 +164,17 @@ describe("live web activity widget", () => {
 
   for (const mode of ["print", "json", "rpc"]) {
     test(`${mode} retains the final record without using terminal widgets`, () => {
-      const { widgets, sent, emit } = setup(mode);
+      const { widgets, emit, finish } = setup(mode);
       emit("turn_start");
       emit("provider_stream_event", { data: { type: "web_search_call", id: "open-1", status: "completed",
         action: { type: "open_page", url: "https://example.com/" } } });
       emit("message_end", { message: { role: "assistant", content: [] } });
       emit("agent_end");
       expect(widgets).toEqual([]);
-      expect(sent).toEqual([{
-        customType: "web-activity", display: true, content: "Web activity:\n- Open page: https://example.com/ — completed",
-      }]);
+      expect(finish()).toEqual({ entries: [{
+        type: "custom", customType: "web-search-display",
+        data: { messageId: "answer", links: [], footer: "Web activity:\n- Open page: https://example.com/ — completed" },
+      }] });
     });
   }
 });
@@ -402,10 +406,10 @@ describe("provider-reported web activity", () => {
   for (const name of ["provider_event", "provider_stream_event"]) {
     test(`${name} persists failed activity even without sources and resets on the next turn`, () => {
       const handlers = new Map<string, (...args: unknown[]) => unknown>();
-      const sent: unknown[] = [];
       webSearch({
         on: (event: string, handler: (...args: unknown[]) => unknown) => handlers.set(event, handler),
-        sendMessage: (message: unknown, options: unknown) => sent.push({ message, options }),
+        registerMarkdownTransformer() {},
+        registerEntryRenderer() {},
       } as unknown as ExtensionAPI);
       const ctx = { mode: "print" };
       handlers.get("turn_start")?.({}, ctx);
@@ -413,14 +417,15 @@ describe("provider-reported web activity", () => {
       handlers.get(name)?.(name === "provider_event" ? { event: { payload: item } } : { data: item }, ctx);
       const message = { role: "assistant", content: [{ type: "thinking", thinking: "" }] };
       expect(handlers.get("message_end")?.({ message }, ctx)).toBeUndefined();
-      expect(sent).toEqual([{
-        message: { customType: "web-activity", content: `Web activity:\n- Open page: ${page} — failed`, display: true },
-        options: { triggerTurn: false },
-      }]);
+      const boundary = { messageEntryId: "answer", entries: [] };
+      expect(handlers.get("turn_end")?.(boundary, ctx)).toEqual({ entries: [{
+        type: "custom", customType: "web-search-display",
+        data: { messageId: "answer", links: [], footer: `Web activity:\n- Open page: ${page} — failed` },
+      }] });
       expect(message.content).toEqual([{ type: "thinking", thinking: "" }]);
       handlers.get("turn_start")?.({}, ctx);
       expect(handlers.get("message_end")?.({ message }, ctx)).toBeUndefined();
-      expect(sent).toHaveLength(1);
+      expect(handlers.get("turn_end")?.(boundary, ctx)).toBeUndefined();
     });
   }
 });
