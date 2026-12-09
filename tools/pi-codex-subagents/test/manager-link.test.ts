@@ -42,7 +42,7 @@ sourceTest("helper-only link_send rejects named and broadcast destinations and g
   }
 }, 15000);
 
-sourceTest("Manager link selects owned live workers, validates native replies and routes by stable ID, reopens completed workers, and never wakes paused tasks", async () => {
+sourceTest("Manager link validates ownership and native replies, routes by stable ID, reopens completed workers, and never wakes paused tasks", async () => {
   const { AgentManager, SUBAGENT_DIR } = await import("../core.ts");
   const cwd = mkdtempSync(join(process.env.PI_TEST_OWNED_ROOT!, "manager-link-"));
   const parentId = randomUUID();
@@ -67,7 +67,7 @@ sourceTest("Manager link selects owned live workers, validates native replies an
     return { marker, info: structuredClone(ownerManager.getAgentInfo(name, owner)) };
   };
   const delivery = (id = randomUUID()): LinkDelivery => ({ from: "remote-root", fromSessionId: randomUUID(),
-    id, content: "native root broadcast", broadcast: true });
+    id, content: "native root message" });
   const entries = (file: string) => jsonl(file);
   try {
     await Promise.all([manager.ready(), otherManager.ready()]);
@@ -81,8 +81,9 @@ sourceTest("Manager link selects owned live workers, validates native replies an
       expect(jsonl(providerCallsFile(worker.info.sessionFile))[0].tools.sort()).toEqual(["faux_hold", "link_send", "peer_escalate", "peer_list", "peer_send"]);
     }
     const message = delivery();
-    const result = await manager.broadcastLink(parentId, message);
-    expect(result.map(worker => worker.workerId).sort()).toEqual([one.info.id, two.info.id].sort());
+    const result = await Promise.all([one, two].map(({ info }) => manager.replyLink(parentId, {
+      workerId: info.id, taskName: info.canonicalName,
+    }, message)));
     expect(result.every(worker => worker.status === "submitted"), JSON.stringify(result)).toBe(true);
     // Native queued steering is not yet a delivered transcript reference.
     expect(entries(one.info.sessionFile).some(entry => admittedLink(entry, parentId, one.info.id)?.id === message.id)).toBe(false);
@@ -95,7 +96,7 @@ sourceTest("Manager link selects owned live workers, validates native replies an
 
     writeFileSync(heldToolFiles(`${one.marker}.first`).release, "release");
     writeFileSync(heldToolFiles(`${two.marker}.first`).release, "release");
-    await until(() => replies.length === 2, "both workers independently reply to one broadcast");
+    await until(() => replies.length === 2, "both workers independently reply to their addressed copy");
     expect(new Set(replies.map(event => event.worker.workerId))).toEqual(new Set([one.info.id, two.info.id]));
     for (const reply of replies) {
       expect(reply.ownerSessionId).toBe(parentId);
@@ -132,7 +133,8 @@ sourceTest("Manager link selects owned live workers, validates native replies an
     const twoCalls = jsonl(providerCallsFile(two.info.sessionFile)).length;
     const pausedMessage = delivery();
     expect((await manager.replyLink(parentId, { workerId: two.info.id, taskName: "two" }, pausedMessage)).status).toBe("skipped");
-    expect((await manager.broadcastLink(parentId, pausedMessage)).every(worker => worker.status === "skipped")).toBe(true);
+    const broadcast = await manager.broadcastSubagents(parentId, pausedMessage.content);
+    expect(broadcast).toContainEqual({ task_name: "/two", status: "skipped", reason: "worker_paused" });
     manager.beginPause(parentId);
     expect((await manager.replyLink(parentId, { workerId: two.info.id, taskName: "two" }, delivery())).status).toBe("skipped");
     await delay(50);
@@ -252,7 +254,7 @@ sourceTest("Manager broadcast snapshots a starting worker, waits existing native
   writeFileSync(templateFile, `---\nname: ${template}\nextensions: ${heldExtension}, ${startupExtension}\n---\n`);
   const marker = join(cwd, "worker");
   const manager = new AgentManager({ modelResponseTimeoutMs: 10000 });
-  const message: LinkDelivery = { from: "root", fromSessionId: randomUUID(), id: randomUUID(), content: "selected during startup" };
+  const message = "selected during startup";
   let spawn: Promise<unknown> | undefined;
   try {
     await manager.ready();
@@ -264,23 +266,19 @@ sourceTest("Manager broadcast snapshots a starting worker, waits existing native
     expect(existsSync(heldToolFiles(`${marker}.first`).started)).toBe(false);
     expect(jsonl(providerCallsFile(info.sessionFile))).toHaveLength(0);
     let broadcastSettled = false;
-    // Selection occurs synchronously before broadcastLink's first await.
-    const broadcast = manager.broadcastLink(parentId, message).then(result => { broadcastSettled = true; return result; });
+    const broadcast = manager.broadcastSubagents(parentId, message).then(result => { broadcastSettled = true; return result; });
     await delay(30);
     expect(broadcastSettled).toBe(false);
     expect(manager.getAgentInfo("starting", parentId).status).toBe("starting");
     writeFileSync(join(cwd, "startup-release"), "release native startup");
     await spawn;
-    expect(await broadcast).toEqual([{ workerId: info.id, taskName: info.canonicalName, status: "submitted" }]);
+    expect(await broadcast).toEqual([{ task_name: info.canonicalName, status: "queued" }]);
     await until(() => existsSync(heldToolFiles(`${marker}.first`).started), "same starting child became active");
     const startup = JSON.parse(readFileSync(join(cwd, "startup-started"), "utf8"));
     expect(manager.getAgentInfo("starting", parentId).childProcess?.pid).toBe(startup.pid);
     writeFileSync(heldToolFiles(`${marker}.first`).release, "release first tool");
-    await until(() => existsSync(heldToolFiles(`${marker}.second`).started), "native helper delivery admitted after first tool");
-    const records = jsonl(info.sessionFile);
-    expect(records.filter(entry => admittedLink(entry, parentId, info.id, startup.sessionId)?.id === message.id)).toHaveLength(1);
-    expect(records.find(entry => entry.message?.toolName === "link_send")?.message.details).toEqual({
-      status: "unsupported", reason: "link_integration_unavailable" });
+    await until(() => jsonl(providerCallsFile(info.sessionFile)).some(call => call.text === message),
+      "native steering reaches the same child after the first tool");
   } finally {
     writeFileSync(join(cwd, "startup-release"), "cleanup releases owned barrier");
     await spawn?.catch(() => {});
@@ -403,7 +401,7 @@ for (const configuration of [
   }, 15000);
 }
 
-sourceTest("starting worker that finishes between selection and delivery is skipped without another run", async () => {
+sourceTest("a worker that settles during a broadcast is not relaunched to receive it", async () => {
   const { AgentManager, SUBAGENT_DIR } = await import("../core.ts");
   const root = mkdtempSync(join(process.env.PI_TEST_OWNED_ROOT!, "manager-link-finished-"));
   const template = `source-link-finished-${randomUUID()}`;
@@ -421,7 +419,7 @@ sourceTest("starting worker that finishes between selection and delivery is skip
       currentCwd = cwd;
       mkdirSync(cwd);
       const parentId = randomUUID();
-      const message: LinkDelivery = { from: "root", fromSessionId: randomUUID(), id: randomUUID(), content: "must not wake finished worker" };
+      const message = "must not wake finished worker";
       spawn = manager.spawnAgent({ task_name: "finishes", message: "instant native final response", agent_type: template,
         cwd, parentSessionId: parentId, inheritedProvider: "faux", inheritedModelId: "faux-1", inheritedThinking: "off" });
       await until(() => existsSync(join(cwd, "startup-started")), "instant worker waits real startup barrier");
@@ -429,16 +427,21 @@ sourceTest("starting worker that finishes between selection and delivery is skip
       expect(info.status).toBe("starting");
       expect(jsonl(providerCallsFile(info.sessionFile))).toHaveLength(0);
       // This promise snapshots the live starting worker before the barrier releases.
-      const broadcast = manager.broadcastLink(parentId, message);
+      const broadcast = manager.broadcastSubagents(parentId, message);
       writeFileSync(join(cwd, "startup-release"), "release instant task");
       await spawn;
       const result = await broadcast;
       expect(result).toHaveLength(1);
-      expect(result[0].workerId).toBe(info.id);
-      expect(result[0].status, JSON.stringify(result)).toBe("skipped");
+      expect(result[0].task_name).toBe(info.canonicalName);
+      expect(["skipped", "queued"], JSON.stringify(result)).toContain(result[0].status);
       await until(() => manager.getAgentInfo("finishes", parentId).status === "completed", "instant worker finishes its original run");
-      expect(jsonl(providerCallsFile(info.sessionFile))).toHaveLength(1);
-      expect(jsonl(info.sessionFile).some(entry => admittedLink(entry, parentId, info.id)?.id === message.id)).toBe(false);
+      const calls = jsonl(providerCallsFile(info.sessionFile));
+      const startup = JSON.parse(readFileSync(join(cwd, "startup-started"), "utf8"));
+      expect(new Set(calls.map(call => call.pid))).toEqual(new Set([startup.pid]));
+      const corrections = calls.filter(call => call.text === message);
+      // A steer admitted before settlement can run in the original process.
+      if (result[0].status === "skipped") expect(corrections).toHaveLength(0);
+      else expect(corrections.length).toBeLessThanOrEqual(1);
       expect(manager.getAgentInfo("finishes", parentId).messageCount).toBe(1);
     }
   } finally {

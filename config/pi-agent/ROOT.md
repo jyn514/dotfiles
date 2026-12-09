@@ -57,7 +57,7 @@ When another owner supplies expertise or independent judgment, give them the ori
 Serialize work when a concrete dependency, conflicting mutation, resource limit, or greater dispatch-and-integration cost makes concurrency unhelpful.
 
 Before dispatch, follow [delegation’s assignment checks](~/.agents/skills/delegation/SKILL.md#explicit-local-protocols).
-Before spawning your first subagent, use `pi-link-tools` to set a meaningful link name and group. Keep them stable once set.
+Use `broadcast_subagents` for a correction that applies to all your active workers. Use `steer_subagent` for a correction that applies to one worker.
 Dispatch independent work before starting a deep investigation yourself; do not finish one investigation before assigning another that could already proceed.
 
 Answer questions and handle independent requests while the assigned owners continue their work.

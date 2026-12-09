@@ -4,6 +4,7 @@ Codex-shaped, session-scoped subagents for [Pi](https://github.com/earendil-work
 
 Ordinary subagent tools require Pi 0.80.4 or newer and Node.js 22.19 or newer.
 [Durable pause](#durable-pause) additionally requires Pi's native handoff and fresh-input admission APIs in both parent and children.
+[Broadcast](#send-one-correction-to-active-subagents) requires native pause-state reporting in the child Pi.
 
 ## Install
 
@@ -47,6 +48,7 @@ Children still use the resource-discovery rules described under [Agent templates
 | `list_agents` | List current-session agents, or explicitly include historical sessions |
 | `read_agent_response` | Read an agent's latest final raw text response |
 | `steer_subagent` | Steer a running agent or start another turn when settled |
+| `broadcast_subagents` | Send one correction to this root session’s active direct subagents |
 | `interrupt_agent` | Abort the current turn while preserving its session for later messages |
 
 Agent names are unique within their parent session. The same task name can exist safely in different Pi sessions. Read and control tools are always scoped to the current parent session; only `list_agents(include_all: true)` crosses session boundaries, and that view is read-only.
@@ -323,6 +325,18 @@ Interruptible waits require Pi's `ExtensionContext.hasPendingSteeringMessages()`
 Follow-up interruption also requires a Pi core supporting direct tool call identification and follow-up yielding; older cores retain steering-only waits.
 Restart with the updated Pi core and reload the extension to activate follow-up interruption.
 
+## Send one correction to active subagents
+
+```typescript
+broadcast_subagents({ message: "Stop the inventory work. Leave uncommitted changes in place." });
+```
+
+Only a root session can broadcast. The manager snapshots its live direct workers and steers them in parallel. No Pi-Link connection, name, or group is needed. It never sends to another root or its workers, and never starts or reopens a worker.
+
+The result lists each selected task name with its routing outcome: `queued`, `handled` by a Pi input handler, `skipped`, `failed`, or `unknown`. A worker that pauses or settles before steering can be skipped. An empty selection reports `No active subagents.` A queued message can reach the model after its current tools finish; the receipt does not prove it has read or acted on the message. Do not retry unknown outcomes automatically.
+
+If the child's `get_state` RPC omits `pauseState`, the manager declines to send. If the `steer` RPC omits its disposition, the result is `unknown` because the message may already be queued.
+
 ## Peer conversations
 
 Workers in the same owning manager can exchange information without routing through a coordinator or an independent pi-link connection.
@@ -372,16 +386,11 @@ Escalation requests attention, not authority; ordinary parent-assigned episodes 
 
 ## pi-link worker conversations
 
-When the parent also loads a pi-link version with the worker bridge, `link_send` with `to: { broadcast: true }` and `includeSubagents: true` reaches active workers directly through their owning manager.
-This includes the sender's workers.
-The parent model does not forward those messages.
-Broadcast delivery never reopens completed, failed, interrupted, suspended, or paused workers.
-
 `link_send({ to: { authorOf: id }, message })` accepts a full received message ID and reply text.
 When pi-link is enabled, it owns that public tool and delegates admitted manager-delivery references to the helper; direct endpoint references stay with pi-link.
 When pi-link is disabled, the helper registers an author-only `link_send` at session startup; it cannot send to names or broadcast.
 The manager keeps `link_send` available even when a template explicitly limits task tools or selects no task tools.
-With full pi-link enabled, that tool supports named sends and broadcasts too; disable pi-link for the helper's author-only destination.
+With full pi-link enabled, that tool supports named sends too; disable pi-link for the helper's author-only destination.
 Other link tools follow ordinary extension configuration and the template's explicit tool list, with no worker-role exclusion.
 A queued message does not grant reply permission until it enters that child's native transcript.
 The manager validates the worker's stable ID and parent session before routing its reply.
@@ -403,7 +412,6 @@ Use `disabledExtensions` to opt out of that connection; a read-only explicit too
 Worker delivery requires Pi's native fresh-input admission and pause APIs in children.
 Missing integration reports `unsupported`; stopped or paused destinations report `skipped`.
 Routing receipts acknowledge submission, not model read, and unknown outcomes are not retried automatically.
-No worker acknowledges a broadcast automatically, and several workers may independently ask the same question.
 See the installed pi-link skill for communication conventions.
 
 ## Named extension channels

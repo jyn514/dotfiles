@@ -163,15 +163,18 @@ Companion dotfiles tests cover shared-record concurrency, independent SDK sessio
 They do not exercise an actual manager parent/child hierarchy or linked JJ workspaces.
 The removed manager/helper checkpoint handoff is not a supported integration.
 
+`broadcast-subagents.test.ts` invokes the root tool over native RPC without Pi-Link.
+It checks that two owned workers get queued steering while their tools run and see it afterward, a foreign root and its worker do not, and completed workers stay closed.
 `manager-link.test.ts` exercises the real manager, child helper, native transcript, and RPC control path.
-It checks worker ownership, selection during startup, delivered-reference replies before and after child recreation, and stable-ID private delivery.
+It also checks broadcast selection during startup, skipping paused workers and never relaunching a settling worker, plus delivered-reference replies before and after child recreation and stable-ID private delivery.
 It also checks the external bridge's refusal to wake paused or completed children and helper-tool availability with empty and modifier-based task-tool selections.
 Its manager-local peer cases invoke real `peer_list`, `peer_send`, author-targeted `link_send` and `peer_escalate` tools.
 They check stable-ID/name addressing, the same saved conversation on reopening, automatic and explicit private answers, no duplicate final reply, and preservation of parent completion ownership and wait results.
 Fast-settling recipients protect receipt collection before process hibernation and reopening across a known no-submission settlement race.
 Native failure, interruption, pause and suspension cases protect the peer-specific no-restart rules; peer failures and non-failure escalations remain parent-visible without replacing the original parent wait result.
 `link-integration.test.ts` additionally loads the production subagent extension and pi-link in real RPC sessions connected over WebSocket.
-Its helper-only case explicitly excludes pi-link from workers and checks sender-worker inclusion, two remote siblings independently asking the same question, worker author attribution, private replies, and the absence of independent worker connections.
+Its helper-only case excludes pi-link from workers and checks that a broadcast stays with the sender's active worker even with a second root in the same unnamed group.
+Separate addressed deliveries exercise two remote siblings independently asking the same question, worker author attribution, private replies, and the absence of independent worker connections.
 Its configured full-worker case checks independent worker endpoints and replies through both direct endpoint delivery and manager delivery.
 It also checks ordinary link-tool availability, explicit selected-tool lists, and a read-only scout list that retains helper reply and manager-local peer tools alongside its task tools.
 Only provider responses are scripted; production routing and lifecycle behavior are unchanged.

@@ -1,8 +1,8 @@
 # pi-link design
 
 This document describes the local fork's root APIs and versioned manager/child integration.
-Root identity, group broadcast, and delivered-author reply APIs are implemented.
-Worker delivery requires the supported installed `pi-codex-subagents` manager/child bridge; absent integration reports unsupported without parent-model forwarding.
+Root identity, named sends, and delivered-author replies are implemented.
+Owner-mediated worker delivery requires the supported installed `pi-codex-subagents` manager/child bridge; absent integration reports unsupported without parent-model forwarding.
 For installation, tool usage, configuration, and troubleshooting, read the [operator guide](README.md).
 For test setup and commands, see [Fork development](README.md#fork-development).
 
@@ -15,14 +15,9 @@ For test setup and commands, see [Fork development](README.md#fork-development).
 
 ## Root APIs and worker integration
 
-The root APIs let agents choose useful link identities and send one correction to several connected roots.
-Worker inclusion delivers through the installed owner manager; without it, that owner reports `unsupported`.
-
-Without group broadcast, a correction sent to one root agent must be relayed to other roots and their workers.
-A root agent is a connected Pi session that may own delegated workers.
-For example, a correction from “assess voice” to “assess directness” must reach a worker already preparing a voice-based test.
-The worker integration does not depend on the parent model finishing its current work and remembering to forward the correction.
-Agents also need to choose their own names and groups without replacing identities the user assigned.
+Link identities are mutable names with per-field ownership.
+Named sends use the current same-group roster; delivered-author replies resolve one admitted reference instead.
+The manager bridge carries private replies for managed worker authors without asking the parent model to forward them.
 
 ### `link_set_identity`
 
@@ -91,92 +86,18 @@ A group change removes this session from its former group's visibility and targe
 Agents must agree on the group before moving; these APIs do not discover or contact other groups.
 Changing group does not revoke messages already queued under the previous membership.
 
-### Broadcast through `link_send`
+### Named sends and private replies
 
-Keep the current direct-send call and add an explicit broadcast target:
-
-```typescript
-link_send({
-  to: "reviewer@prose",
-  message: "The condition is missing.",
-  inReplyTo: "<received-message-id>",
-});
-
-link_send({
-  to: { broadcast: true },
-  message: "Assess directness, not voice. Stop tests based on the voice interpretation.",
-  includeSubagents: true,
-});
-```
-
-- `to` accepts one terminal-name string, exactly `{ broadcast: true }`, or exactly `{ authorOf: "<received-message-id>" }`.
-  An object avoids reserving a currently valid terminal name such as `all` or `*`.
-- `message` remains required; `inReplyTo` is optional for direct/broadcast and does not select recipients.
-  For broadcasts, an empty `inReplyTo` is treated as omitted.
-- `includeSubagents` defaults to `false` and may be `true` only for a broadcast.
-  Direct sends remain one-recipient operations.
-- Only top-level sessions may originate broadcasts; managed-worker identity removes this permission regardless of name or ownership of children.
-  Worker tool schemas omit broadcast options, and runtime checks reject worker broadcasts before routing.
-  Hubs also reject worker-attributed requests from older extensions before selecting recipients.
-- Broadcast selects connected root sessions in the sender's current group, excluding the sending session.
-  It never means every terminal on the hub and never infers membership from cwd.
-- All plain names share the empty group.
-  A broadcast there reaches unrelated ungrouped sessions too; use a named group for project-specific corrections.
-
-The hub selects the root recipients once when it accepts the broadcast.
-Later joins do not receive it, and later membership changes do not retract an accepted copy.
-There is no subscription, offline backlog, or replay on reconnect.
-The existing all-groups `hubBroadcast()` used for membership and status traffic is not the chat broadcast operation.
-
-Generate one message UUID and preserve it, the sender attribution, content, and optional `replyTo` across all copies.
-Show that a received message was broadcast, so recipients do not mistake it for an individual assignment.
-Root recipients can use author-targeted `link_send` with that UUID to resolve the delivered author by session identity.
-An ordinary direct `link_send` may still carry `inReplyTo` as unchecked correlation only.
-Manager-delivered messages use the delivered-author reply API below; receiving a broadcast does not itself grant additional tools.
-There is no automatic response or reply-all.
-The existing inbox batching, busy/idle delivery behavior, and compaction holds still apply to root deliveries.
-
-#### Active subagents
-
-The installed manager supplies worker callbacks through synchronous `pi-link:workers:v1` discovery with `{ version: 1, ownerSessionId, provide(integration) }`.
-Root discovers per operation, not at startup, and the manager selects only active own workers.
-Without the bridge, `includeSubagents: true` reports `unsupported` worker outcomes, including for the sender.
-
-With `includeSubagents: true`, include active subagents owned by each selected root and by the sending session.
-Excluding the sender from its own root delivery must not exclude its workers from the correction.
-Each owner selects its active workers once when it handles the broadcast.
-Root selection and worker selection are not one atomic snapshot across processes.
-Workers started after the owner's selection do not receive the message.
-
-The owning `pi-codex-subagents` extension must perform worker delivery without invoking the parent model.
-Children load configured extensions unless their template disables them.
-The manager bridge does not require a child link connection; templates can disable pi-link while retaining bridge delivery and replies.
-Do not infer parentage from names or cwd, or access another owner's workers.
-
-This requires a supported integration point between pi-link and the subagent extension.
-The subagent extension remains authoritative for worker identity, lifecycle, pause state, and RPC steering.
-The child helper requires native `ctx.submitInput()` and pause APIs to acknowledge active-only steering admission.
-Missing capabilities report `unsupported`; no raw-prompt or restart fallback replaces them.
-It needs an active-only delivery operation: its existing `sendMessage()` may restart a completed child and is not sufficient as-is.
-Deliver the original sender, message ID, and broadcast context to the worker rather than presenting the correction as a new parent-authored assignment.
-
-- Include workers still starting or running when their owner selects them.
-- Never restart a completed, failed, or interrupted worker to deliver a broadcast.
-- Never resume a suspended worker or bypass the owner's pause handling.
-- If a selected worker finishes or becomes unavailable before delivery, report it as skipped rather than starting another turn.
-- If the integration is unavailable, report unsupported worker delivery rather than silently claiming all workers were included.
-
-Normal worker task results continue through their parent channel.
-Workers may ask a message's sender for clarification through the reply-only API below.
-Independent link connections and the ordinary pi-link tools follow extension configuration and explicit template tool lists, not worker role.
-Automatic recursive delivery to deeper descendant managers is outside this proposal.
+Pi-Link sends to one destination per call.
+Legacy `broadcast` requests get a `broadcast_removed` receipt from an updated hub.
+Updated clients discard broadcast-marked deliveries and worker frames without an individual worker address.
+Existing admitted transcript references still support private replies.
 
 #### Delivered-author replies and worker conversations
 
 Root-to-root author-targeted `link_send` and the worker exchange below use admitted transcript references; workers additionally require the installed manager/child bridge.
 A worker receiving a directness correction may need to ask whether it applies to quoted source material.
-Requiring the parent model to relay both the question and answer would recreate the delay broadcast delivery removes.
-Allow a private conversation with that sender, without arbitrary outreach or broadcast:
+The bridge lets the worker converse directly with that sender rather than waiting for its parent model to relay both messages:
 
 ```typescript
 // With manager integration: ask the sender of a delivered correction.
@@ -194,9 +115,8 @@ link_send({
 
 `link_send` with `to: { authorOf: id }` selects one delivered author.
 The manager/child integration supplies only this destination when full pi-link is absent; an enabled pi-link extension registers its ordinary destinations too.
-`authorOf` rejects `inReplyTo` and `includeSubagents`, and target objects reject combined selectors.
+`authorOf` rejects `inReplyTo`, and target objects with extra fields are invalid.
 One call replies to the original author of one message delivered to the caller, never to everyone who received that message.
-A received broadcast therefore permits a private reply to its sender, not to its audience.
 
 Unlike the optional correlation field on existing `link_send`, `to.authorOf` selects the destination.
 For roots, resolve it from the actual transcript of messages admitted to this Pi session's model input.
@@ -223,7 +143,6 @@ An answer to a worker's question goes only to that worker, not to its siblings o
 Keep both directions visible in the owning session's worker transcript for inspection.
 This bridge is independent of any pi-link connection separately enabled in the worker.
 
-Broadcast delivery remains active-only.
 An author-targeted follow-up can reopen a completed worker’s saved conversation through its owning manager, using the existing serialized peer-follow-up lifecycle.
 Failed, interrupted, suspended, and paused workers remain ineligible.
 The original parent result remains available to parent waits; the reopened episode’s final answer goes privately to its requester, not the owner or siblings.
@@ -235,45 +154,33 @@ Root reply receipts identify the new message ID and the resolved destination wit
 The worker reply path preserves that contract.
 Do not wait for the recipient's model response.
 
-No automatic acknowledgment, reply-all, parent rebroadcast, or forwarding rule is introduced.
+There is no automatic acknowledgment or forwarding.
 Workers reply for needed clarification or requested answers, not unsolicited receipt notifications.
 Unicast prevents every worker from seeing every response; it cannot prevent several workers from independently asking the sender the same question.
 Ask only when an answer can change the next action.
 Do not add semantic deduplication, a suppression registry, or a wait period.
-Roots broadcast general clarifications to the current group with `includeSubagents: true`, inspecting each owner and worker outcome.
 Task-specific answers stay private through author-targeted `link_send` to the received message.
-Normal task completion still goes to the parent, not through author-targeted `link_send` merely because a broadcast was received.
+Normal task completion still goes to the parent.
 
 #### Routing receipt and failures
 
-Broadcast waits for a bounded transport-level routing receipt, not for model responses.
-Receipts identify selected roots and selected workers under their owning sessions, or explicitly report unavailable owner integration.
-Use Pi session IDs for roots and owner-session ID plus stable `workerId` for workers.
-Task names are display metadata; names alone do not establish parentage or worker identity.
-Report successful submissions, known failures, skipped workers, and unknown outcomes separately.
-
-Submission means the relevant transport accepted the copy, not that a model read, understood, or applied it.
-A root can accept a copy while compaction still holds its model-visible inbox.
-A worker result cannot be claimed merely because its parent accepted the root copy.
-A failure for one recipient does not undo or suppress successful submissions to others.
-If a receipt is lost or the bounded wait expires, report an unknown outcome; do not turn that uncertainty into success or known failure.
-Do not automatically retry copies whose submission outcome is unknown.
-An empty recipient set is reported explicitly, not as a message received by someone.
-
-Direct sends retain their current asynchronous result and do not acquire stronger delivery guarantees from this addition.
+Private replies wait for a routing receipt, not a model response.
+Submission means that the recipient's transport accepted the message, not that a model read or applied it.
+A lost receipt leaves the submission outcome unknown; the tool does not retry.
+Named sends remain asynchronous.
 The current messaging capability is `messagingVersion: 2`, advertised in registration, welcome, and membership metadata.
-A client checks the hub capability before sending a broadcast or delivered-author reply.
-The hub checks each selected root's capability and session ID; old peers produce explicit `unsupported` outcomes.
+A client checks the hub capability before sending a delivered-author reply.
+The hub checks the destination peer's capability and session ID; old peers produce explicit `unsupported` outcomes.
 This does not add capability requirements to legacy direct `chat` sends.
 
 The messaging module owns these JSON frames:
 
-- `link_request`: version, UUID `id`, `operation` (`broadcast` or `reply`), `message`, and optional `replyTo`.
-  Broadcast requests may set `includeSubagents`; replies carry a resolved `destination` with `name` and `sessionId`.
+- `link_request`: version, UUID `id`, `operation` (`reply` or `native_reply`), `message`, `replyTo`, and resolved `destination` with `name` and `sessionId`.
   A worker destination additionally requires both `workerId` and `taskName`.
 - `link_receipt`: version, request `id`, `outcomes`, and `empty`.
-- `link_delivery`: version and the message's `from`, `fromSessionId`, `content`, `id`, optional `replyTo`, and optional `broadcast` marker.
-- `link_workers`: version, owner request `requestId`, message, and optional destination pair `workerId` and `taskName`.
+- `link_delivery`: version and the message's `from`, `fromSessionId`, `content`, `id`, and `replyTo`.
+- `link_workers`: version, owner request `requestId`, message, and destination pair `workerId` and `taskName`.
+  `link_native_workers` adds the original `nativeSessionId` and `nativeName`.
 - `link_worker_receipt`: version, owner request `requestId`, and worker outcomes.
 
 Frames use `type` for the frame name and `messagingVersion: 2` for the wire version.
@@ -285,11 +192,10 @@ Individual worker outcomes also require `workerId` and `taskName`.
 Statuses are `submitted`, `failed`, `skipped`, `unsupported`, and `unknown`.
 Tool details expose `{ messageId, operation, outcomes, empty }`, plus `error` when at least one outcome exists and none is `submitted`.
 Model-visible text includes the full message ID and each reported recipient's identity, status, and reason.
-A lost broadcast receipt explicitly leaves both recipient selection and submission outcomes unknown.
 
 The optional `fromWorker` attribution names `ownerSessionId`, `workerId`, and `taskName`.
 Only reply requests may carry it; the hub requires its owner session to equal the registered source socket session, and derives the root author from that socket.
-It does not permit broadcast or replace root author identity.
+It does not replace root author identity.
 
 The in-process manager emits `pi-link:worker-reply:v1` with version, current `ownerSessionId`, stable worker address, admitted child `reference`, message, and `respond(Promise<LinkResult>)`.
 Root verifies the current owner and calls `respond` synchronously during event emission, resolving the destination from the manager-authoritative reference, not its own root references.
@@ -303,7 +209,7 @@ The helper claims only an admitted manager-delivery reference in this child's tr
 No claim means ordinary pi-link reply resolution; a claim selects the manager route permanently, including failure or unknown outcomes, without retrying on the endpoint.
 
 The caller's routing deadline is five seconds (`ROUTING_DEADLINE_MS = 5_000`).
-Owner-worker receipt waits use half that deadline (2.5 seconds), leaving time for aggregation.
+Owner-worker receipt waits use half that deadline (2.5 seconds), leaving time for the hub to report the result.
 The manager bounds its own delivery wait at two seconds, inside that owner receipt deadline.
 A missing worker callback reports `unsupported` with `worker_integration_unavailable`.
 A lost routing receipt reports `unknown` with `routing_deadline`; a lost owner receipt uses `worker_routing_deadline`.
@@ -314,14 +220,14 @@ There is no read acknowledgment, completion timeout, cancellation of work, or au
 
 ### Implementation boundaries and checks
 
-The implemented boundary comprises root `link_set_identity`, group broadcast through `link_send`, and author-targeted `link_send` to admitted root-message authors.
+The implemented boundary comprises root `link_set_identity`, named sends, and author-targeted `link_send` to admitted message authors.
 Direct sends, existing user naming entrypoints, collision behavior, and saved session identity remain supported.
 Identity provenance is persisted separately from runtime collision suffixes; unknown legacy ownership stays protected.
 Root delivery references survive reload and resume through actual persisted `type: "custom_message"`, `customType: "link"` transcript entries.
 On `session_start`, reset the previous session's reference state and replay only entries matching the current receiver's session ID.
 The admitted transcript is authoritative; do not persist duplicate reference entries.
 Root event discovery and worker-reply routing connect the structural manager bridge without importing the manager package.
-Actual worker selection, steering, child tool exposure, private transcript records, and per-worker admission remain manager/helper responsibilities.
+Worker lifecycle checks, child tool exposure, private transcript records, and per-worker admission remain manager/helper responsibilities.
 Root routing and structural manager fixture tests alone do not prove the actual manager/helper integration.
 
 Native endpoint deliveries may additionally carry `fromManagedWorker`, an optional lifecycle locator separate from the native author’s session/name.
@@ -338,19 +244,17 @@ Worker checks below additionally require the actual subagent manager/helper, not
 - Generated and agent-chosen names can change, while manual and unknown-origin legacy names remain protected after reload and resume.
 - Name and group ownership are independent; attempted protected updates leave both fields unchanged.
 - Collision suffixes, partial identity updates, disconnected preferences, and group moves report the actual resulting identity.
-- A broadcast reaches only the selected group, excludes the sender's root context, and preserves one UUID across recipient copies.
-- Replies remain direct, and no terminal name becomes reserved by the broadcast syntax.
-- Worker inclusion reaches the sender's workers too, without waiting for the parent model.
-- Manager-bridge replies require a message delivered to that worker, with no arbitrary destination or broadcast option; other tool access follows template policy.
+- Removed group broadcast requests reach no model; named sends and private replies retain one destination.
+- Manager-bridge replies require a message delivered to that worker, with no arbitrary destination; other tool access follows template policy.
 - A worker's clarification and the root's answer each reach one recipient without parent-model forwarding or sibling delivery.
 - Worker attribution and reply references survive the exchange; renaming or name reuse never redirects it to another session.
 - Unknown references, group changes, unsupported integration, and unavailable reply recipients produce explicit failures.
-- Broadcasts never reopen finished workers; failed, interrupted, suspended, and paused workers never reopen for link follow-ups.
+- Failed, interrupted, suspended, and paused workers never reopen for link follow-ups.
 - Completed author-targeted follow-ups keep native identity/history, preserve parent results, return one private answer, and suppress explicit-answer duplicates.
 - Native locators bind exact owner/worker/original native session before preparation; current child group and connection intent determine admission.
 - Refused native preparation preserves completion, admits no model turn, and cleans its process; ordinary helper-only communication does not require that native provider.
 - Root and worker submission failures, unavailable integration, lost receipts, and unsupported peers remain distinguishable.
-- Late joiners and newly started workers receive no replay; partial failures do not duplicate successful copies.
+- Neither late joiners nor newly started workers receive replay.
 
 ## Limitations & Design Decisions
 
@@ -429,7 +333,7 @@ Cwd and context fields are optional.
 New `chat` messages carry `id` and optional `replyTo`; these references are independent of terminal names.
 Old hubs forward additional direct-chat fields, but old receivers may discard them and old senders omit them.
 Plain direct messages remain supported without invented IDs or author references.
-Broadcast and author-targeted `link_send` use the capability-checked frames described under [Routing receipt and failures](#routing-receipt-and-failures).
+Author-targeted `link_send` uses the capability-checked frames described under [Routing receipt and failures](#routing-receipt-and-failures).
 
 | Type               | Direction       | Purpose                                                                                             |
 | ------------------ | --------------- | --------------------------------------------------------------------------------------------------- |
@@ -617,7 +521,7 @@ Each delivered message renders with an accent-colored `⚡ [link] sender:` heade
 A single-line body stays beside the header only when the complete combination fits the available width after horizontal padding.
 Otherwise the body starts below the header.
 The renderer makes this choice before preview truncation and independently of expansion; resizing can change it.
-The full sender name remains visible, including its group, and broadcast senders carry a `[broadcast]` marker.
+The full sender name remains visible, including its group, and historical group broadcasts retain their `[broadcast]` marker.
 There is no visible batch heading for these messages.
 The link status text in Pi's footer uses `theme.fg("dim", ...)` to match Pi's standard footer styling.
 

@@ -17,14 +17,13 @@ The reopened episode’s final answer returns privately to its requester; a subm
 Automatic answers do not themselves request another automatic answer.
 Parent waits retain the original assignment result, and the owner and siblings receive no routine completion.
 Failed, interrupted, suspended, and paused workers must not resume.
-Broadcasts remain active-only, and helper-only communication does not require an independent child pi-link connection.
+Helper-only communication does not require an independent child pi-link connection.
 
 ## Use other tools only when configured
 
 Other link tools and an independent connection are available when pi-link is enabled and the template's tool list permits them.
 Follow the configured tool surface; do not infer a reply-only restriction from worker status.
-Full pi-link workers can send named messages and author-targeted replies, but only top-level sessions can broadcast.
-Owning children does not give a managed worker broadcast permission.
+Full pi-link workers can send named messages and author-targeted replies.
 
 ## Independent worker questions
 

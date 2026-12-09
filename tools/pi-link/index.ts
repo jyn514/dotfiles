@@ -1192,6 +1192,7 @@ export default function (pi: ExtensionAPI) {
 
       // ── Chat message ──
       case "chat":
+        if (msg.broadcast) break;
         inbox.push(msg);
         scheduleFlush(FLUSH_DELAY_MS);
         break;
@@ -1971,17 +1972,13 @@ export default function (pi: ExtensionAPI) {
     renderResult: (result, _options, theme) => renderIconResult(result, theme),
   });
 
-  const canBroadcast = !managedWorker();
   pi.registerTool({
     ...TOP_LEVEL_TOOL,
     name: "link_send",
     label: "Link Send",
     description: [
-      canBroadcast
-        ? "Send to one Pi terminal by name, privately to a delivered message author with to: {authorOf: messageId}, or to connected group roots with to: {broadcast: true}."
-        : "Send to one Pi terminal by name or privately to a delivered message author with to: {authorOf: messageId}. Only top-level sessions can broadcast.",
+      "Send to one Pi terminal by name or privately to a delivered message author with to: {authorOf: messageId}.",
       "authorOf resolves one admitted reference by stable root/worker identity and attaches its reply reference; no name fallback. A supported owner manager can reopen a completed worker and return its final answer privately; failed/interrupted/suspended/paused workers stay inactive. Names remain connected-only. Returns submission, not a model answer.",
-      ...(canBroadcast ? ["includeSubagents is opt-in for broadcast only; unavailable worker integration is reported explicitly."] : []),
       "A busy receiver queues steering input under its steeringMode; delivery is not guaranteed at the next turn boundary. An idle receiver starts a turn. Submission does not acknowledge model admission.",
     ].join(" "),
     promptSnippet:
@@ -1989,22 +1986,28 @@ export default function (pi: ExtensionAPI) {
     parameters: Type.Object({
       to: Type.Union([
         Type.String({ description: "Target terminal name" }),
-        ...(canBroadcast ? [Type.Object({ broadcast: Type.Literal(true) }, { additionalProperties: false })] : []),
         Type.Object({
           authorOf: Type.String({ minLength: 1, description: "Full ID of a message delivered to this session" }),
         }, { additionalProperties: false }),
       ]),
       message: Type.String({ description: "Message content" }),
       inReplyTo: Type.Optional(
-        Type.String({ description: "Correlation only for direct/broadcast; authorOf supplies its own reference" }),
+        Type.String({ description: "Correlation for a named send; authorOf supplies its own reference" }),
       ),
-      ...(canBroadcast ? { includeSubagents: Type.Optional(Type.Boolean({ description: "Include active owned workers; broadcast only" })) } : {}),
     }, { additionalProperties: false }),
 
     async execute(_toolCallId, params, signal) {
-      if (typeof params.to === "object" && "authorOf" in params.to) {
-        if (params.includeSubagents !== undefined || params.inReplyTo !== undefined) {
-          return textResult("authorOf supplies its own reference and cannot include workers or correlation options", { error: "invalid_target" });
+      // Direct extension callers can bypass Pi's tool schema validation.
+      if ("includeSubagents" in params) {
+        return { ...textResult("link_send does not accept includeSubagents", { error: "invalid_target" }), isError: true };
+      }
+      if (typeof params.to !== "string") {
+        if (!params.to || typeof params.to !== "object" || Object.keys(params.to).length !== 1
+          || !Object.hasOwn(params.to, "authorOf") || typeof params.to.authorOf !== "string" || !params.to.authorOf) {
+          return { ...textResult("Choose one terminal name or a delivered author reference", { error: "invalid_target" }), isError: true };
+        }
+        if (params.inReplyTo !== undefined) {
+          return textResult("authorOf supplies its own reference and cannot be combined with inReplyTo", { error: "invalid_target" });
         }
         const reply = { replyTo: params.to.authorOf, message: params.message };
         // The child helper alone validates manager-delivered transcript entries.
@@ -2016,11 +2019,6 @@ export default function (pi: ExtensionAPI) {
         });
         return managed ?? messaging.reply(reply, signal);
       }
-      if (typeof params.to !== "string") {
-        return messaging.broadcast({ message: params.message, replyTo: params.inReplyTo,
-          includeSubagents: params.includeSubagents }, signal);
-      }
-      if (params.includeSubagents) return textResult("includeSubagents is valid only for broadcast", { error: "invalid_target" });
       if (role === "disconnected") return notConnectedResult();
 
       if (params.to === terminalName) {
@@ -2068,7 +2066,7 @@ export default function (pi: ExtensionAPI) {
             : truncatePreview(args.message, dim)
           : dim("...");
       const target = typeof args.to === "string" ? args.to
-        : args.to && "authorOf" in args.to ? `author of ${args.to.authorOf}` : "group broadcast";
+        : args.to && typeof args.to === "object" && "authorOf" in args.to ? `author of ${args.to.authorOf}` : "invalid target";
       const text =
         theme.fg("toolTitle", theme.bold("link_send ")) +
         theme.fg("accent", target) +

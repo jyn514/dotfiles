@@ -37,8 +37,8 @@ export interface LinkOutcome {
 export type LinkPeer = { name: string; sessionId?: string; messagingVersion?: number };
 export type LinkSource = { name: string; sessionId: string };
 /**
- * The owner manager, not pi-link, owns lifecycle policy. Broadcasts select only
- * active workers; admitted private follow-ups can reopen completed conversations.
+ * The owner manager, not pi-link, owns lifecycle policy. Admitted private
+ * follow-ups can reopen completed conversations.
  * Paused/failed/interrupted/suspended workers stay inactive. Callbacks bypass the
  * parent model and return transport outcomes, never model responses.
  * Outgoing worker replies require an in-process manager-authoritative reference.
@@ -51,7 +51,6 @@ export interface LinkWorkerAddress {
 }
 export interface LinkNativeWorkerAddress extends LinkWorkerAddress { nativeSessionId: string; nativeName: string }
 export interface LinkWorkerIntegration {
-  broadcast(message: LinkDelivery): Promise<Array<LinkWorkerAddress & { status: LinkStatus; reason?: string }>>;
   /** Manager validates stable worker ID and ownership; name reuse must never redirect. */
   reply(worker: LinkWorkerAddress, message: LinkDelivery): Promise<{ status: LinkStatus; reason?: string }>;
   replyNative?(worker: LinkNativeWorkerAddress, message: LinkDelivery): Promise<{ status: LinkStatus; reason?: string }>;
@@ -70,7 +69,7 @@ export interface LinkMessagingOptions {
   testDeadlineMs?: number;
 }
 
-type Operation = "broadcast" | "reply" | "native_reply";
+type Operation = "reply" | "native_reply";
 type Destination = LinkSource & ({ taskName?: never; workerId?: never } | LinkWorkerAddress | LinkNativeWorkerAddress);
 export interface LinkRequest {
   type: "link_request";
@@ -78,9 +77,8 @@ export interface LinkRequest {
   id: string;
   operation: Operation;
   message: string;
-  replyTo?: string;
-  includeSubagents?: boolean;
-  destination?: Destination;
+  replyTo: string;
+  destination: Destination;
   fromWorker?: LinkWorkerAddress & { ownerSessionId: string };
   fromManagedWorker?: LinkDelivery["fromManagedWorker"];
   answer?: false;
@@ -102,8 +100,8 @@ export interface LinkWorkersFrame {
   messagingVersion: typeof MESSAGING_VERSION;
   requestId: string;
   message: LinkDelivery;
-  taskName?: string;
-  workerId?: string;
+  taskName: string;
+  workerId: string;
   nativeSessionId?: string;
   nativeName?: string;
 }
@@ -211,7 +209,7 @@ export class LinkMessaging {
         : `root ${destination.name} (session ${destination.sessionId})`}.`);
     }
     if (values.some(o => o.kind === "routing" && o.status === "unknown")) {
-      lines.push(`${operation === "broadcast" ? "Recipient selection and submission outcomes are unknown" : "Submission outcome is unknown"} because no routing receipt was obtained. No retry was attempted.`);
+      lines.push("Submission outcome is unknown because no routing receipt was obtained. No retry was attempted.");
     }
     return {
       content: [{ type: "text", text: [
@@ -224,12 +222,6 @@ export class LinkMessaging {
       },
       ...(failed ? { isError: true } : {}),
     };
-  }
-  broadcast(args: { message: string; replyTo?: string; includeSubagents?: boolean }, signal?: AbortSignal): Promise<LinkResult> {
-    return this.start({ type: "link_request", messagingVersion: MESSAGING_VERSION, id: randomUUID(), operation: "broadcast",
-      // Empty broadcast correlation is omitted, matching the hub's delivery
-      // construction before requests encounter the stricter wire validator.
-      message: args.message, replyTo: args.replyTo || undefined, includeSubagents: args.includeSubagents }, signal);
   }
   reply(args: { message: string; replyTo: string }, signal?: AbortSignal): Promise<LinkResult> {
     this.syncSession();
@@ -272,7 +264,6 @@ export class LinkMessaging {
     if (managed && !request.fromWorker) request = { ...request, fromManagedWorker: managed };
     const self = this.options.self();
     const fail = (status: LinkStatus, reason: string) => Promise.resolve(this.result(request.id, request.operation, [this.routing(status, reason)], false, request.destination));
-    if (request.operation === "broadcast" && managed) return fail("failed", "root_only_broadcast");
     if (typeof request.message !== "string" || !request.message.trim()) return fail("failed", "invalid_message");
     if (signal?.aborted) return fail("skipped", "aborted_before_send");
     if (!self || this.options.role() === "disconnected") return fail("failed", "disconnected");
@@ -311,6 +302,10 @@ export class LinkMessaging {
         // Owners may report their own workers, never other roots or owners.
         if (frame.outcomes.every((o: LinkOutcome) => (o.kind === "workers" || o.kind === "worker") && o.sessionId === source.sessionId)) pending.finish(frame.outcomes.map((o: LinkOutcome) => ({ ...o, name: source.name })));
       }
+    } else if (frame.type === "link_request" && frame.operation === "broadcast" && text(frame.id)) {
+      // Older clients get an explicit rejection rather than a routing timeout.
+      this.safeSend(() => this.options.sendPeer(source, { type: "link_receipt", messagingVersion: MESSAGING_VERSION,
+        id: frame.id, outcomes: [this.routing("unsupported", "broadcast_removed")], empty: false } satisfies LinkReceipt));
     } else if (frame.type === "link_request" && this.isRequest(frame)) {
       const epoch = this.epoch;
       void this.route(frame, source).then(receipt => {
@@ -326,15 +321,16 @@ export class LinkMessaging {
     this.syncSession();
     if (frame.type === "link_receipt" && text(frame.id) && outcomes(frame.outcomes) && typeof frame.empty === "boolean") {
       this.pending.get(frame.id)?.finish(frame.outcomes, frame.empty);
-    } else if (frame.type === "link_delivery" && delivery(frame.message)) {
+    } else if (frame.type === "link_delivery" && delivery(frame.message) && !frame.message.broadcast) {
       try { this.options.deliverRoot(structuredClone(frame.message)); } catch { /* Transport acceptance is not model admission. */ }
-    } else if ((frame.type === "link_workers" || frame.type === "link_native_workers") && text(frame.requestId) && delivery(frame.message)
-      && optionalWorkerAddress(frame) && (frame.type !== "link_native_workers" || nativeAddress(frame))) {
+    } else if ((frame.type === "link_workers" || frame.type === "link_native_workers") && text(frame.requestId)
+      && delivery(frame.message) && !frame.message.broadcast && workerAddress(frame)
+      && (frame.type !== "link_native_workers" || nativeAddress(frame))) {
       const self = this.options.self();
       if (self) {
         const epoch = this.epoch;
-        void this.localWorkers(self, frame.message, workerAddress(frame) ? { taskName: frame.taskName, workerId: frame.workerId,
-          ...(frame.type === "link_native_workers" ? { nativeSessionId: frame.nativeSessionId, nativeName: frame.nativeName } : {}) } : undefined).then(values => {
+        void this.localWorkers(self, frame.message, { taskName: frame.taskName, workerId: frame.workerId,
+          ...(nativeAddress(frame) && frame.type === "link_native_workers" ? { nativeSessionId: frame.nativeSessionId, nativeName: frame.nativeName } : {}) }).then(values => {
           if (this.epoch === epoch) this.safeSend(() => this.options.sendHub({ type: "link_worker_receipt", messagingVersion: MESSAGING_VERSION, requestId: frame.requestId, outcomes: values } satisfies LinkWorkerReceipt));
         });
       }
@@ -343,56 +339,34 @@ export class LinkMessaging {
   }
   private isRequest(frame: Record<string, any>): frame is LinkRequest {
     return text(frame.id) && typeof frame.message === "string" && !!frame.message.trim()
-      && (frame.replyTo === undefined || text(frame.replyTo))
-      && ((frame.operation === "broadcast" && (frame.includeSubagents === undefined || typeof frame.includeSubagents === "boolean"))
-        || ((frame.operation === "reply" || frame.operation === "native_reply") && text(frame.replyTo) && object(frame.destination)
-          && text(frame.destination.name) && text(frame.destination.sessionId)
-          && optionalWorkerAddress(frame.destination)
-          && (frame.operation !== "native_reply" || nativeAddress(frame.destination))
-          && (frame.fromWorker === undefined || (workerAddress(frame.fromWorker) && text(frame.fromWorker.ownerSessionId)))))
+      && (frame.operation === "reply" || frame.operation === "native_reply") && text(frame.replyTo) && object(frame.destination)
+      && text(frame.destination.name) && text(frame.destination.sessionId)
+      && optionalWorkerAddress(frame.destination)
+      && (frame.operation !== "native_reply" || nativeAddress(frame.destination))
+      && (frame.fromWorker === undefined || (workerAddress(frame.fromWorker) && text(frame.fromWorker.ownerSessionId)))
       && (frame.answer === undefined || frame.answer === false)
-      && (frame.fromManagedWorker === undefined || (workerAddress(frame.fromManagedWorker) && text(frame.fromManagedWorker.ownerSessionId)))
-      && (frame.fromWorker === undefined || frame.operation === "reply" || frame.operation === "native_reply");
+      && (frame.fromManagedWorker === undefined || (workerAddress(frame.fromManagedWorker) && text(frame.fromManagedWorker.ownerSessionId)));
   }
   private async route(request: LinkRequest, source: LinkSource): Promise<LinkReceipt> {
-    // Older worker extensions already send this locator, even if their tool
-    // schema still advertises broadcasts. Reject before selecting recipients.
-    if (request.operation === "broadcast" && request.fromManagedWorker) {
-      return { type: "link_receipt", messagingVersion: MESSAGING_VERSION, id: request.id,
-        outcomes: [this.routing("failed", "root_only_broadcast")], empty: false };
-    }
-    if (request.fromWorker && ((request.operation !== "reply" && request.operation !== "native_reply") || request.fromWorker.ownerSessionId !== source.sessionId)) {
+    if (request.fromWorker && request.fromWorker.ownerSessionId !== source.sessionId) {
       return { type: "link_receipt", messagingVersion: MESSAGING_VERSION, id: request.id,
         outcomes: [this.routing("failed", "invalid_worker_owner")], empty: false };
     }
-    // One immutable roster selection. Neither replyTo nor client-supplied author fields affect it.
-    const snapshot = this.options.peers().map(p => ({ ...p }));
-    const message: LinkDelivery = { from: source.name, fromSessionId: source.sessionId, content: request.message, id: request.id,
+    const { destination } = request;
+    const target = this.options.peers().find(p => p.sessionId === destination.sessionId);
+    const message: LinkDelivery = { from: source.name, fromSessionId: source.sessionId, content: request.message,
+      id: request.id, replyTo: request.replyTo,
       ...(request.fromWorker ? { fromWorker: { ...request.fromWorker } } : {}),
       ...(request.fromManagedWorker ? { fromManagedWorker: { ...request.fromManagedWorker } } : {}),
-      ...(request.answer === false ? { answer: false as const } : {}),
-      ...(request.replyTo ? { replyTo: request.replyTo } : {}), ...(request.operation === "broadcast" ? { broadcast: true } : {}) };
-    const values: LinkOutcome[] = [];
-    const workerJobs: Promise<LinkOutcome[]>[] = [];
-    if (request.operation === "reply" || request.operation === "native_reply") {
-      const target = snapshot.find(p => p.sessionId === request.destination!.sessionId);
-      if (!target || (request.operation !== "native_reply" && groupOf(target.name) !== groupOf(source.name))) {
-        values.push({ kind: request.destination!.taskName ? "worker" : "root", ...request.destination!, status: "failed", reason: target ? "outside_group" : "offline" });
-      } else if (request.destination!.taskName) {
-        workerJobs.push(this.ownerWorkers(target, message, { taskName: request.destination!.taskName, workerId: request.destination!.workerId!,
-          ...(request.operation === "native_reply" ? { nativeSessionId: (request.destination as LinkNativeWorkerAddress).nativeSessionId,
-            nativeName: (request.destination as LinkNativeWorkerAddress).nativeName } : {}) }));
-      } else values.push(this.root(target, message));
-    } else {
-      const selected = snapshot.filter(p => p.sessionId !== source.sessionId && groupOf(p.name) === groupOf(source.name));
-      for (const target of selected) values.push(this.root(target, message));
-      if (request.includeSubagents) {
-        // Sender workers are selected too, even though its root inbox is excluded.
-        const owners = [...selected, { ...source, messagingVersion: MESSAGING_VERSION }];
-        for (const target of owners) workerJobs.push(this.ownerWorkers(target, message));
-      }
-    }
-    for (const result of await Promise.all(workerJobs)) values.push(...result);
+      ...(request.answer === false ? { answer: false as const } : {}) };
+    let values: LinkOutcome[];
+    if (!target || (request.operation !== "native_reply" && groupOf(target.name) !== groupOf(source.name))) {
+      values = [{ kind: destination.taskName ? "worker" : "root", ...destination, status: "failed", reason: target ? "outside_group" : "offline" }];
+    } else if (destination.taskName) {
+      values = await this.ownerWorkers(target, message, { taskName: destination.taskName, workerId: destination.workerId!,
+        ...(request.operation === "native_reply" ? { nativeSessionId: (destination as LinkNativeWorkerAddress).nativeSessionId,
+          nativeName: (destination as LinkNativeWorkerAddress).nativeName } : {}) });
+    } else values = [this.root(target, message)];
     return { type: "link_receipt", messagingVersion: MESSAGING_VERSION, id: request.id, outcomes: values, empty: values.length === 0 };
   }
   private root(target: LinkPeer, message: LinkDelivery): LinkOutcome {
@@ -405,25 +379,21 @@ export class LinkMessaging {
     } else accepted = this.safeSend(() => this.options.sendPeer({ name: target.name, sessionId: target.sessionId! }, { type: "link_delivery", messagingVersion: MESSAGING_VERSION, message } satisfies LinkDeliveryFrame));
     return { ...base, status: accepted ? "submitted" : "failed", ...(accepted ? {} : { reason: "root_send_failed" }) };
   }
-  private async localWorkers(owner: LinkSource, message: LinkDelivery, worker?: LinkWorkerAddress): Promise<LinkOutcome[]> {
-    const base = { kind: worker ? "worker" as const : "workers" as const, name: owner.name, sessionId: owner.sessionId, ...(worker ?? {}) };
+  private async localWorkers(owner: LinkSource, message: LinkDelivery, worker: LinkWorkerAddress): Promise<LinkOutcome[]> {
+    const base = { kind: "worker" as const, name: owner.name, sessionId: owner.sessionId, ...worker };
     try {
       const workers = typeof this.options.workers === "function" ? this.options.workers() : this.options.workers;
       if (!workers) return [{ ...base, status: "unsupported", reason: "worker_integration_unavailable" }];
-      if (worker) {
-        const result = nativeAddress(worker)
-          ? await workers.replyNative?.({ ...worker }, structuredClone(message)) ?? { status: "unsupported" as const, reason: "native_worker_integration_unavailable" }
-          : await workers.reply({ ...worker }, structuredClone(message));
-        return [{ ...base, ...result }];
-      }
-      const selected = await workers.broadcast(structuredClone(message));
-      return selected.map(w => ({ kind: "worker", name: owner.name, sessionId: owner.sessionId, ...w }));
+      const result = nativeAddress(worker)
+        ? await workers.replyNative?.({ ...worker }, structuredClone(message)) ?? { status: "unsupported" as const, reason: "native_worker_integration_unavailable" }
+        : await workers.reply({ ...worker }, structuredClone(message));
+      return [{ ...base, ...result }];
     } catch {
       return [{ ...base, status: "unknown", reason: "worker_callback_failed" }];
     }
   }
-  private ownerWorkers(owner: LinkPeer, message: LinkDelivery, worker?: LinkWorkerAddress): Promise<LinkOutcome[]> {
-    const base = { kind: worker ? "worker" as const : "workers" as const, name: owner.name, ...(owner.sessionId ? { sessionId: owner.sessionId } : {}), ...(worker ?? {}) };
+  private ownerWorkers(owner: LinkPeer, message: LinkDelivery, worker: LinkWorkerAddress): Promise<LinkOutcome[]> {
+    const base = { kind: "worker" as const, name: owner.name, ...(owner.sessionId ? { sessionId: owner.sessionId } : {}), ...worker };
     if (!owner.sessionId || owner.messagingVersion !== MESSAGING_VERSION) return Promise.resolve([{ ...base, status: "unsupported", reason: !owner.sessionId ? "missing_session_id" : "peer_unsupported" }]);
     const requestId = randomUUID();
     return new Promise(resolve => {

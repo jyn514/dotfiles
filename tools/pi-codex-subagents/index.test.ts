@@ -127,6 +127,20 @@ test("renders commentary as attributed Markdown when collapsed and raw notificat
   expect(message.content).toBe(content);
 });
 
+test("broadcast tool accepts one message and reports an empty owned selection", async () => {
+  const { default: register } = await import("./implementation.js");
+  const f = fixture(async () => ({ default: register }));
+  await register(f.pi as any);
+  const broadcast = f.tools.get("broadcast_subagents");
+  expect(broadcast.parameters.additionalProperties).toBe(false);
+  expect(broadcast.parameters.required).toEqual(["message"]);
+  const ctx = { sessionManager: { getSessionId: () => "no-owned-workers" } };
+  expect(await broadcast.execute("broadcast", { message: "A correction" }, undefined, undefined, ctx)).toEqual({
+    content: [{ type: "text", text: "No active subagents." }], details: { outcomes: [] },
+  });
+  await expect(broadcast.execute("blank", { message: " \n" }, undefined, undefined, ctx)).rejects.toThrow("must not be blank");
+});
+
 test("shares one initialization when startup delivery is repeated before loading finishes", async () => {
   const record = { loads: 0, starts: [] as string[], beforeStarts: 0 };
   let release!: () => void;

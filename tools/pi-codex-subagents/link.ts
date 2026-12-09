@@ -42,7 +42,6 @@ export interface LinkResult {
   isError?: boolean;
 }
 export interface LinkWorkerIntegration {
-  broadcast(message: LinkDelivery): Promise<Array<LinkWorkerAddress & { status: LinkStatus; reason?: string }>>;
   reply(worker: LinkWorkerAddress, message: LinkDelivery): Promise<{ status: LinkStatus; reason?: string }>;
   /** Optional capability, distinct from owner-mediated helper delivery. */
   replyNative?(worker: NativeLinkWorkerAddress, message: LinkDelivery): Promise<{ status: LinkStatus; reason?: string }>;

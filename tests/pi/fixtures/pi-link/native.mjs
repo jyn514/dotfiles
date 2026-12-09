@@ -754,36 +754,31 @@ test("failed model-issued sends expose errors and never claim success or invent 
 // These cases exercise the public tools through model-issued native calls. A
 // refactor may change receipt layout or transport internals without changing the
 // authoritative delivery, ownership, or connection-state observations below.
-test("broadcast selects only other roots in the current group and preserves one marked UUID", async (t) => {
-  const { peers: [hub, alice, bob, outsider] } = await network(t,
-    ["hub@review", "alice@review", "bob@review", "outsider@other"]);
+test("old broadcast calls from either root role and an old client never fan out", async (t) => {
+  const { peers: [hub, alice, bob], port, sockets } = await network(t);
   for (const sender of [hub, alice]) {
-    const body = `group correction from ${sender.name}`;
-    const result = await tool(sender, "link_send", { to: { broadcast: true }, message: body });
-    const id = messageId(result);
-    const recipients = [hub, alice, bob].filter((peer) => peer !== sender);
-    for (const recipient of recipients) {
-      const entry = await received(recipient, body);
-      assert.ok(text(entry).includes(id), "all copies expose the same full UUID");
-      assert.ok(text(entry).includes(sender.name), "broadcast retains original sender attribution");
-      assert.match(text(entry), /broadcast/i, "model can distinguish a broadcast from a private assignment");
-    }
-    await noDelivery([sender, outsider], body);
+    const runner = sender.session.extensionRunner;
+    const definition = runner.getToolDefinition("link_send");
+    const body = `obsolete broadcast from ${sender.name}`;
+    const args = { to: { broadcast: true }, message: body };
+    refused(await tool(sender, "link_send", args));
+    refused(await definition.execute("stale", { ...args, includeSubagents: true }, undefined, undefined, runner.createContext()));
+    refused(await definition.execute("stale-bare", args, undefined, undefined, runner.createContext()));
+    await noDelivery([hub, alice, bob], body);
   }
-  const workers = await tool(alice, "link_send", {
-    to: { broadcast: true }, message: "root correction with unavailable workers", includeSubagents: true,
-  });
-  messageId(workers);
-  await received(hub, "root correction with unavailable workers");
-  await received(bob, "root correction with unavailable workers");
-  assert.match(text(workers), /unsupported|unavailable/i, "missing manager integration must not claim worker success");
-  for (const owner of [hub, alice, bob]) {
-    assert.ok(workers.details.outcomes.some((outcome) =>
-      outcome.sessionId === owner.sessionManager.getSessionId() &&
-      ["workers", "worker"].includes(outcome.kind) && outcome.status === "unsupported"),
-    "receipt must explicitly report unavailable worker delivery for every owner, including sender");
-  }
-  await noDelivery([alice, outsider], "root correction with unavailable workers");
+  const legacy = new WebSocket(`ws://127.0.0.1:${port}`);
+  sockets.push(legacy);
+  await new Promise((done, reject) => { legacy.once("open", done); legacy.once("error", reject); });
+  const frames = [];
+  legacy.on("message", (raw) => frames.push(JSON.parse(raw.toString())));
+  legacy.send(JSON.stringify({ type: "register", name: "legacy", sessionId: "old-session", messagingVersion: 2 }));
+  await until(() => frames.some(frame => frame.type === "welcome"), "old client registers");
+  const message = "old client broadcast";
+  legacy.send(JSON.stringify({ type: "link_request", messagingVersion: 2, id: "old-call", operation: "broadcast",
+    includeSubagents: true, message }));
+  await until(() => frames.some(frame => frame.type === "link_receipt" && frame.id === "old-call"
+    && frame.outcomes.some(o => o.reason === "broadcast_removed")), "explicit withdrawal receipt");
+  await noDelivery([hub, alice, bob], message);
 });
 
 test("all and star remain ordinary direct names and invalid broadcast forms never fan out", async (t) => {
@@ -838,36 +833,25 @@ test("author targets reject ambiguous options and offline authors without name f
   await noDelivery([replacement, bob], body);
 });
 
-test("authorOf resolves received direct and broadcast references into chained private conversations", async (t) => {
+test("authorOf resolves a named delivery into a chained private conversation", async (t) => {
   const { peers: [hub, alice, bob] } = await network(t);
-  for (const broadcast of [false, true]) {
-    const correction = `correction ${broadcast ? "broadcast" : "direct"}`;
-    const original = messageId(await send(hub, broadcast ? { broadcast: true } : "alice", correction));
-    await received(alice, correction);
-    if (broadcast) await received(bob, correction);
-    const question = `private question ${broadcast}`;
-    const questionId = messageId(await tool(alice, "link_send", { to: { authorOf: original }, message: question }));
-    assertHeader(await received(hub, question), "alice", questionId, original);
-    const answer = `private answer ${broadcast}`;
-    const answerId = messageId(await tool(hub, "link_send", { to: { authorOf: questionId }, message: answer }));
-    assertHeader(await received(alice, answer), "hub", answerId, questionId);
-    const continuation = `private continuation ${broadcast}`;
-    const continuationId = messageId(await tool(alice, "link_send", { to: { authorOf: answerId }, message: continuation }));
-    assertHeader(await received(hub, continuation), "alice", continuationId, answerId);
-    await noDelivery([bob], question);
-    await noDelivery([bob], answer);
-    await noDelivery([bob], continuation);
-    if (!broadcast) {
-      refused(await tool(bob, "link_send", { to: { authorOf: original }, message: "guessed but never received" }));
-      await noDelivery([hub, alice], "guessed but never received");
-    }
-  }
-  refused(await tool(alice, "link_send", { to: { authorOf: "a57b57aa-81f1-43b4-99ad-825c4517d9f1" }, message: "unknown reference",
-  }));
+  const original = messageId(await send(hub, "alice", "direct correction"));
+  await received(alice, "direct correction");
+  const questionId = messageId(await tool(alice, "link_send", { to: { authorOf: original }, message: "private question" }));
+  assertHeader(await received(hub, "private question"), "alice", questionId, original);
+  const answerId = messageId(await tool(hub, "link_send", { to: { authorOf: questionId }, message: "private answer" }));
+  assertHeader(await received(alice, "private answer"), "hub", answerId, questionId);
+  const continuationId = messageId(await tool(alice, "link_send", { to: { authorOf: answerId }, message: "private continuation" }));
+  assertHeader(await received(hub, "private continuation"), "alice", continuationId, answerId);
+  for (const body of ["private question", "private answer", "private continuation"]) await noDelivery([bob], body);
+  refused(await tool(bob, "link_send", { to: { authorOf: original }, message: "guessed but never received" }));
+  await noDelivery([hub, alice], "guessed but never received");
+  refused(await tool(alice, "link_send", { to: { authorOf: "a57b57aa-81f1-43b4-99ad-825c4517d9f1" }, message: "unknown reference" }));
   await noDelivery([hub, bob], "unknown reference");
   const schema = alice.session.extensionRunner.getToolDefinition("link_send").parameters;
   assert.deepEqual([...schema.required].sort(), ["message", "to"]);
-  assert.deepEqual(Object.keys(schema.properties).sort(), ["inReplyTo", "includeSubagents", "message", "to"]);
+  assert.deepEqual(Object.keys(schema.properties).sort(), ["inReplyTo", "message", "to"]);
+  assert.ok(!schema.properties.to.anyOf.some(option => option.properties?.broadcast));
   assert.equal(alice.session.extensionRunner.getToolDefinition("link_reply"), undefined);
 });
 
@@ -1069,7 +1053,7 @@ test("collision assignment stays in the preferred group and reports actual assig
   assert.deepEqual(JSON.parse(process.env.PI_LINK_PARENT_IDENTITY), {
     version: 1, sessionId: alice.sessionManager.getSessionId(), name: "shared-2@review",
   }, "children inherit the hub-assigned collision name, not the unsuffixed preference");
-  const id = messageId(await send(alice, { broadcast: true }, "collision peer still in review"));
+  const id = messageId(await send(alice, "shared@review", "collision peer still in review"));
   assert.ok(text(await received(hub, "collision peer still in review")).includes(id));
   await noDelivery([alice, outsider], "collision peer still in review");
 });
@@ -1079,9 +1063,6 @@ test("native session resume restores only that session's received direct and bro
   const { peers: [hub, alice, sibling], addPeer } = await network(t);
   const direct = messageId(await send(hub, "alice", "direct correction before resume"));
   await received(alice, "direct correction before resume");
-  const broadcast = messageId(await send(hub, { broadcast: true }, "broadcast correction before resume"));
-  await received(alice, "broadcast correction before resume");
-  await received(sibling, "broadcast correction before resume");
   const otherSession = messageId(await send(hub, sibling.name, "only the sibling received this reference"));
   await received(sibling, "only the sibling received this reference");
   await noDelivery([alice], "only the sibling received this reference");
@@ -1090,6 +1071,14 @@ test("native session resume restores only that session's received direct and bro
   const sessionId = alice.sessionManager.getSessionId();
   await command(alice, "link-disconnect");
   await until(async () => !(await roster(hub)).terminals.includes("alice"), "original recipient disconnected");
+  const saved = SessionManager.open(savedFile);
+  // Match a pre-removal admitted transcript; upgraded sessions never originate it.
+  const broadcast = crypto.randomUUID();
+  const legacy = { from: hub.name, fromSessionId: hub.sessionManager.getSessionId(), id: broadcast,
+    content: "broadcast correction before resume", broadcast: true };
+  saved.appendCustomMessageEntry("link", `[Link: 1 message(s) received]\n\nBroadcast to group\n${legacy.content}`, true,
+    { batched: true, count: 1, recipientSessionId: sessionId, messages: [legacy],
+      deliveries: [{ id: broadcast, from: legacy.from, fromSessionId: legacy.fromSessionId }] });
   const resumed = await addPeer("resumed-alice", SessionManager.open(savedFile), { saved: true });
   await named(resumed, "alice");
   assert.equal(resumed.sessionManager.getSessionId(), sessionId, "resume retains the original receiving Pi session");
@@ -1213,15 +1202,13 @@ test("cleared queued correction grants no reply authority; admitted message_end 
   await noDelivery([hub, alice, sibling], stillRejectedBody);
 });
 
-test("broadcast correlation handles omitted, empty, and nonempty values from both root roles", async (t) => {
+test("named correlation handles omitted, empty, and nonempty values from both root roles", async (t) => {
   const { peers: [hub, client] } = await network(t, ["hub@review", "client@review"]);
   for (const [sender, recipient] of [[hub, client], [client, hub]]) {
     for (const replyTo of [undefined, "", "correlation-not-target"]) {
       const body = `${sender.name} correlation ${JSON.stringify(replyTo)}`;
-      const result = await send(sender, { broadcast: true }, body, replyTo);
+      const result = await send(sender, recipient.name, body, replyTo);
       const id = messageId(result);
-      assert.deepEqual(result.details.outcomes, [{ kind: "root", name: recipient.name,
-        sessionId: recipient.sessionManager.getSessionId(), status: "submitted" }]);
       assertHeader(await received(recipient, body), sender.name, id, replyTo || undefined);
     }
   }
@@ -1314,18 +1301,14 @@ test("installed root bridge discovers per operation and transports worker replie
   const { peers: [hub, owner, author] } = await network(t);
   const ownerSessionId = owner.sessionManager.getSessionId();
   const worker = { workerId: "native-stable-worker", taskName: "clarifier" };
-  const deliveries = [];
   const answers = [];
   const stop = owner.eventBus.on("pi-link:workers:v1", (event) => {
     assert.equal(event.version, 1); assert.equal(event.ownerSessionId, ownerSessionId);
-    event.provide({ broadcast: async (message) => { deliveries.push(message); return [{ ...worker, status: "submitted" }]; },
-      reply: async (target, message) => { answers.push({ target, message }); return { status: "submitted" }; } });
+    event.provide({ reply: async (target, message) => { answers.push({ target, message }); return { status: "submitted" }; } });
   });
-  const correction = messageId(await tool(author, "link_send", { to: { broadcast: true }, message: "native worker correction", includeSubagents: true }));
-  assert.equal(deliveries.length, 1);
-  assert.equal(deliveries[0].id, correction);
   // Manager supplies actual child admission; root transcript need not admit it.
-  const reference = { ...deliveries[0], id: "child-transcript-only-reference" };
+  const reference = { from: author.name, fromSessionId: author.sessionManager.getSessionId(),
+    id: "child-transcript-only-reference", content: "native worker correction" };
   let response;
   owner.eventBus.emit("pi-link:worker-reply:v1", { version: 1, ownerSessionId, worker, reference,
     message: "native worker private question", respond(promise) { response = promise; } });
@@ -1347,7 +1330,7 @@ test("installed root bridge discovers per operation and transports worker replie
     message: "must not route", respond() { mismatched = true; } });
   assert.equal(mismatched, false);
   stop();
-  const missing = await tool(author, "link_send", { to: { broadcast: true }, message: "bridge removed", includeSubagents: true });
+  const missing = await tool(author, "link_send", { to: { authorOf: question }, message: "bridge removed" });
   assert.ok(missing.details.outcomes.some(o => o.sessionId === ownerSessionId && o.reason === "worker_integration_unavailable"));
 
   // Once a helper claims a reference, an unknown outcome must not fall through
@@ -1462,8 +1445,8 @@ test("Pi terminal titles contain only the link name while preserving saved sessi
   assert.deepEqual(checkpoints, ["startup", "link-rename", "explicit-title", "preserved-title", "cleared-title", "new-session"]);
 });
 
-test("managed child hides broadcasts and refuses direct execution without disabling peer tools", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "pi-link-child-broadcast-"));
+for (const managed of [false, true]) test(`${managed ? "managed child" : "unmanaged root"} hides broadcasts and refuses direct execution without disabling peer tools`, async () => {
+  const directory = await mkdtemp(join(tmpdir(), "pi-link-disabled-broadcast-"));
   const environment = {
     PI_SUBAGENT_PARENT_SESSION_ID: "fixture-parent",
     PI_SUBAGENT_ID: "fixture-worker",
@@ -1471,7 +1454,8 @@ test("managed child hides broadcasts and refuses direct execution without disabl
   };
   const previous = Object.fromEntries(Object.keys(environment).map(key => [key, process.env[key]]));
   try {
-    Object.assign(process.env, environment);
+    if (managed) Object.assign(process.env, environment);
+    else for (const key of Object.keys(environment)) delete process.env[key];
     const loaded = await discoverAndLoadExtensions([sourcePath], directory, join(directory, "agent"));
     assert.deepEqual(loaded.errors, []);
     const extension = loaded.extensions[0];
@@ -1481,13 +1465,15 @@ test("managed child hides broadcasts and refuses direct execution without disabl
     const schema = send.parameters;
     assert.ok(schema.properties.to.anyOf.some(option => option.type === "string"), "named peer sends remain exposed");
     assert.ok(schema.properties.to.anyOf.some(option => option.properties?.authorOf), "private author replies remain exposed");
-    assert.ok(!schema.properties.to.anyOf.some(option => option.properties?.broadcast), "workers do not advertise broadcasts");
-    assert.equal(schema.properties.includeSubagents, undefined, "workers do not advertise broadcast-only options");
-    // Bypass schema validation as a stale/programmatic caller could: the operation
-    // must still refuse before opening a connection or selecting any recipients.
-    const result = await send.execute("worker-broadcast", { to: { broadcast: true }, message: "routine status", includeSubagents: true });
-    assert.equal(result.isError, true);
-    assert.equal(result.details.error, "root_only_broadcast");
+    assert.ok(!schema.properties.to.anyOf.some(option => option.properties?.broadcast));
+    assert.equal(schema.properties.includeSubagents, undefined);
+    // Bypass schema validation as a stale/programmatic caller could.
+    for (const args of [{ to: { broadcast: true } }, { to: "peer", includeSubagents: false },
+      { to: { authorOf: "known", broadcast: true } }]) {
+      const result = await send.execute("old-call", { ...args, message: "routine status" });
+      assert.equal(result.isError, true);
+      assert.equal(result.details.error, "invalid_target");
+    }
   } finally {
     for (const [key, value] of Object.entries(previous)) {
       if (value === undefined) delete process.env[key];

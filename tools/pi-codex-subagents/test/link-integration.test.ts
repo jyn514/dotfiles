@@ -5,13 +5,14 @@ import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { LINK_MESSAGE_TYPE } from "../link.ts";
 import { heldToolFiles, providerCallsFile } from "./held-tool-extension.ts";
-import { heldExtension, jsonl, productionIndex, sourceRpc, until } from "./source-runtime.ts";
+import { heldExtension, jsonl, productionIndex, sourceRpc, testDir, until } from "./source-runtime.ts";
 
 // pi-link is independently deployed, not a dependency of this package. Opt in
 // with its actual source so this tests both production extensions, not a fake bus.
 const linkSource = process.env.PI_TEST_LINK_SOURCE;
 const sourceTest = test.skipIf(!process.env.PI_TEST_CORE_TSCONFIG || !linkSource);
 type Peer = ReturnType<typeof sourceRpc>;
+const linkDeliveryExtension = join(testDir, "link-delivery-extension.ts");
 const rootLinks = (entries: any[]) => entries.filter(entry => entry.type === "custom_message" && entry.customType === "link");
 const workerLinks = (file: string) => jsonl(file).filter(entry => entry.type === "custom_message" && entry.customType === LINK_MESSAGE_TYPE);
 
@@ -49,7 +50,7 @@ async function disposableLink(cwd: string): Promise<string> {
   return fixtureLink;
 }
 
-sourceTest("two real linked roots deliver to owned active children and return private worker replies without relaying through the owner model", async () => {
+sourceTest("broadcast stays with own children while real linked roots exchange private worker replies", async () => {
   const { SUBAGENT_DIR, getRunsDir } = await import("../core.ts");
   const cwd = mkdtempSync(join(process.env.PI_TEST_OWNED_ROOT!, "link-native-"));
   const fixtureLink = await disposableLink(cwd);
@@ -65,8 +66,8 @@ sourceTest("two real linked roots deliver to owned active children and return pr
     const start = async (name: string) => {
       const dir = join(cwd, name);
       mkdirSync(dir);
-      const peer = sourceRpc(dir, join(dir, "session.jsonl"), false, [productionIndex, fixtureLink, heldExtension],
-        { PI_LINK_NAME: `${name}@native-link` });
+      const peer = sourceRpc(dir, join(dir, "session.jsonl"), false, [productionIndex, fixtureLink, heldExtension, linkDeliveryExtension],
+        { PI_LINK_NAME: name, PI_TEST_CAPTURE_CONTEXT: "1" });
       peers.push(peer);
       await peer.request({ type: "get_state" });
       return peer;
@@ -103,33 +104,45 @@ sourceTest("two real linked roots deliver to owned active children and return pr
       expect(tools).toContain("link_send");
       for (const forbidden of ["link_reply", "link_set_identity", "link_list", "link_compact"]) expect(tools).not.toContain(forbidden);
     }
-    const broadcast = await tool(sender, "link_send", { to: { broadcast: true }, message: "ask-link-question", includeSubagents: true });
-    const outcomes = broadcast.details.outcomes;
-    expect(outcomes.filter((item: any) => item.kind === "root").map((item: any) => item.sessionId)).toEqual([ownerId]);
-    expect(outcomes.filter((item: any) => item.kind === "worker")).toHaveLength(3);
-    expect(outcomes.every((item: any) => item.status === "submitted"), JSON.stringify(outcomes)).toBe(true);
-    for (const { marker, info } of all) {
-      // Submission is queued while the held tool runs, not actual delivery yet.
-      expect(workerLinks(info.sessionFile)).toHaveLength(0);
-      writeFileSync(heldToolFiles(marker).release, "release");
+    const marker = `own-only-${randomUUID()}`;
+    const broadcast = await tool(sender, "broadcast_subagents", { message: marker });
+    expect(broadcast.details.outcomes).toEqual([expect.objectContaining({ task_name: own.info.canonicalName, status: "queued" })]);
+    // Establish two separate conversations through the addressed manager callback,
+    // without restoring the removed group operation as a fixture dependency.
+    const foreign = [first, sibling];
+    const ids = new Map<string, string>();
+    for (const { info } of foreign) {
+      const id = randomUUID();
+      ids.set(info.id, id);
+      const delivery = await tool(owner, "faux_deliver_link", { workerId: info.id, taskName: info.canonicalName,
+        id, from: "sender", fromSessionId: senderId, content: "ask-link-question" });
+      expect(delivery.details.status).toBe("submitted");
     }
-    await until(() => all.every(({ marker }) => existsSync(heldToolFiles(`${marker}.after-question`).started)),
-      "three workers independently ask the same question and stay active");
+    for (const worker of all) {
+      expect(workerLinks(worker.info.sessionFile)).toHaveLength(0);
+      writeFileSync(heldToolFiles(worker.marker).release, "release");
+    }
+    const providerSaw = (info: { sessionFile: string }) => jsonl(providerCallsFile(info.sessionFile)).some(call =>
+      JSON.stringify(call.messages ?? call.text).includes(marker));
+    await until(() => providerSaw(own.info), "native broadcast reaches the sender's active child model");
+    await until(() => foreign.every(worker => existsSync(heldToolFiles(`${worker.marker}.after-question`).started)),
+      "two independent workers ask the same question and stay active");
+    expect(foreign.every(({ info }) => !providerSaw(info))).toBe(true);
+    expect(JSON.stringify(await entries(owner))).not.toContain(marker);
     let questions: any[] = [];
     await until(async () => {
       questions = rootLinks(await entries(sender)).flatMap(entry => entry.details?.deliveries ?? []).filter(message => message.fromWorker);
-      return questions.length === 3;
-    }, "sender receives three actual worker-authored messages");
-    expect(new Set(questions.map(message => message.id)).size).toBe(3);
-    expect(new Set(questions.map(message => message.fromWorker.workerId))).toEqual(new Set(all.map(({ info }) => info.id)));
-    for (const { info } of all) {
+      return questions.length === 2;
+    }, "sender receives distinct actual worker-authored messages");
+    expect(new Set(questions.map(message => message.id)).size).toBe(2);
+    expect(new Set(questions.map(message => message.fromWorker.workerId))).toEqual(new Set(foreign.map(({ info }) => info.id)));
+    for (const { info } of foreign) {
       const messages = workerLinks(info.sessionFile);
       expect(messages).toHaveLength(1);
-      expect(messages[0].details.delivery.id).toBe(broadcast.details.messageId);
+      expect(messages[0].details.delivery.id).toBe(ids.get(info.id));
       expect(messages[0].details.delivery.fromSessionId).toBe(senderId);
     }
-    // Native parent B history has only its own broadcast copy, never its workers'
-    // questions; private routing is not a parent-model forwarding instruction.
+    // Private routing is not a parent-model forwarding instruction.
     expect(rootLinks(await entries(owner)).flatMap(entry => entry.details?.deliveries ?? []).some(message => message.fromWorker)).toBe(false);
     const question = questions.find(message => message.fromWorker.workerId === first.info.id);
     const answer = await tool(sender, "link_send", { to: { authorOf: question.id }, message: "private-only-to-one" });
@@ -190,7 +203,7 @@ sourceTest("configured pi-link workers expose selected tools and reply through b
       const dir = join(cwd, name);
       mkdirSync(dir);
       const peer = sourceRpc(dir, join(dir, "session.jsonl"), false,
-        manager ? [productionIndex, fixtureLink, heldExtension] : [fixtureLink, heldExtension],
+        manager ? [productionIndex, fixtureLink, heldExtension, linkDeliveryExtension] : [fixtureLink, heldExtension],
         { PI_LINK_NAME: `${name}@${group}` });
       peers.push(peer);
       await peer.request({ type: "get_state" });
@@ -238,8 +251,11 @@ sourceTest("configured pi-link workers expose selected tools and reply through b
       await until(async () => (await tool(endpoint, "link_list", {})).details.sessionIds?.[`${label}@native-tools`]
         === jsonl(info.sessionFile).find(entry => entry.type === "session").id, `${label} independently connected while held`);
       const direct = await tool(endpoint, "link_send", { to: `${label}@native-tools`, message: "native-access-request:direct" });
-      const managed = await tool(author, "link_send", { to: { broadcast: true }, message: "native-access-request:managed", includeSubagents: true });
-      expect(managed.details.outcomes).toContainEqual(expect.objectContaining({ kind: "worker", workerId: info.id, status: "submitted" }));
+      const managedId = randomUUID();
+      const managed = await tool(owner, "faux_deliver_link", { workerId: info.id, taskName: info.canonicalName,
+        id: managedId, from: "author@native-managed", fromSessionId: (await author.request({ type: "get_state" })).sessionId,
+        content: "native-access-request:managed" });
+      expect(managed.details.status).toBe("submitted");
       // Keep the real tool held across the endpoint's 200ms batching window.
       // Native transcript admission and both resulting replies are checked below.
       await new Promise(done => setTimeout(done, 250));
@@ -248,14 +264,14 @@ sourceTest("configured pi-link workers expose selected tools and reply through b
         const directReplies = rootLinks(await entries(endpoint));
         const managedReplies = rootLinks(await entries(author));
         return directReplies.some(entry => entry.content.includes(`Reply to ${direct.details.messageId}`))
-          && managedReplies.some(entry => entry.content.includes(`Reply to ${managed.details.messageId}`)
+          && managedReplies.some(entry => entry.content.includes(`Reply to ${managedId}`)
             && entry.details.deliveries.some(message => message.fromWorker?.workerId === info.id));
       }, `${label} replies through both transports`);
       const listing = jsonl(info.sessionFile).findLast(entry => entry.message?.role === "toolResult" && entry.message.toolName === "link_list");
       expect(listing.message.isError).not.toBe(true);
       expect(listing.message.details.sessionIds[`${label}@native-tools`]).toBe(jsonl(info.sessionFile).find(entry => entry.type === "session").id);
       expect(rootLinks(jsonl(info.sessionFile)).flatMap(entry => entry.details.deliveries).some(message => message.id === direct.details.messageId)).toBe(true);
-      expect(workerLinks(info.sessionFile).some(entry => entry.details.delivery.id === managed.details.messageId)).toBe(true);
+      expect(workerLinks(info.sessionFile).some(entry => entry.details.delivery.id === managedId)).toBe(true);
       const replies = jsonl(info.sessionFile).filter(entry => entry.message?.role === "toolResult" && entry.message.toolName === "link_send");
       expect(replies).toHaveLength(2);
       expect(replies.every(entry => !entry.message.isError && !entry.message.details.error)).toBe(true);

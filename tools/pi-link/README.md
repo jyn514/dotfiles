@@ -2,9 +2,9 @@
 
 This is a local fork of `alvivar/pi-link` 0.5.2 at commit `8dcec96c89c3816f6290a68a64c8f40545e0df4a`.
 The upstream MIT license is retained in [LICENSE](LICENSE).
-This fork adds protected agent-selected identities, group broadcasts, and private replies by delivered-message reference.
+This fork adds protected agent-selected identities and private replies by delivered-message reference.
 It retains asynchronous conversations without blocking asks or offline storage.
-Root APIs integrate with the installed `pi-codex-subagents` manager/child bridge for active-worker delivery and private worker replies. Without that bridge, worker outcomes are explicitly unsupported.
+Root APIs integrate with the installed `pi-codex-subagents` manager/child bridge for private worker replies. Without that bridge, worker outcomes are explicitly unsupported.
 It connects on startup by default.
 The npm package `pi-link` still selects upstream, not this fork.
 The link is localhost-only and has no authentication; do not expose port 9900 externally.
@@ -209,10 +209,9 @@ Agree on a group before moving: these tools cannot discover or contact sessions 
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `to` | `string`, `{ authorOf: string }`, or `{ broadcast: true }` | One terminal name, one delivered author, or the current group's connected roots |
+| `to` | `string` or `{ authorOf: string }` | One terminal name or one delivered author |
 | `message` | `string` | Message content |
-| `inReplyTo` | optional `string` | Direct/broadcast correlation only; not accepted with `authorOf` |
-| `includeSubagents` | optional `boolean` | Defaults to `false`; `true` is allowed only for broadcast |
+| `inReplyTo` | optional `string` | Named-send correlation only; not accepted with `authorOf` |
 
 #### Direct send
 
@@ -230,59 +229,15 @@ Successful direct sends return a UUID as `messageId` in their text and details.
 The optional `inReplyTo` field records a correlation without checking history or selecting the recipient.
 Use [`to: { authorOf: messageId }`](#reply-to-a-delivered-author) to answer a received message by its delivered author rather than a remembered name.
 
-#### Group broadcast
-
-Only top-level sessions can originate broadcasts.
-Managed workers retain named sends and private author replies, but cannot broadcast, even when they own workers themselves.
-Their tool schema omits the broadcast target and `includeSubagents`; runtime checks also reject stale or programmatic broadcast calls.
-The hub rejects worker-attributed broadcasts from older extensions with `root_only_broadcast` before delivering any copies.
-Workers send normal results through their parent channel and ask their parent when a team-wide announcement is needed.
-
-```typescript
-link_send({
-  to: { broadcast: true },
-  message: "Assess directness, not voice. Stop tests based on the voice interpretation.",
-  includeSubagents: true,
-});
-```
-
-The hub selects connected roots in the sender's current group once, excluding the sending root.
-A root is a connected Pi session, not one of its delegated workers.
-All plain names share the empty group, so an ungrouped broadcast can interrupt unrelated sessions.
-Agree on a named group before moving there or sending project-specific broadcasts.
-There is no special string target: names such as `all` and `*` remain ordinary names.
-
-All selected copies retain one UUID, sender attribution, content, optional correlation (wire `replyTo`), and a visible broadcast marker.
-For broadcasts, an empty `inReplyTo` is treated as omitted.
-Late joiners receive no replay, and later group changes do not retract accepted copies.
-The call waits at most five seconds for routing outcomes, never for a model response.
-Its details contain `messageId`, `operation` (`broadcast`, `reply`, or `native_reply` for an offline native worker author), `outcomes`, and `empty`.
-`error` is present when at least one outcome exists and none is `submitted`.
-Each outcome identifies its kind and destination, with `status` and an optional `reason`.
-Model-visible result text includes the full message ID and each reported recipient's identity, status, and reason.
-Statuses distinguish `submitted`, `failed`, `skipped`, `unsupported`, and `unknown`.
-A partial result does not undo copies already submitted.
-`submitted` means transport acceptance, not model admission, reading, or completion.
-A lost receipt, disconnect, deadline, or cancellation after sending can leave an unknown outcome; do not automatically resend unknown copies.
-Without a broadcast routing receipt, even the recipient selection can be unknown.
-An empty selection is reported explicitly.
-
-**Worker delivery requires the supported `pi-codex-subagents` manager/child bridge in each owning session.**
-Children also need Pi's native fresh-input admission and pause APIs; missing capabilities report `unsupported`.
-`includeSubagents: true` asks each manager for its active own workers, including the sender's workers.
-Broadcast selection stays active-only; it never reopens finished or paused workers.
-Root delivery does not wait for the parent model to forward the correction.
-Without a manager, that owner's worker outcome is `unsupported` with `worker_integration_unavailable`; root copies can still succeed.
-The manager's child helper supplies author-only `link_send` for manager-delivered messages when pi-link is disabled.
-Workers also load configured extensions normally: if pi-link is enabled, it registers its ordinary tools and an independent connection.
-Use template `disabledExtensions` to opt out of pi-link, or an explicit `tools` list to restrict the model's tools; worker status alone does not suppress the extension.
-Private replies route by stable worker ID and owner session, never by task name.
-Older hubs or peers without messaging v2 (which preserves worker reply attribution) remain explicitly unsupported for broadcast and author-targeted `link_send`.
-Upgrade and restart linked terminals together.
-See [active subagents](design.md#active-subagents) for the bridge boundary.
+Group broadcast is no longer a Pi-Link operation.
+Names such as `all` and `*` remain ordinary named targets.
+To steer only your current root session's active subagents, use the [subagent manager's `broadcast_subagents`](../pi-codex-subagents/README.md#send-one-correction-to-active-subagents).
+Reload or restart the hub and all linked sessions to retire the old tool throughout a mixed-version group.
+An updated hub rejects old broadcast requests, and an updated client ignores live broadcast deliveries from an older hub.
+Previously admitted messages retain their display and private reply references.
 
 **API migration:** replace `link_reply({ replyTo: id, message })` with `link_send({ to: { authorOf: id }, message })`.
-Replace direct/broadcast correlation `replyTo` with `inReplyTo`; the old public tool and field are not aliases.
+Replace named-send correlation `replyTo` with `inReplyTo`; the old public tool and field are not aliases.
 Legacy delivery forms retain their `replyTo` fields and versioned manager events.
 Native waking adds `native_reply` requests and `link_native_workers` frames; those additions are not understood by older hubs or receivers.
 Reload existing parents before spawning or recreating workers with explicit tool lists: an old manager admits only the old tool name.
@@ -305,7 +260,7 @@ link_send({ to: { authorOf: "<full-received-message-id>" }, message: "The condit
 ```
 
 `to.authorOf` and `message` are required for this destination.
-Do not supply `inReplyTo` or `includeSubagents`, even `false`: this destination supplies its own reference and selects exactly one author.
+Do not supply `inReplyTo`: this destination supplies its own reference and selects exactly one author.
 Combining selectors in the target object is rejected.
 The tool resolves the author from messages admitted to Pi's model input and recorded in this session's actual transcript.
 An ID copied from elsewhere or an unknown reference fails without sending.
@@ -320,9 +275,11 @@ Failed, interrupted, suspended, and paused workers do not reopen.
 A reopened worker keeps its original assignment and native conversation.
 Its final answer returns privately to the requester, unless a submitted explicit reply already answers that request; the owner and siblings receive no routine completion.
 Parent waits retain the original assignment result.
-A broadcast reply goes only to its author, never its audience.
 Replies have new IDs and can themselves be answered after delivery.
-They use the same bounded routing receipt and structured details as broadcasts, not a model-response wait.
+The call waits at most five seconds for a routing receipt, never for a model response.
+The result includes `messageId`, `operation` (`reply` or `native_reply` for an offline native worker author), and `outcomes` with the destination, status, and optional reason.
+Statuses distinguish `submitted`, `failed`, `skipped`, `unsupported`, and `unknown`.
+A lost receipt, disconnect, deadline, or cancellation after sending can leave an unknown outcome; do not automatically resend.
 
 Full pi-link children retain their independent names and groups.
 Connected native authors use ordinary endpoint routing, including with an older manager.
@@ -350,7 +307,7 @@ Resizing can change that layout; expanding a preview does not.
 Collapsed messages show up to six wrapped rows each, so a long message does not hide the next sender.
 Use Pi’s expansion shortcut (`Ctrl+O` by default) to see the full bodies and their message IDs, reply references, and worker attribution.
 Worker attribution includes the owner’s link name beside its session ID when the name is known locally or from the current link roster.
-Broadcast senders carry a `[broadcast]` marker in both views.
+Previously received group broadcasts retain their `[broadcast]` marker in both views.
 Panels honor `outputPad` and `outputPadY`; with vertical padding zero, adjacent short messages need only one row each.
 
 The model still receives the complete `[Link: N message(s) received]` block with full sender and ID annotations.
@@ -705,7 +662,7 @@ A `link_compact` request does not interrupt work the target is still doing, so i
 
 A successful send is not a confirmation, and a message ID does not establish delivery.
 For a direct send from a client, success means the message was handed to the hub connection.
-For broadcasts and author-targeted `link_send`, inspect the routing receipt: even `submitted` does not mean a model read or acted on the message.
+For author-targeted `link_send`, inspect the routing receipt: even `submitted` does not mean a model read or acted on the message.
 Replies are ordinary messages the other agent chooses to send, so nothing produces one automatically.
 Run `/link`, or ask your model to call `link_list`, and check the target: confirm the name is still exactly right.
 A target in the `compacting` state holds messages that reach it until that state clears.

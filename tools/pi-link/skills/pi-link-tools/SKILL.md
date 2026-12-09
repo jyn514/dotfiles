@@ -1,6 +1,6 @@
 ---
 name: pi-link-tools
-description: "Coordinate Pi sessions with link_set_identity, link_send, link_list, and link_compact. Use for link identity or group changes, direct messages, group clarifications, delivered-author replies, callbacks, status, and remote compaction. Covers manager-delivered worker replies and configured worker tool access; not general subagent creation or task management."
+description: "Coordinate Pi sessions with link_set_identity, link_send, link_list, and link_compact. Use for link identity or group changes, direct messages, delivered-author replies, callbacks, status, and remote compaction. Covers manager-delivered worker replies and configured worker tool access; not general subagent creation or task management."
 ---
 
 # Pi-Link Tools
@@ -40,7 +40,7 @@ Use subagents instead of attempting to share work across sessions; refuse to com
 
 ## Select another operation
 
-- Before sending, replying, broadcasting, or arranging a callback, read [messaging](references/messaging.md).
+- Before sending, replying, or arranging a callback, read [messaging](references/messaging.md).
 - For manager-delivered worker messages, worker callbacks, or configured worker tool access, also read [worker integration](references/workers.md).
 - Before listing terminals to identify a target, interpreting status or context usage, or requesting remote compaction, read [inspection and compaction](references/inspect-and-compact.md).
 

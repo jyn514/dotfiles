@@ -50,6 +50,12 @@ const FINAL_STATUSES = new Set<AgentRuntimeStatus>(["completed", "failed", "inte
 export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 export type AgentRuntimeStatus = "starting" | "running" | "suspended" | "completed" | "failed" | "interrupted";
 
+export interface SubagentBroadcastOutcome {
+  task_name: string;
+  status: "queued" | "handled" | "skipped" | "failed" | "unknown";
+  reason?: string;
+}
+
 export interface DirectSkillRoute {
   agentType: string;
   proposalOnly?: boolean;
@@ -1782,7 +1788,7 @@ export class AgentManager {
     }
   }
 
-  private linkUnavailable(live: LiveAgent, parentId: string): string | undefined {
+  private activeWorkerUnavailable(live: LiveAgent, parentId: string): string | undefined {
     if (live.info.parentSessionId !== parentId || this.live.get(live.info.id) !== live) return "worker_not_owned";
     const saved = this.captures.get(parentId)?.[live.info.id];
     const controlled = live.controlGeneration && (!saved || saved.marker !== "started" || hasUnresolvedInputs(saved));
@@ -1792,12 +1798,42 @@ export class AgentManager {
       || !["starting", "running"].includes(live.info.status)) return "worker_inactive";
   }
 
-  /** Selection is exclusively this manager's live, owned workers; never restart a saved task. */
-  async broadcastLink(parentId: string, message: LinkDelivery): Promise<Array<LinkWorkerAddress & { status: LinkStatus; reason?: string }>> {
-    const selected = [...this.live.values()].filter(live => live.info.parentSessionId === parentId
+  private liveOwnedWorkers(parentId: string): LiveAgent[] {
+    return [...this.live.values()].filter(live => live.info.parentSessionId === parentId
       && ["starting", "running"].includes(live.info.status) && !live.expectedExit && !live.processFinished);
-    return Promise.all(selected.map(async live => ({ workerId: live.info.id, taskName: live.info.canonicalName,
-      ...await this.deliverLink(live, parentId, message) })));
+  }
+
+  broadcastSubagents(parentId: string, message: string, toolCallId?: string, signal?: AbortSignal): Promise<SubagentBroadcastOutcome[]> {
+    const selected = this.liveOwnedWorkers(parentId);
+    return this.submit(parentId, toolCallId, () => Promise.all(selected.map(async (live): Promise<SubagentBroadcastOutcome> => {
+      const task_name = live.info.canonicalName;
+      const skipReason = () => signal?.aborted ? "cancelled" : this.activeWorkerUnavailable(live, parentId);
+      let sending = false;
+      try {
+        let reason = skipReason();
+        if (reason) return { task_name, status: "skipped", reason };
+        await live.startup;
+        reason = skipReason();
+        if (reason) return { task_name, status: "skipped", reason };
+        const state = await this.sendCommand(live, { type: "get_state" });
+        reason = skipReason();
+        if (reason) return { task_name, status: "skipped", reason };
+        if (typeof state?.pauseState !== "string") return { task_name, status: "failed", reason: "native_pause_state_unavailable" };
+        if (state.pauseState !== "unpaused") return { task_name, status: "skipped", reason: "worker_paused" };
+        if (!state.isStreaming) return { task_name, status: "skipped", reason: "worker_inactive" };
+        sending = true;
+        const { disposition } = await this.sendCommand(live, { type: "steer", message }) ?? {};
+        if (disposition === "queued" || disposition === "handled") return { task_name, status: disposition };
+        return { task_name, status: "unknown", reason: "steering_disposition_unavailable" };
+      } catch (error) {
+        if (!sending) {
+          const reason = skipReason();
+          if (reason) return { task_name, status: "skipped", reason };
+        }
+        const status = sending && !(error instanceof RpcRequestError && error.outcome === "rejected") ? "unknown" : "failed";
+        return { task_name, status, reason: formatAgentError(error) };
+      }
+    })));
   }
 
   async replyLink(parentId: string, worker: LinkWorkerAddress, message: LinkDelivery): Promise<{ status: LinkStatus; reason?: string }> {
@@ -1821,7 +1857,7 @@ export class AgentManager {
           validate: info => {
             if (info.sessionId !== worker.nativeSessionId) throw new ExtensionChannelError("binding_mismatch", "Native worker session does not match the original author.");
             const live = this.live.get(info.id);
-            if (live && this.linkUnavailable(live, parentId) === "worker_paused") throw new ExtensionChannelError("inactive", "Worker is paused or held.");
+            if (live && this.activeWorkerUnavailable(live, parentId) === "worker_paused") throw new ExtensionChannelError("inactive", "Worker is paused or held.");
             if (info.status === "completed") parentResult = info.peerEpisode?.parentResult ?? this.agentResponse(info);
           },
           prepare: child => {
@@ -1857,7 +1893,7 @@ export class AgentManager {
     return "details" in result ? result : linkFailure(result.status, result.reason);
   }
 
-  private async deliverLink(live: LiveAgent, parentId: string, message: LinkDelivery, peer = false): Promise<{ status: LinkStatus; reason?: string }> {
+  private async deliverLink(live: LiveAgent, parentId: string, message: LinkDelivery): Promise<{ status: LinkStatus; reason?: string }> {
     if (!isLinkDelivery(message)) return { status: "failed", reason: "invalid_link_delivery" };
     const deadline = Date.now() + LINK_TIMEOUT_MS;
     const remaining = () => {
@@ -1868,7 +1904,7 @@ export class AgentManager {
     const command = (value: Record<string, unknown>) => this.sendCommand(live, value, remaining());
     live.linkDeliveries++;
     try {
-      let reason = this.linkUnavailable(live, parentId);
+      let reason = this.activeWorkerUnavailable(live, parentId);
       if (reason) return { status: "skipped", reason };
       if (live.startup) {
         let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1876,16 +1912,16 @@ export class AgentManager {
           timer = setTimeout(() => reject(new RpcRequestError("Worker startup deadline exceeded", "unknown")), remaining());
         })]); } finally { clearTimeout(timer); }
       }
-      reason = this.linkUnavailable(live, parentId);
+      reason = this.activeWorkerUnavailable(live, parentId);
       if (reason) return { status: "skipped", reason };
       const state = await command({ type: "get_state" });
       if (typeof state?.pauseState !== "string") return { status: "unsupported", reason: "native_pause_state_unavailable" };
       if (state.pauseState !== "unpaused") return { status: "skipped", reason: "worker_paused" };
-      reason = this.linkUnavailable(live, parentId);
+      reason = this.activeWorkerUnavailable(live, parentId);
       if (reason) return { status: "skipped", reason };
       const requestId = randomUUID();
       const request: LinkCommand = { version: LINK_VERSION, requestId, action: "deliver", ownerSessionId: parentId,
-        workerId: live.info.id, message, ...(peer ? { peer: true } : {}) };
+        workerId: live.info.id, message, peer: true };
       const response = await command({ type: "prompt", message: `/${LINK_COMMAND} ${JSON.stringify(request)}` });
       if (response?.disposition !== "handled") return { status: "unknown", reason: "link_command_not_handled" };
       const entries = await command({ type: "get_entries" });
@@ -1943,10 +1979,10 @@ export class AgentManager {
         try {
           if (child.startup) await child.startup;
           // Starting workers are eligible; native/handoff pause ownership still refuses admission.
-          if (this.linkUnavailable(child, parentId)) throw new ExtensionChannelError("inactive", "Worker is inactive or paused.");
+          if (this.activeWorkerUnavailable(child, parentId)) throw new ExtensionChannelError("inactive", "Worker is inactive or paused.");
           const state = await this.sendCommand(child, { type: "get_state" }, EXTENSION_TIMEOUT_MS);
           if (state?.pauseState !== "unpaused") throw new ExtensionChannelError("inactive", "Worker is paused or native pause state is unavailable.");
-          if (this.linkUnavailable(child, parentId)) throw new ExtensionChannelError("inactive", "Worker became inactive or paused.");
+          if (this.activeWorkerUnavailable(child, parentId)) throw new ExtensionChannelError("inactive", "Worker became inactive or paused.");
           hooks?.prepare?.(child);
           const reply = new Promise<ChannelReply>(resolve => {
             const finish = (result: ChannelReply) => {
@@ -2001,7 +2037,7 @@ export class AgentManager {
     const parentId = live.info.parentSessionId;
     let result: ChannelReply;
     try {
-      if (this.linkUnavailable(live, parentId)) throw new ExtensionChannelError("inactive", "Worker is inactive or paused.");
+      if (this.activeWorkerUnavailable(live, parentId)) throw new ExtensionChannelError("inactive", "Worker is inactive or paused.");
       // A session_start consumer may publish before the first prompt, which is a
       // valid starting worker. Identity always comes from the manager's record.
       result = await this.options.onExtensionRequest?.({ ownerSessionId: parentId,
@@ -2024,7 +2060,7 @@ export class AgentManager {
       content, ...(replyTo ? { replyTo } : {}) };
     try {
       return await this.submit(parentId, undefined, async () => {
-        if (this.linkUnavailable(sender, parentId)) return linkFailure("skipped", "sender_inactive_or_paused");
+        if (this.activeWorkerUnavailable(sender, parentId)) return linkFailure("skipped", "sender_inactive_or_paused");
         return this.routePeer(parentId, target, message, !replyTo);
       });
     } catch (error) { return linkFailure("skipped", formatAgentError(error)); }
@@ -2065,7 +2101,7 @@ export class AgentManager {
           live.info.peerEpisode.requests.push(request());
           saveInfo(live.info);
         }
-        const result = await this.deliverLink(live, parentId, message, true);
+        const result = await this.deliverLink(live, parentId, message);
         if (result.status !== "submitted" && live.info.peerEpisode) {
           live.info.peerEpisode.requests = live.info.peerEpisode.requests.filter(request => request.id !== message.id);
           saveInfo(live.info);
@@ -2104,7 +2140,7 @@ export class AgentManager {
     try {
       const parentId = live.info.parentSessionId;
       const state = await this.sendCommand(live, { type: "get_state" }, LINK_TIMEOUT_MS);
-      if (this.linkUnavailable(live, parentId) || state?.pauseState !== "unpaused") result = linkFailure("skipped", "sender_inactive_or_paused");
+      if (this.activeWorkerUnavailable(live, parentId) || state?.pauseState !== "unpaused") result = linkFailure("skipped", "sender_inactive_or_paused");
       else if (request.action === "list") {
         const peers = readScopeInfos(parentId).filter(info => info.id !== live.info.id).map(info => ({
           workerId: info.id, taskName: info.canonicalName, status: info.status,
@@ -2197,12 +2233,12 @@ export class AgentManager {
     const parentId = live.info.parentSessionId;
     let result: LinkResult;
     try {
-      let reason = this.linkUnavailable(live, parentId);
+      let reason = this.activeWorkerUnavailable(live, parentId);
       if (reason) result = linkFailure("skipped", reason);
       else {
         const state = await this.sendCommand(live, { type: "get_state" }, LINK_TIMEOUT_MS);
         const data = await this.sendCommand(live, { type: "get_entries" }, LINK_TIMEOUT_MS);
-        reason = this.linkUnavailable(live, parentId);
+        reason = this.activeWorkerUnavailable(live, parentId);
         const reference = data?.entries?.map((entry: any) => admittedLink(entry, parentId, live.info.id, state?.sessionId))
           .findLast((delivery: LinkDelivery | undefined) => delivery?.id === request.replyTo);
         const nativeEntry = data?.entries?.findLast((entry: any) =>

@@ -251,7 +251,6 @@ export default function (pi: ExtensionAPI, startup?: StartupSession): void | Pro
     const owner = request.ownerSessionId;
     const current = () => activeContext === ctx && isCurrentSession(owner);
     request.provide({
-      broadcast: message => current() ? manager.broadcastLink(owner, message) : Promise.resolve([]),
       reply: (worker, message) => current() ? manager.replyLink(owner, worker, message)
         : Promise.resolve({ status: "skipped", reason: "parent_session_changed" }),
       replyNative: (worker, message) => current() && !suspension?.isPaused(owner) ? manager.replyNativeLink(owner, worker, message)
@@ -660,6 +659,23 @@ ${cachedSkills.length ? cachedSkills.map((skill) => `- \`${skill.name}\``).join(
     renderResult(result: any, _options: any, theme: Theme) {
       if (result.isError) return new Text(theme.fg("error", "✗ read failed"), 0, 0);
       return new Text(theme.fg("success", `✓ ${result.details?.agent_name || "response"}`), 0, 0);
+    },
+  });
+
+  if (!process.env.PI_SUBAGENT_ID) pi.registerTool({
+    name: "broadcast_subagents",
+    label: "Broadcast to Subagents",
+    description: "Steer all active direct subagents owned by this session with the same message. Never contacts other sessions or reopens finished or paused workers. Returns per-worker routing outcomes, not proof that workers read or acted on the message.",
+    parameters: Type.Object({
+      message: Type.String({ minLength: 1, description: "Message to send to your active subagents." }),
+    }, { additionalProperties: false }),
+    async execute(id, { message }, signal, _onUpdate, ctx) {
+      if (!message.trim()) throw new Error("Broadcast message must not be blank.");
+      const outcomes = await manager.broadcastSubagents(parentSessionId(ctx), message, id, signal);
+      if (!outcomes.length) return textResult("No active subagents.", { outcomes });
+      const lines = outcomes.map(({ task_name, status, reason }) => `${task_name}  ${status}${reason ? ` — ${reason}` : ""}`);
+      lines.push("", "A routing receipt does not establish that the worker read or acted on the message.");
+      return textResult(lines.join("\n"), { outcomes });
     },
   });
 
