@@ -2,6 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import askUser from "./ask-user.ts";
 import codemodeRetry from "./codemode-retry.ts";
 import contextBreakdown from "./context-breakdown.ts";
+import contextHeadroom from "./context-headroom.ts";
 import compactSession from "./compact-session.ts";
 import currentDate from "./current-date.ts";
 import detailedReasoning from "./detailed-reasoning.ts";
@@ -33,6 +34,7 @@ export default function dotfilesExtensions(pi: ExtensionAPI) {
   transportDiagnostics(pi);
   askUser(pi);
   contextBreakdown(pi);
+  contextHeadroom(pi);
   editSuggestions(pi);
   codemodeRetry(pi);
   currentDate(pi);

@@ -470,6 +470,9 @@ An existing internal guest lifecycle capture request may call the same common ca
 
 ## Compaction
 
+On each model request, the extension reports estimated tokens until automatic compaction, using Pi's effective context window and compaction settings.
+The status stays out of session history and is omitted when automatic compaction is disabled or context usage is unknown.
+
 `compact_session({ report: "..." })` replaces preceding conversation context with a checkpoint written by the active agent, then continues in the same session.
 Read [`compaction.md`](compaction.md) before preparing the report; the tool description points to its source location in the agent's filesystem.
 Sandbox descriptions use the launcher's resource path mapping; host-side checkpoint generation reads the host source path.

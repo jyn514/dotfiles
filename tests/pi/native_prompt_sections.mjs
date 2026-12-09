@@ -41,6 +41,78 @@ const extensionDir = resolve(dirname(fileURLToPath(import.meta.url)), "../../con
 const extensionNames = ["current-date", "host-os", "pi-instruction-includes", "pi-web-search"];
 const sectionNames = ["current_date", "host_os", "instruction_includes", "web_search"];
 
+test("the default bundle sends fresh compaction headroom at the end of requests, not in session history", async (t) => {
+  const { fauxToolCall } = await import(pathToFileURL(resolve(aiPackageDir, aiManifest.exports["."].import)).href);
+  const root = await mkdtemp(join(tmpdir(), "pi-native-context-headroom-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const referencePath = join(root, "reference.txt");
+  await writeFile(referencePath, "Context headroom fixture. ".repeat(500));
+
+  for (const enabled of [true, false]) {
+    await t.test(enabled ? "enabled with a model override" : "disabled", async (t) => {
+      const faux = fauxProvider({
+        provider: `native-headroom-${enabled}`, api: "openai-responses",
+        models: [{ id: "headroom", contextWindow: 60_000 }],
+      });
+      const model = faux.getModel();
+      const agentDir = await mkdtemp(join(root, "agent-"));
+      const requests = [];
+      faux.setResponses([
+        (context) => {
+          requests.push(structuredClone(context));
+          return fauxAssistantMessage([fauxToolCall("read", { path: referencePath })], { stopReason: "toolUse" });
+        },
+        (context) => {
+          requests.push(structuredClone(context));
+          return fauxAssistantMessage("offline answer");
+        },
+      ]);
+      const settingsManager = SettingsManager.inMemory({
+        compaction: { enabled, reserveTokens: 10_000, modelOverrides: { [`${model.provider}/${model.id}`]: { reserveTokens: 15_000 } } },
+        retry: { enabled: false },
+      });
+      const modelRuntime = await ModelRuntime.create({
+        credentials: new InMemoryCredentialStore(), modelsPath: null,
+        modelsStorePath: join(agentDir, "models-store.json"), allowModelNetwork: false, refreshOnCreate: false,
+      });
+      const loader = new DefaultResourceLoader({
+        cwd: root, agentDir, settingsManager,
+        noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
+        additionalExtensionPaths: [join(extensionDir, "index.ts")],
+        systemPrompt: "Keep the original prompt.",
+        extensionFactories: [(pi) => { pi.registerProvider(faux.provider); }],
+      });
+      await loader.reload();
+      assert.deepEqual(loader.getExtensions().errors, []);
+      const { session, extensionsResult } = await createAgentSession({
+        cwd: root, agentDir, resourceLoader: loader, settingsManager, modelRuntime,
+        sessionManager: SessionManager.inMemory(root), model,
+      });
+      t.after(() => session.dispose());
+      assert.deepEqual(extensionsResult.errors, []);
+      await session.prompt("Read the reference file.");
+
+      const status = /≈(\d+)k tokens until auto-compaction/;
+      assert.equal(requests.length, 2);
+      assert.ok(getSystemMessageText(requests[0].messages[0]).includes("Keep the original prompt."));
+      assert.deepEqual(requests[0].messages[0], requests[1].messages[0]);
+      if (enabled) {
+        const amounts = requests.map(({ messages }) => {
+          const last = messages.at(-1);
+          assert.equal(last.role, "system");
+          assert.equal(messages.filter((message) => message.role === "system" && status.test(getSystemMessageText(message))).length, 1);
+          return Number(status.exec(getSystemMessageText(last))?.[1]);
+        });
+        assert.ok(amounts[0] > 35 && amounts[0] <= 45, `model override should set the threshold at 45k: ${amounts[0]}k shown`);
+        assert.ok(amounts[1] < amounts[0], "headroom updates after the tool result");
+      } else {
+        assert.ok(requests.every(({ messages }) => messages.at(-1).role !== "system"));
+      }
+      assert.doesNotMatch(JSON.stringify(session.sessionManager.getEntries()), status);
+    });
+  }
+});
+
 test("the default bundle counts Pi conversation time across the 03:00 local boundary", async (t) => {
   const { fauxToolCall } = await import(pathToFileURL(resolve(aiPackageDir, aiManifest.exports["."].import)).href);
   const responsesApi = aiManifest.exports["./api/*"].import.replace("*", "openai-responses");
