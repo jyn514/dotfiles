@@ -21,6 +21,19 @@ Report the search scope and relevant instances checked; distinguish a complete s
 When reviewing a fix, check both sibling instances and whether the fix introduces the same defect on another path.
 These checks do not authorize repairs or expand a bounded review into a whole-repository audit.
 
+### Use a spot check to decide what evidence to rely on
+
+When you plan to rely on a review for items you won't inspect yourself, ask what the review needed to check and choose a case that could expose a missing check.
+For example, to test whether a review distinguishes learner-facing errors from old notes in source files, compare one of its findings with the rendered lesson.
+A passing spot check supports the selected case; use the underlying review evidence, not the sample, to establish coverage of the rest.
+
+- A finding cites the wrong heading, but the cited claim and its evidence hold. Correct the location; the bad pointer doesn't by itself undermine the review of other claims.
+- A finding says a mnemonic misleads learners, but the mnemonic is inside an HTML comment. Fixing that finding isn't enough: the same source-only reading could also mistake a hidden explanation for one learners can see.
+
+When a spot check exposes a gap in the method, identify the other judgments that rely on that method, including items marked correct or left unflagged.
+Have the owner recheck those items with evidence that answers the original question, or leave them unverified.
+Keep evidence that doesn't depend on the failed check, such as a separate dictionary lookup.
+
 ## What checks establish
 
 [Testing](testing.md) owns test construction.

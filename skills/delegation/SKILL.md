@@ -69,6 +69,7 @@ Delivery of the dictionary candidate to QA does not establish that QA exercised 
 Return missing evidence to its knowledgeable owner; coordination does not acquire technical judgment merely by receiving the report.
 Builder checks and deliberately independent QA can exercise the same consumer for different purposes without competing ownership.
 
+If you [spot-check a review before relying on it](../references/review-evidence.md#use-a-spot-check-to-decide-what-evidence-to-rely-on), ask what the review needed to check and which case would expose a missed check.
 Before claiming review-supported acceptance, resolve findings that could change acceptance or the next action with evidence, or carry them into the conclusion.
 If the review leaves the candidate's contribution to the goal unknown, keep that question unresolved rather than report an overall pass.
 Return the evidence gap to its owner, not another review round sought for a favorable verdict.
