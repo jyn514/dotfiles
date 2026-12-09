@@ -1395,10 +1395,13 @@ def prepare_workspace_work_volumes(state: State) -> None:
 
 
 def _prepare_workspace_work_volumes(state: State) -> None:
+    # On Lima-Docker the worker and JJ proxy both use the container bind
+    # identity, not the host launcher's UID and GID.
+    uid, gid = OUTER_RUNTIME.host_bind_identity()
     for workspace in state.workspaces:
         name, owner = workspace_work_volume(workspace)
         OUTER_RUNTIME.create_owned_volume(
-            name, state.uid, state.gid, owner, role="workspace-work",
+            name, uid, gid, owner, role="workspace-work",
         )
 
 

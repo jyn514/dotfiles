@@ -211,6 +211,9 @@ class SharedWorkspaceMountsTest(unittest.TestCase):
             state = SimpleNamespace(workspaces=[workspace], uid=501, gid=20)
             launcher = runpy.run_path(str(LAUNCHER))
             runtime = mock.Mock()
+            # Lima-Docker runs both the agent and JJ proxy as container root,
+            # even when the host launcher runs as an ordinary user.
+            runtime.host_bind_identity.return_value = (0, 0)
             with mock.patch.dict(
                     launcher["prepare_workspace_work_volumes"].__globals__,
                     OUTER_RUNTIME=runtime):
@@ -224,7 +227,7 @@ class SharedWorkspaceMountsTest(unittest.TestCase):
             self.assertNotEqual((volume, owner), launcher["workspace_work_volume"](
                 replace(workspace, host_root=home / "other")))
             self.assertEqual(
-                mock.call(volume, 501, 20, owner, role="workspace-work"),
+                mock.call(volume, 0, 0, owner, role="workspace-work"),
                 runtime.create_owned_volume.call_args,
             )
             self.assertFalse((repo / "work").exists())
