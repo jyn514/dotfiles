@@ -9,6 +9,7 @@ Choose by contribution to the requested outcome, within [decision authority](~/.
 A rendered README can still leave its reader unable to begin.
 Use the [actual-use judgment](~/.agents/shared.md#trace-a-proposed-change-through-actual-use); name missing evidence rather than inventing a failure.
 The direct owner compares actions unless priority is assigned elsewhere; see [Responsibilities](#responsibilities).
+To challenge your own judgment, pick a [question](references/questions.md) whose answer could change what you do next.
 
 ## Opportunity cost, marginal analysis, sunk costs
 
