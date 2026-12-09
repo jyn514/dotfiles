@@ -79,6 +79,7 @@ binds {
     Mod+T hotkey-overlay-title="Kitty terminal" { spawn "kitty"; }
     Mod+D hotkey-overlay-title="Run an Application: fuzzel" { spawn "fuzzel"; }
     Mod+Period hotkey-overlay-title="Pick an emoji" { spawn "rofimoji"; }
+    Mod+Shift+Period repeat=false hotkey-overlay-title="Reload Compose (restart Fcitx5)" { spawn "fcitx5" "--replace" "-d"; }
 
     // Modifications
     Mod+Shift+C { spawn "noctalia" "msg" "panel-toggle" "clipboard"; }
