@@ -315,6 +315,9 @@ test("child cwd reaches the native guest worker through the bound connector", as
   mkdirSync(child, { recursive: true });
   writeFileSync(join(guest, "sample.txt"), "parent-only\n");
   writeFileSync(join(child, "sample.txt"), "child-needle\n");
+  const section = "## Name\n\nChild project content.\n\n### Details\n\nNested content.\n";
+  const markdown = `# Guide\n\nIntroduction.\n\n${section}\n## Next\n\nNext section.\n`;
+  writeFileSync(join(child, "guide.md"), markdown);
   const env = {
     CODEX_SANDBOX_TOOL_CONTAINER: "fixture",
     CODEX_SANDBOX_TOOL_CONNECT: join(import.meta.dir, "../sandbox-tool-connect-bound"),
@@ -354,6 +357,13 @@ test("child cwd reaches the native guest worker through the bound connector", as
     }
     expect((await call("bash", { command: "pwd" })).trim()).toBe(child);
     expect(await call("read", { path: "sample.txt" })).toContain("child-needle");
+    const headingTools = [...tools.values()].filter(tool => tool.parameters?.properties?.heading);
+    expect(headingTools.map(tool => tool.name)).toEqual(["read"]);
+    expect(tools.get("read").parameters.properties.heading.type).toBe("string");
+    expect(tools.get("read").parameters.required).not.toContain("heading");
+    // Only the worker's translated child cwd contains this relative path.
+    expect((await call("read", { path: "guide.md", heading: "Name" })).trimEnd()).toBe(section.trimEnd());
+    expect(await call("read", { path: "guide.md" })).toBe(markdown);
     await call("write", { path: "new.txt", content: "new-child\n" });
     await call("edit", { path: "sample.txt", edits: [{ oldText: "child-needle", newText: "edited-child" }] });
     expect(readFileSync(join(child, "new.txt"), "utf8")).toBe("new-child\n");
@@ -496,6 +506,14 @@ test("registered tools and human bash snapshot their own public invocation conte
     controller.abort();
     await expect(cancelled).rejects.toThrow("guest tool cancelled");
     expect((await tools.get("bash").execute("after-cancellation", {}, undefined, undefined, ctx)).tool).toBe("bash");
+
+    const headingInput = { path: "guide.md", heading: "Name", offset: 5 };
+    const headingRead = await tools.get("read").execute("heading", headingInput, undefined, undefined, ctx);
+    expect(headingRead).toMatchObject({
+      tool: "read", params: headingInput,
+      entry: { export: "readHeadingWorker" },
+    });
+    expect(headingRead.entry.module).toEndWith("/pi-extensions/read-heading.ts");
 
     // A new owner (including /reload) binds the new selection rather than a
     // module-import singleton. Its failed channel cannot fall back to the old.

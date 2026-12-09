@@ -2,9 +2,10 @@ import { guestContextProjection } from "./guest-context.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
   createBashTool, createEditTool, createEditToolDefinition, createFindTool, createGrepTool,
-  createLsTool, createReadTool, createWriteTool,
+  createLsTool, createReadToolDefinition, createWriteTool,
 } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
+import { Type } from "typebox";
 import {
   rewritePiResourcePaths, guestToolInputToHost,
 } from "./guest-tools-core.ts";
@@ -67,8 +68,20 @@ export default function guestTools(pi: ExtensionAPI) {
       return edit.renderResult!(result, options, theme, { ...context, state: {} });
     },
   };
+  const read = createReadToolDefinition(cwd);
+  registerRoutedTool(pi, {
+    ...read,
+    description: `${read.description} For Markdown, pass heading to read that section and its subsections. With heading, the file must fit the text read limit and offset is an absolute file line within the section.`,
+    parameters: Type.Object({
+      ...read.parameters.properties,
+      heading: Type.Optional(Type.String({ description: "Exact Markdown heading source text (without heading markers), or a GitHub-style #anchor copied from a Markdown link" })),
+    }),
+  }, {
+    guest: { module: new URL("./read-heading.ts", import.meta.url).href, export: "readHeadingWorker" },
+    sandboxDefault: "guest", hostInSandbox: false,
+  });
   const tools = [
-    createReadTool(cwd), createBashTool(cwd), guestEdit,
+    createBashTool(cwd), guestEdit,
     createWriteTool(cwd), createGrepTool(cwd), createFindTool(cwd), createLsTool(cwd),
   ];
   for (const tool of tools) {
