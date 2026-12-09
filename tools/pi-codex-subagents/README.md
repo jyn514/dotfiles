@@ -126,10 +126,17 @@ tools: read,bash,grep,find,ls
 skills: web-investigate
 extensions: @scope/pi-extra-tools, ~/.pi/agent/extensions/local-helper.ts
 disabledExtensions: pi-codex-subagents
-hint: Give this reviewer exact file paths and a narrow scope.
+questions: "Which operation should work? What should the check establish?"
 ---
 You are a focused review subagent. Return concise findings with file paths.
 ```
+
+`questions` is optional single-line text. The caller sees it in the `spawn_agent`
+role catalog. The worker receives the assignment first, then the questions, then
+any template body. Without questions, the template body still precedes the
+assignment. Direct skill routes keep their existing input order and omit role
+questions. An optional `hint` is shown only in the caller's catalog entry; use
+it for dispatch advice rather than instructions for the assigned worker.
 
 `provider` and `model` are an optional pair.
 When both are present, Pi launches that exact provider/model combination.

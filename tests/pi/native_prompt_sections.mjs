@@ -263,7 +263,7 @@ function systems(context) {
   return context.messages.filter((message) => message.role === "system");
 }
 
-test("native prompt composition shares rules and skills but loads ROOT only outside managed children", async (t) => {
+test("native prompt composition shares rules and skills but scopes root and worker policy", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "pi-native-root-"));
   const saved = { directory: process.env.PI_CODING_AGENT_DIR, child: process.env.PI_SUBAGENT_ID };
   const sessions = [];
@@ -338,6 +338,8 @@ test("native prompt composition shares rules and skills but loads ROOT only outs
       for (const marker of ["Root-only coordination rules.", "Root-only included detail."]) {
         assert.equal(rendered.split(marker).length - 1, child ? 0 : 1, `${marker} is root-only (custom=${custom}, child=${child})`);
       }
+      assert.equal(rendered.split("# Shared worker instructions").length - 1, child ? 1 : 0,
+        `worker policy is child-only (custom=${custom}, child=${child})`);
       if (custom) {
         assert.equal(messages[0].sections.preamble, "Configured base prompt.");
         assert.match(rendered, /Configured append prompt\./);

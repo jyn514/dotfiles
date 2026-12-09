@@ -64,7 +64,10 @@ describe("instruction includes", () => {
       const expanded = event.systemPromptOptions.sections.instruction_includes;
       expect(expanded).toContain("Shared working rules");
       expect(expanded.includes("Root detail")).toBe(!child);
+      const worker = await readFile(new URL("../../config/pi-agent/pi-extensions/worker.md", import.meta.url), "utf8");
+      expect(expanded.includes(worker)).toBe(child);
       await handler(event);
+      expect(event.systemPromptOptions.sections.instruction_includes.split(worker)).toHaveLength(child ? 2 : 1);
       expect(event.systemPromptOptions.contextFiles.filter((file) => file.path === join(agentDir, "ROOT.md")))
         .toHaveLength(child ? 0 : 1);
     } finally {

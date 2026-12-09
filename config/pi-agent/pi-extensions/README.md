@@ -202,9 +202,10 @@ The instruction-includes extension adds the optional `ROOT.md` beside it only ou
 Managed children identify themselves with `PI_SUBAGENT_ID`; the launcher sets this before loading extensions.
 Put root identity, delegation permission, and its conditional delegation read route in `ROOT.md`, not shared context.
 ROOT.md guides the root’s choice of coordination and integration ownership.
-Global `AGENTS.md` tells subagents to read delegation when taking an assignment, including generic and skill-routed children.
-The coordination and integration templates assign those responsibilities independently. A bounded-helper caller keeps its own task.
-The extension reads ROOT and expands context-file `@` includes before each run, without replacing Pi's base prompt.
+The same extension supplies [the common worker instructions](worker.md) only to managed workers, including generic and skill-routed children.
+It adds them alongside any personal subagent `SYSTEM.md`; it does not edit or replace that file.
+Workers read delegation when they dispatch, coordinate coupled work, or hand off a result another owner must act on.
+The extension reads the applicable role instructions and expands context-file `@` includes before each run, without replacing Pi's base prompt.
 Root context refreshes when the file changes and disappears when it is removed.
 Missing ROOT files are allowed; other read errors and invalid includes use Pi's normal extension-error reporting.
 

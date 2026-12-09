@@ -24,6 +24,11 @@ sourceTest("configured guidance, independent role/model choices and strategist p
   };
   copy(join(source, "config.json"), join(configDir, "config.json"));
   for (const file of readdirSync(join(source, "agents"))) copy(join(source, "agents", file), join(templates, file));
+  const questions = "Which result can the consumer use first? What remains unsettled?";
+  const callerHint = "Choose the model separately from the role.";
+  const roleBody = "Return the exact candidate you checked.";
+  writeFileSync(join(templates, "handoff-fixture.md"),
+    `---\nname: handoff-fixture\nquestions: "${questions}"\nhint: ${callerHint}\n---\n${roleBody}\n`);
   const config = JSON.parse(readFileSync(join(configDir, "config.json"), "utf8"));
   // The authority supplies model IDs and advice; changing it must not require changing the fixture.
   const pairs = config.models.map((pair: string) => {
@@ -107,6 +112,15 @@ sourceTest("configured guidance, independent role/model choices and strategist p
     expect(tool.parameters.properties.model.enum).toEqual(config.models);
     expect(tool.parameters.properties.thinking.enum).toContain("high");
 
+    // A real, routable slash command at the start of the assignment stays literal.
+    const routedSkill = Object.keys(config.directSkillRoutes)[0];
+    const assignment = `/skill:${routedSkill} Exercise the first combined candidate with the documented command.`;
+    const handoff = await spawn({ task_name: "shared-handoff", agent_type: "handoff-fixture", message: assignment,
+      skills: [routedSkill] });
+    expect(tool.description).toContain(`- \`handoff-fixture\`\n  Role questions: ${questions}\n  Caller hint: ${callerHint}`);
+    expect(handoff.call.text).toBe(`Assignment:\n${assignment}\n\nRole questions:\n${questions}\n\n${roleBody}`);
+    expect(handoff.info.lastTaskMessage).toBe(assignment);
+
     // Role instructions and permissions stay stable while the caller chooses a model.
     for (const role of ["builder", "qa", "designer", "coordination", "integration", "parent", "luna", "archivist", "strategist"]) {
       const chosen = pairs[1];
@@ -115,13 +129,17 @@ sourceTest("configured guidance, independent role/model choices and strategist p
       const modelId = role === "strategist" ? "independent-parent-a" : chosen.id;
       expect(info).toMatchObject({ provider: chosen.provider, modelId, thinking: "high" });
       expect(call).toMatchObject({ provider: chosen.provider, modelId, thinking: "high" });
-      expect(call.text).toBe(getAgentDefinition(role)!.prompt + "\n\nminimal native task");
+      const definition = getAgentDefinition(role)!;
+      expect(call.text).toBe((definition.questions
+        ? ["Assignment:\nminimal native task", `Role questions:\n${definition.questions}`, definition.prompt]
+        : [definition.prompt, "minimal native task"]).filter(Boolean).join("\n\n"));
       // Permission is a governing expectation, not an oracle derived from the template exclusion.
       for (const tool of ["spawn_agent", "wait_agent", "list_agents", "read_agent_response", "steer_subagent", "interrupt_agent"]) {
         expect(call.tools).toContain(tool);
       }
       expect(tool.description).toContain(`- \`${role}\``);
-      expect(tool.description).toContain(getAgentDefinition(role)!.hint);
+      if (definition.questions) expect(tool.description).toContain(`Role questions: ${definition.questions}`);
+      if (definition.hint) expect(tool.description).toContain(`Caller hint: ${definition.hint}`);
     }
     // Real builder -> Luna -> builder round trip, including provider consumption of the helper result.
     await session.prompt("spawn:" + JSON.stringify({
@@ -136,7 +154,7 @@ sourceTest("configured guidance, independent role/model choices and strategist p
       provider: getAgentDefinition("luna")!.provider, modelId: getAgentDefinition("luna")!.model });
     const helperCalls = jsonl(providerCallsFile(helper.sessionFile));
     expect(helperCalls).toHaveLength(1);
-    expect(helperCalls[0].text).toBe(getAgentDefinition("luna")!.prompt + "\n\nbounded-luna-result");
+    expect(helperCalls[0].text).toBe([getAgentDefinition("luna")!.prompt, "bounded-luna-result"].filter(Boolean).join("\n\n"));
     const results = builderSession.getBranch().filter((entry: any) => entry.type === "message"
       && entry.message.role === "toolResult") as any[];
     expect(results.filter(entry => entry.message.toolName === "spawn_agent")).toHaveLength(1);
@@ -177,7 +195,11 @@ sourceTest("configured guidance, independent role/model choices and strategist p
       fork_from: { session_id: origin.getSessionId(), through_entry_id: origin.getLeafId() } });
     expect(forked.call).toMatchObject({ modelId: "independent-parent-b" });
 
-    // Keep both real convenience routes, including proposal-only delivery.
+    // Direct skill input keeps its existing prompt even if its template gains role questions.
+    const lunaFile = join(templates, "luna.md");
+    const directQuestion = "What would an ordinary caller need to provide?";
+    writeFileSync(lunaFile, readFileSync(lunaFile, "utf8").replace("name: luna", `name: luna\nquestions: ${directQuestion}`));
+    expect(getAgentDefinition("luna")?.questions).toBe(directQuestion);
     const directOwners = new Map<string, any>();
     for (const [skill, route] of Object.entries(config.directSkillRoutes) as [string, any][]) {
       await session.prompt(`/skill:${skill} route check`);
@@ -193,6 +215,8 @@ sourceTest("configured guidance, independent role/model choices and strategist p
       expect(lastInput && JSON.stringify(lastInput)).not.toContain(`/skill:${skill} route check`);
       expect(routed.call).toMatchObject({ provider: preset.provider, modelId: preset.model, thinking: preset.thinking });
       expect(routed.call.text).toContain(`NATIVE_SKILL_${skill}`);
+      expect(routed.call.text).not.toContain(directQuestion);
+      if (preset.prompt) expect(routed.call.text.endsWith(`\n\n${preset.prompt}`)).toBe(true);
       if (route.proposalOnly) expect(routed.call.text).toContain("Operate in suggest mode only");
     }
 

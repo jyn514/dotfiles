@@ -190,10 +190,11 @@ Broader experience, maintenance, and affected-party questions should improve eac
 ## Delivery and ordinary validation
 
 The [Pi configuration entrypoint](../config/pi-agent/README.md#team-roles) describes template selection and deployment boundaries.
-The loader advertises each template's description and caller hint; it adds the selected body to the worker's input.
-Roots read delegation when actually splitting or coordinating joint work.
+The loader advertises each template's description, shared role questions when defined, and any caller-only hint.
+Workers get those same questions after the assignment and before the role's specific guidance.
 The role templates assign coordination and integration independently; selecting one does not imply staffing the other.
-Every subagent has a shared-coordination read route through global Pi `AGENTS.md`, including generic, omitted-role, parent, and Luna consumers; the common skill body is not unconditionally included.
+[Common worker instructions](../config/pi-agent/pi-extensions/worker.md) apply even without a selected role.
+Agents read delegation when assigning, coordinating, or making a handoff another owner needs to act on.
 [Autonomous-work](../skills/autonomous-work/SKILL.md) governs persistence and acceptance, not which of the two responsibilities the root keeps.
 Ordinary delegated assignments do not inherit autonomous mode; technical owners retain implementation, verification, and local-method judgment.
 Outside that mode, work-selection and delegation preserve direct ownership when no independent responsibility is assigned.

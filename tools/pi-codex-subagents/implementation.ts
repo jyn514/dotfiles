@@ -380,7 +380,7 @@ ${modelGuidance}
 ` : ""}
 Returns after the child accepts its initial task. Continue with independent work instead of waiting; the child's final response will be delivered automatically when ready. Use \`wait_agent\` only when your next action depends on the subagent response and you have no useful work to do meanwhile.
 
-\`agent_type\` is optional. Omit it for a generic subagent. Use a template only when the task matches it.
+\`agent_type\` is optional. Omit it for a generic subagent. Use a template only when the task matches it. The selected template's role questions, if any, follow the assignment in the worker's initial message. Caller hints are dispatch advice and are not added to that message.
 
 Available agent templates:
 ${getAgentDefinitionsDescription()}

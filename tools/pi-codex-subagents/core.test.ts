@@ -128,6 +128,16 @@ Review the requested files.`, "fallback");
       prompt: "Review the requested files.",
     });
   });
+
+  test("reads a single-line question scalar independently of the caller hint and role body", () => {
+    const template = (metadata: string) => parseAgentDefinitionText(`---\nname: reviewer\n${metadata}\ncaller_hint: Select the model.\n---\nReport findings.`, "fallback");
+    const questions = "Which *candidate* should we exercise? What remains open?";
+    expect(template(`questions: "${questions}"`)).toMatchObject({
+      questions, hint: "Select the model.", prompt: "Report findings.",
+    });
+    expect(template('questions: "  "').questions).toBeUndefined();
+    expect(template("").questions).toBeUndefined();
+  });
 });
 
 test("model guidance accepts nonempty text without accepting structured or blank values", () => {

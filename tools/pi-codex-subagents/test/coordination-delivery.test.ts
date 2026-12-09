@@ -6,9 +6,8 @@ import { AgentManager, getAgentDefinition } from "../core.ts";
 import { jsonl, sourceRpc, until } from "./source-runtime.ts";
 import { providerCallsFile } from "./held-tool-extension.ts";
 
-// Reuses the installed-layout QA fixture, with the corrected on-demand routes.
-// The faux provider establishes delivery and native reads, not model compliance,
-// staffing judgment, or whether these instructions improve collaboration.
+// The faux provider checks which guidance reaches roots and workers; it does
+// not establish whether the model follows the guidance.
 const sourceTest = test.skipIf(!process.env.PI_TEST_CORE_TSCONFIG);
 const root = resolve(import.meta.dir, "../../..");
 const read = (path: string) => readFileSync(path, "utf8");
@@ -18,7 +17,7 @@ const copy = (source: string, destination: string) => {
   expect(read(destination)).toBe(read(source));
 };
 
-sourceTest("roots receive root policy and children receive only their selected role plus the shared read route", async () => {
+sourceTest("roots and workers receive their respective policies and only the selected handoff", async () => {
   const agentDir = getAgentDir();
   const templates = join(agentDir, "pi-codex-subagents/agents");
   const sharedDir = join(process.env.HOME!, ".agents");
@@ -31,6 +30,9 @@ sourceTest("roots receive root policy and children receive only their selected r
   const templateSource = join(root, "config/pi-agent/pi-codex-subagents/agents");
   for (const file of readdirSync(templateSource)) copy(join(templateSource, file), join(templates, file));
   expect(getAgentDefinition("executive")).toBeUndefined();
+  for (const role of ["builder", "qa", "integration", "coordination", "designer", "archivist", "parent"]) {
+    expect(getAgentDefinition(role)?.questions).toBeTruthy();
+  }
   const includes = join(root, "config/pi-agent/pi-extensions/pi-instruction-includes.ts");
   writeFileSync(join(agentDir, "settings.json"), JSON.stringify({
     packages: [join(root, "tools/pi-codex-subagents")], extensions: [includes],
@@ -47,14 +49,14 @@ sourceTest("roots receive root policy and children receive only their selected r
   const agentsRoute = read(join(agentDir, "AGENTS.md")).trim();
   const rootRoute = read(join(agentDir, "ROOT.md")).trim();
   const shared = read(join(sharedDir, "shared.md")).trim();
-  expect(agentsRoute).toContain("~/.agents/skills/delegation/SKILL.md");
+  const workerRules = read(join(root, "config/pi-agent/pi-extensions/worker.md")).trim();
+  expect(agentsRoute).not.toContain("~/.agents/skills/delegation/SKILL.md");
   const roleSources = [
     { name: "coordination", marker: "COORDINATION_ROLE_VARIATION" },
     { name: "integration", marker: "INTEGRATION_ROLE_VARIATION" },
   ].map(({ name, marker }) => {
     const path = join(templates, `${name}.md`);
     const body = getAgentDefinition(name)!.prompt!;
-    expect(body).toContain("~/.agents/skills/delegation/SKILL.md");
     return { name, path, body, marker };
   });
   const manager = new AgentManager({ modelResponseTimeoutMs: 20000 });
@@ -75,6 +77,8 @@ sourceTest("roots receive root policy and children receive only their selected r
       expect(prompt).not.toContain(marker);
     }
   };
+  const previousCapture = process.env.PI_TEST_CAPTURE_CONTEXT;
+  process.env.PI_TEST_CAPTURE_CONTEXT = "1";
   try {
     await peer.request({ type: "prompt", message: "Inspect the assigned outcome." });
     await until(() => peer.records.filter(record => record.type === "agent_settled").length === 1,
@@ -83,6 +87,7 @@ sourceTest("roots receive root policy and children receive only their selected r
     checkSharedRoute(firstRoot.systemPrompt);
     expect(firstRoot.systemPrompt).toContain(rootRoute);
     expect(firstRoot.systemPrompt).not.toContain("USER_OWNED_ROLE_CONTEXT");
+    expect(firstRoot.systemPrompt).not.toContain(workerRules);
 
     // Authority-only changes must not turn a read route into an automatic include.
     const commonMarker = "COMMON_AUTHORITY_VARIATION";
@@ -123,8 +128,13 @@ sourceTest("roots receive root policy and children receive only their selected r
       expect(call.systemPrompt).toContain("USER_NESTED_ROLE_INCLUDE");
       expect(call.systemPrompt).not.toContain(rootRoute);
       expect(call.systemPrompt).not.toContain(commonMarker);
+      expect(call.systemPrompt.split(workerRules)).toHaveLength(2);
       const definition = selection ? getAgentDefinition(selection)! : undefined;
-      expect(call.text).toBe([definition?.prompt, "Inspect the assigned outcome."].filter(Boolean).join("\n\n"));
+      const assignment = "Inspect the assigned outcome.";
+      const handoff = definition?.questions
+        ? [`Assignment:\n${assignment}`, `Role questions:\n${definition.questions}`, definition.prompt]
+        : [definition?.prompt, assignment];
+      expect(call.text).toBe(handoff.filter(Boolean).join("\n\n"));
       for (const { name, marker } of roleSources) {
         expect(call.text.includes(marker)).toBe(selection === name);
       }
@@ -135,7 +145,33 @@ sourceTest("roots receive root policy and children receive only their selected r
       expect(info.thinking).toBe(definition?.thinking ?? "medium");
       expect(info.model).toBe(definition?.provider && definition.model ? `${definition.provider}:${definition.model}` : "faux:faux-1");
     }
+
+    // Exercise the named roles through a real peer handoff. The faux provider
+    // scripts the finding, so this tests delivery and retained context, not QA judgment.
+    const spawn = (task_name: string, agent_type: string, message: string) =>
+      manager.spawnAgent({ task_name, agent_type, message, cwd, projectTrusted: false,
+        parentSessionId, inheritedProvider: "faux", inheritedModelId: "faux-1", inheritedThinking: "medium" });
+    const repairAssignment = "Own the component repair and return the candidate to verify.";
+    await spawn("repair", "builder", `${repairAssignment}\nfixture-return-handoff-candidate`);
+    const result = await manager.waitAgent(parentSessionId, ["repair"]);
+    const candidate = result.event?.finalResponse;
+    expect(candidate).toBe("demo-revision-17");
+    const repair = manager.getAgentInfo("repair", parentSessionId);
+    const finding = `${candidate}: run demo inspect; expected queued, observed delivered.`;
+    await spawn("verify", "qa", `Independently verify ${candidate} against the consumer contract.\n`
+      + `invoke-tool:${JSON.stringify({ name: "peer_send", args: { target: repair.id, message: finding } })}`);
+    const verify = manager.getAgentInfo("verify", parentSessionId);
+    await until(() => manager.getAgentInfo("verify", parentSessionId).status === "completed", "QA returns evidence");
+    await until(() => jsonl(providerCallsFile(repair.sessionFile)).length > 1, "original builder receives peer evidence");
+    const repairFollowUp = jsonl(providerCallsFile(repair.sessionFile)).at(-1)!;
+    expect(JSON.stringify(repairFollowUp.messages)).toContain(repairAssignment);
+    expect(JSON.stringify(repairFollowUp.messages)).toContain(finding);
+    expect(repairFollowUp.text).not.toContain(getAgentDefinition("qa")!.questions!);
+    expect(jsonl(providerCallsFile(verify.sessionFile))[0].text).toContain(getAgentDefinition("qa")!.questions!);
+    expect(manager.getAgentInfo("repair", parentSessionId).id).toBe(repair.id);
   } finally {
+    if (previousCapture === undefined) delete process.env.PI_TEST_CAPTURE_CONTEXT;
+    else process.env.PI_TEST_CAPTURE_CONTEXT = previousCapture;
     await peer.close();
     await manager.shutdown();
   }

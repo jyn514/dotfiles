@@ -189,6 +189,7 @@ const respond: FauxResponseFactory = async (context, options, _state, model) => 
       message: `native-access-answer:${reference.mode}` }), { stopReason: "toolUse" });
     return fauxAssistantMessage("faux:link-access-complete");
   }
+  if (/^fixture-return-handoff-candidate$/m.test(text)) return fauxAssistantMessage("demo-revision-17");
   const invoke = text.match(/^invoke-tool:(.+)$/m);
   if (invoke) {
     const request = JSON.parse(invoke[1]) as { name: string; args: Record<string, unknown> };

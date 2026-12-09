@@ -50,7 +50,7 @@ Separately packaged goal continuations route through autonomous-work and do not 
 ### Team roles
 
 Handle ordinary bounded tasks directly, regardless of their number of steps or files.
-Read [delegation](../../skills/delegation/SKILL.md) when actually splitting or coordinating joint work; the global `AGENTS.md` also tells every subagent to read its shared coordination guidance when taking an assignment.
+Read [delegation](../../skills/delegation/SKILL.md) when assigning work, coordinating coupled work, or making a handoff another owner needs to act on.
 Delegation owns shared assignment and handoff procedures. `ROOT.md` owns the root’s decisions about who coordinates and who integrates.
 Additional workers need concrete expected value or requested independence, not a requirement to fill the role catalog.
 A bounded helper leaves its caller free to finish its own task.
@@ -68,8 +68,10 @@ The specialized templates are:
 - [`builder`](pi-codex-subagents/agents/builder.md): creation and integration, questioning unnecessary implementation assumptions and restrictions.
 - [`archivist`](pi-codex-subagents/agents/archivist.md): sourced reconciliation of current instructions, decisions, ownership, status, and evidence; not policy selection or technical acceptance.
 
-Use the [self-contained assignment procedure](../../skills/delegation/SKILL.md#information-asymmetry-lossy-compression-and-verification) for common packet requirements; each advertised role hint names its specific inputs.
-The templates supply stable procedures.
+Use the [self-contained assignment procedure](../../skills/delegation/SKILL.md#give-a-self-contained-assignment) to brief a worker.
+Shared role questions appear in the spawn catalog and again after the worker's assignment; the caller answers what is settled and leaves the rest visible to the worker.
+Caller-only hints cover choices the worker need not make, such as model selection.
+The role body adds the judgment specific to that responsibility.
 Select the named `agent_type` explicitly rather than rely on generic or skill-based routing.
 These role templates omit model and thinking defaults, so omitted caller settings inherit from the parent.
 Caller overrides may select another model for any role except `strategist`.
@@ -87,8 +89,9 @@ Instruction ownership:
 | File | Purpose |
 | --- | --- |
 | [`ROOT.md`](ROOT.md) | Root identity, responsibility split, and judgment about the result. |
-| [`delegation/SKILL.md`](../../skills/delegation/SKILL.md) | Shared procedures for assignment, handoff, and worker lifecycle. |
-| Role templates above | Instructions for the work assigned to each worker. |
+| [`worker.md`](pi-extensions/worker.md) | Common instructions for managed workers, including workers with no selected role. |
+| [`delegation/SKILL.md`](../../skills/delegation/SKILL.md) | Guidance for assigning, coordinating, and handing off joint work. |
+| Role templates above | Shared role questions and role-specific judgment. |
 
 A bounded-helper caller retains its technical task and follows the common procedure.
 
@@ -355,11 +358,13 @@ Run probes through `dev/test-environment`, using a private agent directory and a
 Use the configured subagent package's actual template loader and process launcher, not a separate frontmatter parser.
 Check that:
 
-- The loader discovers the template and advertises its caller hint.
+- The loader discovers the template and advertises any shared questions and caller-only hint.
 - Model and thinking settings inherit from the parent unless the template intentionally overrides them.
 - The launched tool allowlist matches the template; all advertised templates expose subagent management without expanding assignment authority.
 - A native builder or QA model-issued spawn reaches a Luna helper and returns its result to that caller.
-- The child receives the template instructions and minimal caller input without the caller restating them.
+- The caller and child see the same shared questions; caller-only hints stay out of the child's assignment.
+- When a template has shared questions, the child sees the assignment first, then the questions and role instructions.
+- Generic and named workers receive the common worker instructions without an unconditional delegation-skill read.
 - Changing the template reaches the child without a matching caller edit.
 
 These checks establish configuration delivery, not model compliance or better task ranking.

@@ -80,6 +80,7 @@ export interface AgentDefinition {
   name: string;
   description?: string;
   hint?: string;
+  questions?: string;
   provider?: string;
   model?: string;
   thinking?: ThinkingLevel;
@@ -573,6 +574,7 @@ export function parseAgentDefinitionText(text: string, fallbackName: string): Ag
     name: attrs.name || fallbackName,
     description: attrs.description,
     hint: attrs.hint || attrs.caller_hint,
+    questions: attrs.questions?.trim() || undefined,
     provider: attrs.provider,
     model: attrs.model,
     thinking: isThinkingLevel(attrs.thinking) ? attrs.thinking : undefined,
@@ -609,6 +611,7 @@ export function getAgentDefinitionsDescription(): string {
     else if (definition.provider && definition.model) line += ` — model: ${definition.provider}/${definition.model}`;
     if (definition.thinking) line += ` — thinking: ${definition.thinking}`;
     if (definition.extensions?.length) line += ` — extensions: ${definition.extensions.join(", ")}`;
+    if (definition.questions) line += `\n  Role questions: ${definition.questions}`;
     return definition.hint ? `${line}\n  Caller hint: ${definition.hint}` : line;
   }).join("\n");
 }
@@ -1513,8 +1516,11 @@ export class AgentManager {
       targets.add(info.canonicalName);
       this.defaultWaitAllTargets.set(params.parentSessionId, targets);
       const promptParts = params.templatePromptPosition === "after"
-        ? [params.message, definition?.prompt]
-        : [definition?.prompt, params.message];
+        ? [params.message, definition?.prompt] // Direct skill input keeps its existing handoff.
+        : definition?.questions
+          // A leading slash in assignment text must not become a native input command.
+          ? [`Assignment:\n${params.message}`, `Role questions:\n${definition.questions}`, definition.prompt]
+          : [definition?.prompt, params.message];
       const prompt = promptParts.filter(Boolean).join("\n\n");
       try {
         await this.startLiveAgent(info, prompt, params.message);

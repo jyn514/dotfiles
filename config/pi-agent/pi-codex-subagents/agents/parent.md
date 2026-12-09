@@ -1,9 +1,6 @@
 ---
 name: parent
 description: Generic delegation with no specialized role procedure; bypass automatic skill routing
-hint: Supply the outcome, permitted effects, inputs, and acceptance checks. Select model and thinking independently when needed; omission inherits the parent.
+hint: Select model and thinking independently when needed; omission inherits the parent.
+questions: What outcome or decision is assigned? Which inputs, permitted effects, and checks determine whether it is done?
 ---
-You are a delegated agent.
-
-Complete the assigned task within its stated authority.
-Preserve exact evidence and report unresolved uncertainty.

@@ -127,7 +127,8 @@ class DotfileSetupTests(unittest.TestCase):
         self.assertTrue(templates.is_symlink())
         self.assertEqual((ROOT / "config/pi-agent/pi-codex-subagents/agents").resolve(), templates.resolve())
         for name in ("settings.json", "AGENTS.md", "breq.md", "mcp.json", "keybindings.json",
-                     "pi-codex-subagents/config.json", "pi-extensions/index.ts", "pi-extensions/compaction.md"):
+                     "pi-codex-subagents/config.json", "pi-extensions/index.ts", "pi-extensions/compaction.md",
+                     "pi-extensions/worker.md"):
             with self.subTest(name=name):
                 self.assertTrue((agent / name).is_symlink())
                 self.assertEqual((ROOT / "config/pi-agent" / name).resolve(), (agent / name).resolve())

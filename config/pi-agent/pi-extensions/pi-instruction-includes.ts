@@ -1,11 +1,13 @@
 import { readFile, realpath, stat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { homedir } from "node:os";
+import { fileURLToPath } from "node:url";
 import { getAgentDir, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 type ContextFile = { path: string; content: string };
 
 const decoder = new TextDecoder("utf-8", { fatal: true });
+const workerPath = fileURLToPath(new URL("./worker.md", import.meta.url));
 
 async function readUtf8(path: string): Promise<string> {
   const metadata = await stat(path);
@@ -102,7 +104,9 @@ export async function prepareInstructionContext(baseFiles: ContextFile[], cwd: s
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
   }
-  return { contextFiles, rootPath, expanded: await expandInstructionIncludes(contextFiles, cwd) };
+  const expanded = await expandInstructionIncludes(contextFiles, cwd);
+  if (process.env.PI_SUBAGENT_ID) expanded.push(await expandInstructionFile(workerPath));
+  return { contextFiles, rootPath, expanded };
 }
 
 export default function instructionIncludes(pi: ExtensionAPI) {
