@@ -41,7 +41,7 @@ const extensionDir = resolve(dirname(fileURLToPath(import.meta.url)), "../../con
 const extensionNames = ["current-date", "host-os", "pi-instruction-includes", "pi-web-search"];
 const sectionNames = ["current_date", "host_os", "instruction_includes", "web_search"];
 
-test("the default bundle sends fresh compaction headroom at the end of requests, not in session history", async (t) => {
+test("the default bundle replays the headroom snapshot and offers an updated estimate on demand", async (t) => {
   const { fauxToolCall } = await import(pathToFileURL(resolve(aiPackageDir, aiManifest.exports["."].import)).href);
   const root = await mkdtemp(join(tmpdir(), "pi-native-context-headroom-"));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -64,7 +64,15 @@ test("the default bundle sends fresh compaction headroom at the end of requests,
         },
         (context) => {
           requests.push(structuredClone(context));
+          return fauxAssistantMessage([fauxToolCall("context_headroom", {})], { stopReason: "toolUse" });
+        },
+        (context) => {
+          requests.push(structuredClone(context));
           return fauxAssistantMessage("offline answer");
+        },
+        (context) => {
+          requests.push(structuredClone(context));
+          return fauxAssistantMessage("offline follow-up");
         },
       ]);
       const settingsManager = SettingsManager.inMemory({
@@ -91,24 +99,38 @@ test("the default bundle sends fresh compaction headroom at the end of requests,
       t.after(() => session.dispose());
       assert.deepEqual(extensionsResult.errors, []);
       await session.prompt("Read the reference file.");
+      await session.prompt("Continue.");
 
       const status = /≈(\d+)k tokens until auto-compaction/;
-      assert.equal(requests.length, 2);
-      assert.ok(getSystemMessageText(requests[0].messages[0]).includes("Keep the original prompt."));
-      assert.deepEqual(requests[0].messages[0], requests[1].messages[0]);
+      assert.equal(requests.length, 4);
+      const [first, second, third, fourth] = requests.map(({ messages }) => messages);
+      assert.ok(getSystemMessageText(first[0]).includes("Keep the original prompt."));
+      const transcript = (messages) => JSON.parse(JSON.stringify(messages));
+      assert.deepEqual(transcript(second.slice(0, first.length)), transcript(first));
+      assert.deepEqual(transcript(third.slice(0, second.length)), transcript(second));
+      assert.deepEqual(transcript(fourth.slice(0, third.length)), transcript(third));
+      const snapshots = fourth.flatMap((message) =>
+        message.role === "system" && message.sections?.context_headroom ? [message.sections.context_headroom] : []);
+      const saved = session.sessionManager.getEntries().flatMap((entry) =>
+        entry.type === "message" && entry.message.role === "system" && entry.message.sections?.context_headroom
+          ? [entry.message.sections.context_headroom] : []);
+      assert.deepEqual(saved, snapshots);
+      const result = third.findLast((message) => message.role === "toolResult" && message.toolName === "context_headroom");
+      assert.ok(result);
+      const resultText = result.content.map((block) => block.text).join("");
       if (enabled) {
-        const amounts = requests.map(({ messages }) => {
-          const last = messages.at(-1);
-          assert.equal(last.role, "system");
-          assert.equal(messages.filter((message) => message.role === "system" && status.test(getSystemMessageText(message))).length, 1);
-          return Number(status.exec(getSystemMessageText(last))?.[1]);
-        });
-        assert.ok(amounts[0] > 35 && amounts[0] <= 45, `model override should set the threshold at 45k: ${amounts[0]}k shown`);
-        assert.ok(amounts[1] < amounts[0], "headroom updates after the tool result");
+        assert.equal(snapshots.length, 2);
+        assert.match(snapshots[0], /At turn start:/);
+        const snapshot = Number(status.exec(snapshots[0])?.[1]);
+        const fresh = Number(status.exec(resultText)?.[1]);
+        assert.ok(snapshot > 35 && snapshot <= 45, `model override should set the threshold at 45k: ${snapshot}k shown`);
+        assert.ok(fresh > 0 && fresh < snapshot, `fresh result should account for the read: ${fresh}k vs ${snapshot}k`);
+        const followUp = Number(status.exec(snapshots[1])?.[1]);
+        assert.ok(followUp > 0 && followUp < snapshot, `next turn should have a new snapshot: ${followUp}k vs ${snapshot}k`);
       } else {
-        assert.ok(requests.every(({ messages }) => messages.at(-1).role !== "system"));
+        assert.deepEqual(snapshots, []);
+        assert.equal(resultText, "Auto-compaction is disabled for this model.");
       }
-      assert.doesNotMatch(JSON.stringify(session.sessionManager.getEntries()), status);
     });
   }
 });
