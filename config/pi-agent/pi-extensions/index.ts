@@ -17,6 +17,7 @@ import lunaCompaction from "./luna-compaction.ts";
 import notifyWhenSettled from "./pi-notify.ts";
 import openRouterOutputCap from "./openrouter-output-cap.ts";
 import promptHistorySearch from "./prompt-history-search.ts";
+import responsesPrefixDebug from "./responses-prefix-debug.ts";
 import runtimeIdentity from "./runtime-identity.ts";
 import sessionTitle from "./session-title.ts";
 import sessionHandoff from "./session-handoff.ts";
@@ -31,6 +32,7 @@ import validateSkill from "./validate-skill.ts";
 import webSearch from "./pi-web-search.ts";
 
 export default function dotfilesExtensions(pi: ExtensionAPI) {
+  const registerLatePrefixObservers = responsesPrefixDebug(pi);
   transportDiagnostics(pi);
   askUser(pi);
   contextBreakdown(pi);
@@ -61,4 +63,5 @@ export default function dotfilesExtensions(pi: ExtensionAPI) {
   validateSkill(pi);
   webSearch(pi);
   openRouterOutputCap(pi);
+  registerLatePrefixObservers();
 }
