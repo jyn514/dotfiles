@@ -173,6 +173,15 @@ Use the stable change ID, not a nearby `@-`, as the squash target. Let descendan
 
 If a mutating command fails or is interrupted, inspect `jj status`, `jj log`, and operation state before retrying. Do not restore files or undo operations on assumption.
 
+### Reuse an earlier resolution
+
+If a known resolved candidate covers much of the same stack, compare its patches and commit order with the intended stack before resolving the same conflicts again.
+Check what changed from its base to the new destination.
+For example, an earlier candidate may lack a later auth test fix that waits for a lock before cancelling.
+It may also put private commits below the public tip instead of above it.
+Reuse the verified resolutions where their assumptions still hold, compose the missing changes, and restore the intended order.
+Follow [jj-workflow](../jj-workflow/SKILL.md#select-the-affected-history) to choose an isolated history operation, then validate the replacement stack on its intended base.
+
 ## Validate
 
 Conflict status and reviewed marker scans check for remaining conflicts; semantic review establishes what the composed code now does.
@@ -201,14 +210,19 @@ Before completion, verify:
 - generated files were restored or regenerated from their authoritative source;
 - type checks and tests pass, or unrelated baseline failures are recorded precisely.
 
-A resolution is complete only when the resulting file is semantically reviewed, the exact change has received the resolution, descendants have been checked, and validation evidence covers every affected path.
+A resolution is complete only when the resulting file is semantically reviewed, the intended change or its validated replacement contains the resolution, descendants have been checked, and validation evidence covers every affected path.
 
 ## Update the live checkout
 
 After validating the candidate, check the live checkout for edits made during the work.
 Preserve those edits when integrating the candidate; if they change the validated result, compose and validate the new result in isolation first.
-Update the live checkout only to the validated result, then verify its revision, conflict status, and affected configuration.
 Do not expose intermediate conflicts or invalid configuration through a rebase, squash, or stale-workspace update.
+Update the live checkout only to the validated result, then verify its revision, conflict status, and affected configuration.
+
+If the live checkout is meant to run, smoke-test its normal entrypoint there.
+A revision update can leave dependencies, generated data, or build outputs stale.
+If it does, refresh the stale artifacts through the project's documented workflow before the smoke test.
+If you cannot refresh or test the live checkout, report that its readiness is unverified even if the candidate passed.
 
 ## Review
 
