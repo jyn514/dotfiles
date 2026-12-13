@@ -1,3 +1,4 @@
+// Load explicitly with pi -e ./config/pi-agent/pi-extensions/responses-prefix-debug.ts.
 // /responses-prefix-debug watches OpenAI Responses for a prefix mismatch on fresh reasoning.
 // Arms on OpenAI Responses session start and reload. Stops after the first matching rejection.
 // Use /responses-prefix-debug off to cancel, or run it without arguments to re-arm.
@@ -316,8 +317,13 @@ function compare(previous: Exchange, current: Exchange, ctx: ExtensionContext) {
   };
 }
 
-// Register early observers first. The returned function adds late observers after other bundle hooks.
-export default function responsesPrefixDebug(pi: ExtensionAPI): () => void {
+// Explicit loading registers both observers together; other extensions may run before or after them.
+export default function responsesPrefixDebug(pi: ExtensionAPI): void {
+  const registerLateObservers = registerPrefixObservers(pi);
+  registerLateObservers();
+}
+
+function registerPrefixObservers(pi: ExtensionAPI): () => void {
   let capture: { previous?: Exchange; current?: Exchange; pending: Projection } | undefined;
   let stopHttp: (() => void) | undefined;
   const httpBodies = new Map<string, Buffer>();
