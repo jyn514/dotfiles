@@ -1,5 +1,5 @@
 import { type ExtensionAPI, type ExtensionContext, getMarkdownTheme } from "@earendil-works/pi-coding-agent";
-import { Markdown } from "@earendil-works/pi-tui";
+import { Box, Markdown, MouseRegion, TruncatedText } from "@earendil-works/pi-tui";
 import {
   addWebSearchToPayload,
   appendWebSearchSources,
@@ -46,8 +46,32 @@ export default function webSearch(pi: ExtensionAPI) {
     return (messageId ? savedLinks.get(messageId)?.get(markdown) : liveLinks.get(markdown)) ?? markdown;
   }, { messageTypes: ["assistant"] });
 
-  pi.registerEntryRenderer<WebSearchDisplay>(DISPLAY_ENTRY, (entry, { outputPadY }) => {
-    if (entry.data?.footer) return new Markdown(entry.data.footer, 1, outputPadY, getMarkdownTheme());
+  pi.registerEntryRenderer<WebSearchDisplay>(DISPLAY_ENTRY, (entry, { expanded, keyText }, theme) => {
+    if (!entry.data?.footer) return;
+    const details = entry.data.footer.replace(/^Web activity:\n/, "");
+    const panel = new Box(1, 0);
+    let open = expanded;
+
+    function update() {
+      panel.clear();
+      const title = theme.fg("accent", `${open ? "▾" : "▸"} Web activity`);
+      const expandKey = open ? "" : keyText("app.tools.expand");
+      const heading = expandKey ? `${title}${theme.fg("dim", ` · ${expandKey} to expand`)}` : title;
+      panel.addChild(new MouseRegion(new TruncatedText(heading), (event) => {
+        if (event.type !== "click" || event.button !== "left") return;
+        open = !open;
+        update();
+        return { handled: true };
+      }));
+      if (open) {
+        panel.addChild(new Markdown(details, 0, 0, getMarkdownTheme(), {
+          color: (text) => theme.fg("dim", text),
+        }));
+      }
+    }
+
+    update();
+    return panel;
   });
 
   function clearWidget(ctx: ExtensionContext) {

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
+import { stripVTControlCharacters } from "node:util";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test from "node:test";
@@ -36,7 +37,7 @@ const baseUrl = "http://pi-native-web-search.invalid/v1";
 const marker = "\uE200cite\uE202turn1search0\uE201";
 const source = { type: "url_citation", url: "https://example.invalid/native-(source)", title: "Offline [source]",
   start_index: 18, end_index: 18 + marker.length };
-const { Markdown } = await import(pathToFileURL(installedRequire.resolve("@earendil-works/pi-tui")).href);
+const { Markdown, visibleWidth } = await import(pathToFileURL(installedRequire.resolve("@earendil-works/pi-tui")).href);
 const markdownTheme = Object.fromEntries([
   "heading", "link", "linkUrl", "code", "codeBlock", "codeBlockBorder", "quote", "quoteBorder",
   "hr", "listBullet", "bold", "italic", "strikethrough", "underline",
@@ -240,9 +241,40 @@ test("native search citations and activity survive storage, reload, and request 
   assert.equal(reopenedMarkdown, liveMarkdown);
   initTheme("dark", false);
   const renderEntry = reopenedExtension.entryRenderers.get("web-search-display");
-  const activityLines = renderEntry(savedActivity, { outputPadY: 0 }).render(120).join("\n");
-  assert.match(activityLines, /Web activity:/);
-  assert.match(activityLines, /completed/);
+  const dim = "\x1b[2m";
+  const accent = "\x1b[36m";
+  const testTheme = { fg: (color, text) => `${color === "dim" ? dim : accent}${text}\x1b[0m` };
+  const panel = (expanded) => renderEntry(savedActivity, {
+    expanded, outputPadY: 0, keyText: (key) => {
+      assert.equal(key, "app.tools.expand");
+      return "alt+o";
+    },
+  }, testTheme);
+  const clickable = panel(false);
+  const collapsed = clickable.render(80);
+  assert.equal(collapsed.length, 1);
+  assert.match(collapsed[0], /\x1b\[36m▸ Web activity/);
+  assert.equal(stripVTControlCharacters(collapsed[0]).trim(), "▸ Web activity · alt+o to expand");
+  const narrow = clickable.render(24);
+  assert.equal(narrow.length, 1);
+  assert.ok(visibleWidth(narrow[0]) <= 24);
+  const keyboardExpanded = panel(true).render(80);
+  const click = {
+    type: "click", button: "left", x: 2, y: 0, screenX: 2, screenY: 0,
+    width: 80, height: 1, ctrl: false, alt: false, shift: false,
+  };
+  assert.equal(clickable.handleMouse({ ...click, button: "right" }), undefined);
+  assert.ok(clickable.handleMouse(click));
+  assert.deepEqual(clickable.render(80), keyboardExpanded);
+  assert.equal(clickable.handleMouse({ ...click, y: 1, height: keyboardExpanded.length }), undefined);
+  assert.ok(clickable.handleMouse({ ...click, height: keyboardExpanded.length }));
+  assert.deepEqual(clickable.render(80), collapsed);
+  const activityLines = keyboardExpanded.join("\n");
+  assert.match(activityLines, /\x1b\[2m/);
+  const activityText = stripVTControlCharacters(activityLines);
+  assert.ok(activityText.includes(source.url));
+  assert.match(activityText, /completed/);
+  assert.doesNotMatch(activityText, /to expand/);
   await session.prompt("Answer without sources this time.");
   await session.setModel(modelRuntime.getModel("offline-search-unsupported", "fixture"));
   await session.prompt("Search is unsupported here.");
