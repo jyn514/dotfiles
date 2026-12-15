@@ -18,10 +18,9 @@ It retains the unencrypted backup unless the final confirmation reads `y` succes
 On Arch, global package setup installs `kernel-modules-hook` to preserve the running kernel's modules across upgrades.
 `./setup sudo` (also included in `./setup all`) enables cleanup of old modules on future boots.
 On Arch, it also installs age YubiKey tooling and enables `pcscd.socket` for on-demand smart-card access.
-On Linux, `./setup sudo` also creates the `browser` system group without creating an account or changing login-group memberships.
-For private Glide profiles and passwordless desktop/CLI launch, run `./setup private-desktop` as your ordinary user.
-It prepares a complete block of direct commands to review and paste into Fish; it does not run sudo or move profiles itself.
-See [browser setup](tools/proc-hardening/README.md#prepare-and-install-launch-services) for prerequisites and migration.
+For protected Glide profiles and desktop/CLI launch, first [install the shared proc read guard](tools/proc-hardening/README.md#install).
+[Enroll each desktop account](tools/proc-hardening/README.md#prepare-and-install-launch-services) with `./setup private-desktop`.
+It prepares commands to review and paste into Fish; it does not run sudo or move profiles itself.
 If the proc read guard prevents native Steam from opening its UI, see [Steam setup](tools/proc-hardening/README.md#native-steam-launch).
 
 ### User services

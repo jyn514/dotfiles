@@ -173,22 +173,6 @@ setup_pcscd() {
 	fi
 }
 
-setup_browser_group() {
-	if [ "$(uname -s)" != Linux ]; then
-		return
-	fi
-
-	if getent group browser >/dev/null; then
-		return
-	else
-		browser_lookup_status=$?
-		if [ "$browser_lookup_status" != 2 ]; then
-			return "$browser_lookup_status"
-		fi
-	fi
-	groupadd --system browser
-}
-
 reload_systemd_after_globals() {
 	if exists systemctl; then
 		systemctl daemon-reload
@@ -333,7 +317,6 @@ main() {
 		systemctl daemon-reload
 		systemctl enable linux-modules-cleanup.service
 	fi
-	setup_browser_group
 	install_security
 	install_device
 	set +x

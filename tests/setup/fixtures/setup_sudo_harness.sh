@@ -71,56 +71,33 @@ fi
 
 if [ "$mode" = install-tailscale-ssh ]; then
 	copy_globals() { record copy_globals "$@"; }
+	# Called from the sourced installer.
+	# shellcheck disable=SC2317
 	reload_systemd_after_globals() { record reload_systemd_after_globals; }
 	setup_tailscale_ssh() { record setup_tailscale_ssh; }
 	install_tailscale_ssh
 	exit "$?"
 fi
 
-if [ "$mode" = browser ] || [ "$mode" = browser-main ]; then
-	browser_group_present=${FIXTURE_BROWSER_GROUP_PRESENT:-0}
-	uname() { printf '%s\n' "${FIXTURE_BROWSER_OS:-Linux}"; }
-	getent() {
-		[ "$1" = group ] && [ "$2" = browser ] || return 99
-		if [ -n "${FIXTURE_BROWSER_LOOKUP_FAILURE:-}" ]; then
-			return "$FIXTURE_BROWSER_LOOKUP_FAILURE"
-		fi
-		[ "$browser_group_present" = 1 ] || return 2
-		printf 'browser:x:4321:existing-member\n'
-	}
-	groupadd() {
-		record groupadd "$@"
-		if [ -n "${FIXTURE_BROWSER_GROUPADD_FAILURE:-}" ]; then return 19; fi
-		browser_group_present=1
-	}
-	# Guard account and file mutations even if a regression adds them.
+# Tripwires for account and file mutations in the sourced installer.
+# shellcheck disable=SC2317
+if [ "$mode" = global-without-browser ]; then
+	groupadd() { record unexpected-groupadd "$@"; return 99; }
 	useradd() { record unexpected-useradd "$@"; return 99; }
 	usermod() { record unexpected-usermod "$@"; return 99; }
 	chmod() { record unexpected-chmod "$@"; return 99; }
 	chown() { record unexpected-chown "$@"; return 99; }
-	if [ "${FIXTURE_CHECK_TRIPWIRES:-0}" = 1 ]; then
-		useradd test || :
-		usermod test || :
-		chmod test || :
-		chown test || :
-		exit
-	fi
-	if [ "$mode" = browser-main ]; then
-		# Exercise main's registration without running unrelated host setup.
-		exists() { return 1; }
-		install_security() { :; }
-		install_device() { :; }
-		copy_globals() { :; }
-		reload_systemd_after_globals() { :; }
-		setup_tailscale_ssh() { :; }
-		setup_pcscd() { :; }
-		remove_unwanted() { :; }
-		encrypt() { :; }
-		main
-	else
-		setup_browser_group
-		if [ "${FIXTURE_BROWSER_REPEAT:-0}" = 1 ]; then setup_browser_group; fi
-	fi
+	# Exercise main's registration without running unrelated host setup.
+	exists() { return 1; }
+	install_security() { :; }
+	install_device() { :; }
+	copy_globals() { :; }
+	reload_systemd_after_globals() { :; }
+	setup_tailscale_ssh() { :; }
+	setup_pcscd() { :; }
+	remove_unwanted() { :; }
+	encrypt() { :; }
+	main
 	exit "$?"
 fi
 

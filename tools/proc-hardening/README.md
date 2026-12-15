@@ -36,69 +36,74 @@ Arch global setup now tracks the extra packages `bpf` and `libbpf`.
 The running kernel also needs BTF at `/sys/kernel/btf/vmlinux`, the `bpf` LSM,
 and `kernel.yama.ptrace_scope=1`.
 
-From the dotfiles checkout:
+Create the root-owned account list before installing:
 
 ```sh
-./setup proc-hardening
+sudo install -d -o root -g root -m 0755 /etc/proc-read-guard
+sudoedit /etc/proc-read-guard/users
 ```
 
-The installer builds the CO-RE object as the invoking user, snapshots the
-loader and unit bytes, streams them through root-owned `/usr/bin/install`, and
-enables the current uid as a want of `systemd-user-sessions.service`.
-It starts the instance immediately.
-Later installs use `ExecReload=` to attach a replacement before atomically
-replacing the stable pin.
-The old rule stays attached until the replacement is published; a failed reload
-keeps the old protection.
+List one existing non-root username per line.
+Blank lines and lines beginning with `#` are ignored.
+The file must list at least one account and must not be writable by group or others.
+The installer does not change it.
+
+From a trusted dotfiles checkout, run `./setup proc-hardening` without sudo.
+The installer builds the CO-RE object as the invoking user, then streams the loader, manager, and unit bytes through root-owned `/usr/bin/install`.
+It enables and starts one `proc-read-guard.service` before user logins.
+The service resolves the list to numeric UIDs and loads a separate rule for each.
+
+If the old `proc-read-guard@UID.service` units are installed, transition manually before installing the shared service.
+Close the private apps, stop and disable their old launch sockets, and stop and disable all old guard instances.
+Confirm the old UID pins are gone, remove the old `proc-read-guard@.service` file from `/etc/systemd/system`, and run `sudo systemctl daemon-reload`.
+The shared installer refuses to proceed while the old template remains installed.
+Re-enroll any old private launchers against the new service.
+For Glide, rename the entire old `/var/lib/glide-private` directory to a protected sibling, retaining its owner and mode.
+Remove the obsolete home symlink, then enroll the account to create the new UID-specific storage and symlink.
+Before launching Glide, replace the new empty `profiles` directory with the saved profile tree, keeping the tree's owner and contents.
+Keep both launch paths quiescent until the move is complete; never widen traversal permissions on the old directory.
 
 ## Verify and operate
 
-The probe creates one target process, then compares a parent read with a sibling
-read.
-Before installation, both reads should succeed.
-After installation, the parent should still succeed and the sibling should fail.
+In each protected login, check that a parent can still read its child while an unrelated sibling cannot.
 
 ```sh
 python3 tools/proc-hardening/probe.py --expect protected
 sudo /usr/local/libexec/proc-read-guard status "$(id -u)"
-systemctl status "proc-read-guard@$(id -u).service"
+systemctl status proc-read-guard.service
 ```
 
-`status` reopens the pinned link and verifies that it is the current expected
-LSM program for that uid before treating it as healthy.
-`unload` verifies the stable program identity and protected uid before removing
-it, so it can still clean up an older compatible pin after the map layout grows.
-`status` also reports and validates the configured trusted-reader gid.
-After creating or changing the `onepassword` group, reload the unit to resolve
-its current gid; an already-loaded rule keeps its previous configuration until
-reloaded or restarted.
+The loader's `status UID` verifies the pinned program and group configuration for that UID.
+An active service alone does not establish that a particular UID is protected.
+The guard remains fail-open for ordinary login if startup fails; private launch services still require a healthy guard for their own UID.
 
-Stopping the guard also stops Glide and 1Password instances launched through
-the private desktop services below.
-Do not stop/restart it to recover from a failed reload: the old rule stays active.
-After correcting the reload failure, retry with `systemctl reload`.
+To add an account, edit the list and run `sudo systemctl reload proc-read-guard.service`.
+Use reload after changing a trusted group, too.
+A failed reload does not detach an existing guard.
+Fix the reported problem and retry the reload; don't stop the whole service to recover a single failed update.
 
-To deliberately remove the guard:
+Removing an account requires a deliberate stop and start.
+Close the protected apps and stop their launch sockets first, so a connection cannot start the guard again mid-operation.
+Let any running reload finish before stopping the guard.
+Check the journal and confirm the removed UID's pin is gone before editing the list and starting the guard again.
+Restart only the sockets for accounts that should still use the private launchers.
+If a failed start or stop leaves tracked pins, keep the unit and launch sockets stopped and use `sudo /usr/local/libexec/proc-read-guard-manager stop` to retry cleanup.
+Stop and disable the guard instead of starting it with an empty list.
+Before deleting an enrolled Unix account, retire its UID-specific socket units and keep or remove its protected profile data deliberately; a future account may reuse the UID.
 
-```sh
-sudo systemctl stop "proc-read-guard@$(id -u).service"
-python3 tools/proc-hardening/probe.py --expect baseline
-```
-
-Starting or reloading the unit reapplies the rule.
-The service is fail-open at boot: if loading fails, user sessions still start
-and the unit remains failed for inspection.
+Before or after removing protection, `probe.py --expect baseline` checks that the sibling read is allowed again.
 
 ## Browser cookies and desktop launch
 
 On Linux, [`desktop.py`](desktop.py) extends the guard with private Glide profile storage.
-Glide keeps the desktop user's uid and primary gid, and receives supplementary group `browser`.
+Glide keeps the desktop user's UID and primary GID, and receives only its own profile-access group `glide-private-UID` as a new supplementary group.
 1Password desktop keeps the same uid and primary gid, and receives supplementary group `onepassword`.
 Do not add either group to the user's account or login session.
 The existing `onepassword` group exemption lets the desktop app verify the browser without `CAP_SYS_PTRACE`.
 
-Store the complete native Glide registry tree at `/var/lib/glide-private/profiles`.
-Its parent `/var/lib/glide-private` must belong to `root:browser` with mode `0710`.
+Store the complete native Glide registry tree at `/var/lib/glide-private/UID/profiles`.
+The parent `/var/lib/glide-private/UID` belongs to `root:glide-private-UID` with mode `0710`.
+Each Glide service can traverse only its own protected parent; the ordinary login cannot traverse it at all.
 The inner tree stays owned by the desktop user.
 Link `~/.config/glide/glide` to that tree, retaining the surrounding Glide TypeScript configuration and the normal HOME.
 Migrate every registered profile and installation default, and move old readable cookie copies under protected storage too.
@@ -113,11 +118,12 @@ The worker parses one bounded request containing arguments, the working director
 It receives the caller's standard streams, starts a fixed native executable, and waits for its exit.
 The caller receives the app's exit status; disconnecting the caller leaves the app running.
 The browser's process ancestry goes through the system service, not the requesting program.
-The services require `proc-read-guard@UID.service`.
+Each service depends on `proc-read-guard.service` and verifies the guard for its own UID before starting the app.
 
 The wrappers [`glide-bin`](../../bin/glide-bin) and [`1password`](../../bin/1password) use the installed client and worker protocol together.
-Before `/usr/local/libexec/dotfiles-private-desktop` is installed, they forward to the ordinary native executables.
-After installation, a missing socket is an error, not a fallback to an ungrouped process.
+The installed socket unit for that UID records enrollment.
+Without it, the wrapper runs the native app.
+Once enrolled, a missing worker or live socket is an error; the wrapper does not fall back to an unprotected launch.
 Glide arguments pass through unchanged.
 1Password accepts only `--silent` and `onepassword:` / `onepassword8:` URLs: Electron debugging switches can execute commands with its trusted group.
 On Wayland the worker supplies 1Password's `--ozone-platform=wayland` option.
@@ -129,28 +135,34 @@ This arrangement protects profile files and guarded process reads, not against d
 
 ### Prepare and install launch services
 
-Install the native Glide and 1Password packages first, including 1Password's vendor-managed `onepassword` group.
-The [guard build and kernel prerequisites](#install) apply too.
-From the dotfiles checkout, as the desktop user:
+Install the native Glide and 1Password packages, including 1Password's vendor-managed `onepassword` group, before loading the guard.
+[Install the shared guard](#install) once, then add every intended desktop account to its user list and verify the corresponding rules are active.
+Neither the account nor its login session should directly hold the profile-access or `onepassword` groups.
 
-```sh
-./setup private-desktop
+From the trusted dotfiles checkout, run `./setup private-desktop` for your account or `./setup private-desktop --owner USER` from an administrator's ordinary account to enroll another user.
+The command prepares the worker, the selected UID's units, and an `install.fish` block under `target/private-desktop-*/`.
+Review and paste the block into Fish; do not run the file with sudo.
+It checks that the selected UID is protected before enabling launch sockets.
+Run enrollment from the same trusted version of the repository for each account: the worker is shared even though the services and profile directories are separate.
+
+When enrolling yourself, close Glide and quit 1Password before running the block.
+It moves a normal `~/.config/glide/glide` registry into the UID-specific storage and links it from your home.
+Profile contents and registry files stay unchanged; an empty registry lets Glide initialize its own first profile.
+External registered profiles, unexpected symlinks, and changes to the registry after preparation stop the move.
+Rerunning on an already enrolled account leaves its profile in place.
+If an operation fails, inspect the partial state before retrying.
+
+With `--owner USER` for a different account, the admin provisions storage and sockets without touching that user's home.
+If the account has an existing profile, arrange to move it manually while Glide is closed; do not overwrite it or adopt an empty profile by mistake.
+For a fresh account, finish from that user's login with Fish and a readable dotfiles checkout:
+
+```fish
+mkdir -p ~/.config/glide
+ln -sT /var/lib/glide-private/(id -u)/profiles ~/.config/glide/glide
+python3 libexec/setup/setup_mimetypes.py --private-desktop-only
 ```
 
-This builds the guard without privilege and prepares the worker, four units, and an `install.fish` command block under `target/private-desktop-*/`.
-The command prints the exact file to review and paste into Fish; do not sudo or blindly execute that file.
-Every privileged command names `sudo -u root` and a native operation directly.
-The block creates only the `browser` group, installs the guard and launch services, and refreshes both desktop entries.
-UID, primary GID, and HOME come from the invoking account, not this workstation's values.
-Neither the current session nor the account's persistent groups may contain `browser` or `onepassword`.
-
-For initial migration, close every Glide instance and quit 1Password before pasting the block.
-It moves the complete `~/.config/glide/glide` tree into protected storage and leaves a symlink at its original path.
-Profile contents and registry files stay unchanged; an empty installation lets Glide create its own first profile.
-External registered profiles, unexpected registry symlinks, and partial installations stop preparation for inspection instead of being rewritten or merged.
-Registry changes between preparation and migration stop the command block before the move.
-Rerunning setup on an already managed installation prepares updates without moving profiles again.
-If any migration operation fails, inspect the state before retrying; do not rerun the block blindly.
+The new account doesn't need sudo.
 
 Refresh only the two application launchers without changing MIME defaults:
 
@@ -181,7 +193,7 @@ dev/pytest tools/proc-hardening/tests/desktop_test.py tools/proc-hardening/tests
 An existing `browser` account and `/var/lib/browser` may still own protected rollback profiles.
 The new launch path does not use that account; setup leaves the account and its files alone.
 Retire that data only after deciding it is no longer needed.
-Keep the `browser` group when retiring the account: the active supplementary-group services and profile storage still use it.
+Keep any older profile data behind its original group until it has been deliberately moved or retired.
 
 ## Native Steam launch
 
@@ -197,7 +209,8 @@ The launcher and Steam's game launch settings are available to the desktop
 user, so this group is not a way to identify trusted binaries or to keep other
 same-UID code out of the Steam group.
 
-Install native Steam first. From the dotfiles checkout, as the desktop user:
+Install native Steam first and [enroll the account in the shared guard](#install).
+From the dotfiles checkout, as the desktop user:
 
 ```sh
 ./setup private-desktop --steam
@@ -232,7 +245,7 @@ from `/etc/systemd/system/` and run `systemctl daemon-reload`.
 Remove the generated `steam.desktop` override from your user applications
 directory to restore the native entry.
 To remove the `/proc` exception too, delete the dedicated `steam` group once no
-processes hold it, then reload `proc-read-guard@UID.service` without stopping it.
+processes hold it, then reload `proc-read-guard.service` without stopping it.
 
 ## Policy tests
 

@@ -198,30 +198,33 @@ It leaves `PTRACE_TRACEME` unchanged, so `gdb ./prog` and `strace ./prog` still 
 
 This rule has no per-launch state, so it does not need a daemon or writable policy map.
 A concrete implementation uses `proc-read-guard.bpf.c` for the CO-RE program, a generated libbpf skeleton, and a tiny C loader in `proc-read-guard.c`.
-The loader owns only load, in-place update, pin, unpin, and health output.
-systemd owns lifecycle.
-The setup path builds as the invoking user, snapshots the loader and unit bytes, and streams those bytes through root-owned `/usr/bin/install`; it does not re-execute checkout Python as root.
-That removes post-elevation checkout races, but it does not make an already-compromised uid a trusted build source before those bytes are snapshotted.
-A root-owned `proc-read-guard@UID.service` oneshot loads one program instance for one uid, pins the attached link at `/sys/fs/bpf/proc-read-guard/UID/link`, and exits.
-The loader resolves `%i` as the numeric uid and writes it into BPF `.rodata` before load.
+The loader owns only load, replacement, pin, unpin, and health output for an individual UID.
+The setup path builds as the invoking user, then streams snapshots of the loader, manager, and unit through root-owned `/usr/bin/install`.
+It does not run checkout code as root by path.
+Snapshotting does not make an already-compromised UID a trusted build source.
+One root-owned `proc-read-guard.service` reads `/etc/proc-read-guard/users` through its manager.
+The manager resolves the account list and calls the loader for each UID.
+The loader writes that UID into BPF `.rodata` and pins the attached link at `/sys/fs/bpf/proc-read-guard/UID/link`.
 It also resolves the `onepassword` and `steam` groups and stores their numeric gids in `.rodata`.
 If a group is absent or lookup fails, its exemption is disabled; lookup errors produce a warning while the ordinary guard remains available.
 The invalid kernel gid value disables the exemption, so gid zero remains distinguishable from a disabled configuration.
 Changing the group requires a reload to update an already-loaded rule.
 The loader refuses to attach unless `/proc/sys/kernel/yama/ptrace_scope` is `1`.
 Changing that sysctl after load is unsupported because it weakens attach-class protection that this program intentionally leaves to Yama.
-`ExecStop` reopens and unpins that link, which detaches the program when the last reference disappears.
-When `load` sees an existing pin, it reopens that link, verifies the stable program identity and protected uid, loads the replacement program, and swaps the link with `BPF_LINK_UPDATE`.
-That keeps the old rule attached unless the new program is ready.
+The manager tracks the UIDs it manages independently of the current users file so stop can unload those pins even if an administrator has edited the list.
+When `load` sees an existing pin, it verifies the stable program identity and protected UID.
+It attaches and pins a replacement, then renames that pin over the old one before releasing the old link.
+That keeps protection active while replacing a rule.
 `status` verifies the current program name, program type, program tag, exact rodata map shape, protected uid, and configured group gids.
 `unload` verifies the stable program identity, a compatible rodata prefix, and protected uid, but does not require the current build to load successfully first.
 The stable recovery contract is one `.rodata` array map whose first field remains `protected_uid`; later fields and unrelated maps may be added without making old pins impossible to remove.
-Multiple protected users use multiple service instances.
-The unit uses `RemainAfterExit=yes`, so systemd keeps it active after the loader exits, runs `ExecReload` for in-place upgrades, and still runs `ExecStop` on stop.
-Each installed instance is enabled as a want of `systemd-user-sessions.service`.
-The unit orders before `systemd-user-sessions.service`, which removes `/run/nologin` and permits PAM logins.
-V1 is fail-open: if load or pin fails, the unit is failed and the login path stays available because the dependency is a want rather than a requirement.
-The service status and the negative sibling-read probe are the health check.
+The oneshot stays active after the manager exits.
+Reload can add UIDs or update their rules without detaching the previous rules first.
+Removing an account requires stopping the service after quiescing its app launch paths.
+The service is enabled as a want of `systemd-user-sessions.service` and starts before it removes `/run/nologin`.
+If the guard fails at boot, ordinary PAM login remains available.
+Private app services require the shared unit and verify the corresponding UID's pin before launch.
+Check the pin and run the negative sibling-read probe for each protected account.
 
 == Verification
 

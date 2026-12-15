@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Build and install the uid-scoped proc read guard."""
+"""Build and install the shared proc read guard using /etc/proc-read-guard/users."""
 
 import argparse
 import os
 from pathlib import Path
-import pwd
 import shlex
 import shutil
 import stat
@@ -16,12 +15,17 @@ SOURCE = Path(__file__).resolve().parent
 ROOT = SOURCE.parents[1]
 BUILD_DIR = ROOT / "target/proc-hardening"
 LOADER = BUILD_DIR / "proc-read-guard"
-UNIT_SOURCE = SOURCE / "proc-read-guard@.service"
+UNIT_NAME = "proc-read-guard.service"
+UNIT_SOURCE = SOURCE / UNIT_NAME
+MANAGER_SOURCE = SOURCE / "guard_manager.py"
 INSTALL_LOADER = Path("/usr/local/libexec/proc-read-guard")
-INSTALL_UNIT = Path("/etc/systemd/system/proc-read-guard@.service")
+INSTALL_MANAGER = Path("/usr/local/libexec/proc-read-guard-manager")
+INSTALL_UNIT = Path("/etc/systemd/system") / UNIT_NAME
+LEGACY_UNIT = INSTALL_UNIT.with_name("proc-read-guard@.service")
 LSM_LIST = Path("/sys/kernel/security/lsm")
 YAMA_PTRACE_SCOPE = Path("/proc/sys/kernel/yama/ptrace_scope")
 INSTALL_BIN = Path("/usr/bin/install")
+PYTHON_BIN = Path("/usr/bin/python3")
 SYSTEMCTL_BIN = Path("/usr/bin/systemctl")
 ELEVATORS = (Path("/usr/bin/sudo"), Path("/usr/bin/doas"))
 
@@ -111,39 +115,47 @@ def systemctl(elevator: Path, *args: str) -> None:
     elevated_command(elevator, SYSTEMCTL_BIN, *args)
 
 
-def install(owner: str, loader: bytes, unit_source: bytes) -> None:
-    account = pwd.getpwnam(owner)
-    if account.pw_uid == 0:
-        raise ValueError("proc-read-guard must protect an unprivileged user")
+def require_no_legacy_unit() -> None:
+    try:
+        LEGACY_UNIT.lstat()
+    except FileNotFoundError:
+        return
+    raise ValueError(f"legacy template still installed at {LEGACY_UNIT}; stop and disable "
+                     "its instances before removing the template and installing the shared service")
+
+
+def install(loader: bytes, manager_source: bytes, unit_source: bytes) -> None:
+    require_no_legacy_unit()
     elevator = find_elevator()
     require_trusted_executable(INSTALL_BIN)
+    require_trusted_executable(PYTHON_BIN)
     require_trusted_executable(SYSTEMCTL_BIN)
-    # Root only receives the already-read bytes below; it never reopens the
-    # user-writable checkout after the privilege boundary.
+    # Preflight the existing list with the same parser the service will use.
+    # Root receives the already-read script bytes, not a path in the checkout.
+    elevated_command(elevator, PYTHON_BIN, "-I", "-", "check-config", input_data=manager_source)
     publish(elevator, loader, INSTALL_LOADER, 0o755)
+    publish(elevator, manager_source, INSTALL_MANAGER, 0o755)
     publish(elevator, unit_source, INSTALL_UNIT, 0o644)
-    unit = f"proc-read-guard@{account.pw_uid}.service"
     systemctl(elevator, "daemon-reload")
-    systemctl(elevator, "enable", unit)
-    systemctl(elevator, "reload-or-restart", unit)
-    systemctl(elevator, "is-enabled", unit)
-    systemctl(elevator, "is-active", unit)
-    print(f"proc-read-guard: {unit} is active")
+    systemctl(elevator, "enable", UNIT_NAME)
+    # The unit supports reload: an active service must not unload its guards
+    # and stop running desktop apps merely because setup was rerun.
+    systemctl(elevator, "reload-or-restart", UNIT_NAME)
+    systemctl(elevator, "is-enabled", UNIT_NAME)
+    systemctl(elevator, "is-active", UNIT_NAME)
+    print(f"proc-read-guard: {UNIT_NAME} is active")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--owner",
-        default=os.environ.get("SUDO_USER") or pwd.getpwuid(os.getuid()).pw_name,
-    )
-    args = parser.parse_args()
+    parser.parse_args()
     if os.geteuid() == 0:
         raise ValueError("run ./setup proc-hardening without sudo")
     artifact = build()
     loader = read_regular_file(artifact, executable=True)
+    manager_source = read_regular_file(MANAGER_SOURCE)
     unit_source = read_regular_file(UNIT_SOURCE)
-    install(args.owner, loader, unit_source)
+    install(loader, manager_source, unit_source)
     return 0
 
 

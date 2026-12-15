@@ -29,6 +29,8 @@ INSTALLED = Path("/usr/local/libexec/dotfiles-private-desktop")
 STEAM_WORKER = Path("/usr/local/libexec/dotfiles-private-steam")
 SYSTEM_UNIT_DIR = Path("/etc/systemd/system")
 PRIVATE_STORAGE = Path("/var/lib/glide-private")
+GLIDE_GROUP_PREFIX = "glide-private-"
+ONEPASSWORD_GROUP = "onepassword"
 MAX_FRAME = 256 * 1024
 REQUEST_TIMEOUT = 10
 ENVIRONMENT = frozenset({
@@ -45,15 +47,17 @@ ENVIRONMENT = frozenset({
 @dataclass(frozen=True)
 class Application:
     executable: str
-    group: str
+    group: str | None  # None selects the account's private Glide group.
     arguments: tuple[str, ...] = ()
-    private_profiles: bool = False
     extra_environment: frozenset[str] = frozenset()
+
+    def group_for_uid(self, uid: int) -> str:
+        return self.group if self.group is not None else glide_group(uid)
 
 
 APPLICATIONS = {
-    "glide": Application("/opt/glide-browser-bin/glide-bin", "browser", private_profiles=True),
-    "onepassword": Application("/opt/1Password/1password", "onepassword"),
+    "glide": Application("/opt/glide-browser-bin/glide-bin", None),
+    "onepassword": Application("/opt/1Password/1password", ONEPASSWORD_GROUP),
     "steam": Application("/usr/bin/steam", "steam", extra_environment=frozenset({
         "XDG_CONFIG_HOME", "STEAM_RUNTIME", "STEAM_RUNTIME_LOGGER",
         "STEAM_RUNTIME_PREFER_HOST_LIBRARIES",
@@ -61,6 +65,15 @@ APPLICATIONS = {
 }
 DEFAULT_APPLICATIONS = ("glide", "onepassword")
 ENTRYPOINTS = {"glide-bin": "glide", "1password": "onepassword", "steam": "steam"}
+
+
+def glide_group(uid: int) -> str:
+    return f"{GLIDE_GROUP_PREFIX}{uid}"
+
+
+def glide_storage(uid: int, storage_root: Path | None = None) -> Path:
+    """Return the account's root-owned traversal directory, above `profiles`."""
+    return (PRIVATE_STORAGE if storage_root is None else storage_root) / str(uid)
 
 
 def socket_path(app: str, uid: int) -> Path:
@@ -147,13 +160,16 @@ def receive_stdio(connection: socket.socket) -> list[int]:
 
 
 def browser_or_password_group(gids: set[int]) -> str | None:
-    for name in DEFAULT_APPLICATIONS:
-        group = APPLICATIONS[name].group
+    # The old browser group can still grant access to retained profile data.
+    for name in ("browser", ONEPASSWORD_GROUP):
         try:
-            if grp.getgrnam(group).gr_gid in gids:
-                return group
+            if grp.getgrnam(name).gr_gid in gids:
+                return name
         except KeyError:
             pass
+    for group in grp.getgrall():
+        if group.gr_gid in gids and re.fullmatch(rf"{GLIDE_GROUP_PREFIX}[0-9]+", group.gr_name):
+            return group.gr_name
     return None
 
 
@@ -163,9 +179,10 @@ def check_identity(application: Application, account: pwd.struct_passwd) -> None
     if os.getresgid() != (account.pw_gid,) * 3:
         raise ValueError("worker primary gids must match the desktop user")
     groups = set(os.getgroups())
-    gid = grp.getgrnam(application.group).gr_gid
+    group = application.group_for_uid(account.pw_uid)
+    gid = grp.getgrnam(group).gr_gid
     if gid not in groups:
-        raise ValueError(f"worker is missing supplementary group {application.group}")
+        raise ValueError(f"worker is missing supplementary group {group}")
     if application.group == "steam":
         # systemd adds SupplementaryGroups to the login groups. Never run
         # Steam with browser storage access or the broad 1Password read rule.
@@ -214,16 +231,27 @@ def check_registered_profiles(registry: Path, storage: Path) -> None:
             raise ValueError(f"registered profile is outside protected storage: {profile}")
 
 
-def check_profiles(account: pwd.struct_passwd, group: str) -> None:
-    parent = PRIVATE_STORAGE.stat()
-    if (parent.st_uid, parent.st_gid, stat.S_IMODE(parent.st_mode)) != (
-        0, grp.getgrnam(group).gr_gid, 0o710
-    ) or PRIVATE_STORAGE.is_symlink():
-        raise ValueError(f"{PRIVATE_STORAGE} must be root:{group}, mode 0710")
+def check_profiles(account: pwd.struct_passwd) -> None:
+    uid = account.pw_uid
+    group = glide_group(uid)
+    storage = glide_storage(uid)
+    root = storage.parent.lstat()
+    if not stat.S_ISDIR(root.st_mode) or root.st_uid != 0 or root.st_mode & 0o022:
+        raise ValueError(f"{storage.parent} must be a root-owned directory writable only by root")
+    parent = storage.lstat()
+    if not stat.S_ISDIR(parent.st_mode) or (
+        parent.st_uid, parent.st_gid, stat.S_IMODE(parent.st_mode)
+    ) != (0, grp.getgrnam(group).gr_gid, 0o710):
+        raise ValueError(f"{storage} must be a root:{group} directory, mode 0710")
+    profiles = storage / "profiles"
+    info = profiles.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != uid:
+        raise ValueError(f"{profiles} must be a directory owned by uid {uid}")
     registry = Path(account.pw_dir) / ".config/glide/glide"
-    if registry.resolve(strict=True) != PRIVATE_STORAGE / "profiles":
-        raise ValueError(f"profile migration required: {registry} must link to {PRIVATE_STORAGE / 'profiles'}")
-    check_registered_profiles(registry, PRIVATE_STORAGE / "profiles")
+    if not registry.is_symlink() or registry.readlink() != profiles:
+        raise ValueError(f"{registry} must be a symlink directly to {profiles}")
+    # Inspect the configured tree, not a path delegated through the home link.
+    check_registered_profiles(profiles, profiles)
 
 
 def application_arguments(application: Application, argv: list[str], env: dict) -> list[str]:
@@ -275,8 +303,8 @@ def serve(connection: socket.socket, application: Application,
         request = parse_request(receive_frame(connection), application.extra_environment)
         if connection.recv(1):
             raise ValueError("unexpected data after request")
-        if application.private_profiles:
-            check_profiles(account, application.group)
+        if application.group is None:
+            check_profiles(account)
         env = child_environment(request, account)
         arguments = application_arguments(application, request["argv"], env)
         child = subprocess.Popen(
@@ -353,9 +381,10 @@ def render_units(uid: int, gid: int, apps: tuple[str, ...] = DEFAULT_APPLICATION
         )
         result[f"{unit}@.service"] = (
             f"[Unit]\nDescription=Private desktop launch ({name}, uid {uid})\n"
-            f"Requires=proc-read-guard@{uid}.service\nAfter=proc-read-guard@{uid}.service\n\n"
+            "BindsTo=proc-read-guard.service\nAfter=proc-read-guard.service\n\n"
             f"[Service]\nType=exec\nUser={uid}\nGroup={gid}\n"
-            f"SupplementaryGroups={application.group}\n"
+            f"SupplementaryGroups={application.group_for_uid(uid)}\n"
+            f"ExecStartPre=+/usr/local/libexec/proc-read-guard status {uid}\n"
             f"ExecStart=/usr/bin/python3 -I {installed_worker(name)} serve {name}\n"
             "StandardInput=socket\nStandardOutput=journal\nStandardError=journal\n"
         )
@@ -366,13 +395,12 @@ def main() -> int:
     entry = ENTRYPOINTS.get(Path(sys.argv[0]).name)
     if entry is not None:
         worker = installed_worker(entry)
-        if entry == "steam":
-            # The installed unit, not the live socket, records this account's
-            # opt-in. A stopped service must not launch ungrouped Steam.
-            marker = SYSTEM_UNIT_DIR / f"{unit_name(entry, os.getuid())}.socket"
-        else:
-            marker = worker
-        if not marker.exists():
+        # Only an absent unit means native launch. A stopped socket or an
+        # incomplete installation must not launch an opted-in app ungrouped.
+        marker = SYSTEM_UNIT_DIR / f"{unit_name(entry, os.getuid())}.socket"
+        try:
+            marker.lstat()
+        except FileNotFoundError:
             executable = APPLICATIONS[entry].executable
             os.execv(executable, [executable, *sys.argv[1:]])
         if entry == "glide":

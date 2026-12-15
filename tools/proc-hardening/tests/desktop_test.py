@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import pwd
 import socket
+import stat
 import struct
 import subprocess
 import sys
@@ -66,18 +67,35 @@ class RequestTests(unittest.TestCase):
     def test_steam_worker_rejects_inherited_browser_or_password_groups(self):
         steam = desktop.APPLICATIONS["steam"]
         account = pwd.struct_passwd(("desktop", "x", 4321, 8765, "", "/home/desktop", "/bin/fish"))
-        available = {name: grp.struct_group((name, "x", gid, []))
-                     for name, gid in (("steam", 2222), ("onepassword", 3333), ("browser", 4444))}
+        available = {name: grp.struct_group((name, "x", gid, [])) for name, gid in (
+            ("steam", 2222), ("onepassword", 3333), ("browser", 4444),
+            ("glide-private-4321", 4445), ("glide-private-4322", 4446),
+        )}
         with patch.object(desktop.os, "getresuid", return_value=(4321,) * 3), \
              patch.object(desktop.os, "getresgid", return_value=(8765,) * 3), \
              patch.object(desktop.grp, "getgrnam", side_effect=available.__getitem__), \
+             patch.object(desktop.grp, "getgrall", return_value=list(available.values())), \
              patch.object(desktop.os, "getgroups", return_value=[8765, 2222]):
             desktop.check_identity(steam, account)
-            for group in ("browser", "onepassword"):
+            for group in available.keys() - {"steam"}:
                 with self.subTest(group=group), \
                      patch.object(desktop.os, "getgroups", return_value=[8765, 2222, available[group].gr_gid]), \
                      self.assertRaisesRegex(ValueError, f"must not have group {group}"):
                     desktop.check_identity(steam, account)
+
+    def test_glide_worker_requires_its_own_supplementary_group(self):
+        account = pwd.struct_passwd(("desktop", "x", 4321, 8765, "", "/home/desktop", "/bin/fish"))
+        available = {name: grp.struct_group((name, "x", gid, [])) for name, gid in (
+            ("glide-private-4321", 4445), ("glide-private-4322", 4446),
+        )}
+        with patch.object(desktop.os, "getresuid", return_value=(4321,) * 3), \
+             patch.object(desktop.os, "getresgid", return_value=(8765,) * 3), \
+             patch.object(desktop.grp, "getgrnam", side_effect=available.__getitem__), \
+             patch.object(desktop.os, "getgroups", return_value=[8765, 4445]):
+            desktop.check_identity(desktop.APPLICATIONS["glide"], account)
+            with patch.object(desktop.os, "getgroups", return_value=[8765, 4446]), \
+                 self.assertRaisesRegex(ValueError, "missing supplementary group glide-private-4321"):
+                desktop.check_identity(desktop.APPLICATIONS["glide"], account)
 
     def test_onepassword_accepts_desktop_launches_but_rejects_executable_switches(self):
         app = desktop.APPLICATIONS["onepassword"]
@@ -126,77 +144,151 @@ class RequestTests(unittest.TestCase):
         packet = struct.pack("!I", len(data)) + data
         self.assertEqual(value, desktop.receive_frame(Fragments([bytes([byte]) for byte in packet])))
 
-    def test_path_wrapper_is_native_before_install_and_never_falls_back_after_install(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            installed = Path(temporary) / "installed"
-            with patch.object(desktop, "INSTALLED", installed), \
-                 patch.dict(desktop.os.environ, {}, clear=True), \
-                 patch.object(sys, "argv", ["glide-bin", "--new-window", "https://example.invalid"]), \
-                 patch.object(desktop.os, "execv", side_effect=SystemExit(0)) as native:
-                with self.assertRaises(SystemExit):
-                    desktop.main()
-                native.assert_called_once_with(desktop.APPLICATIONS["glide"].executable,
-                    [desktop.APPLICATIONS["glide"].executable, "--new-window", "https://example.invalid"])
-                native.reset_mock()
+    def test_wrappers_require_the_current_accounts_app_marker_for_opt_in(self):
+        for entrypoint, app, arg in (("glide-bin", "glide", "https://example.invalid"),
+                                      ("1password", "onepassword", "--silent"),
+                                      ("steam", "steam", "-silent")):
+            with self.subTest(app=app), tempfile.TemporaryDirectory() as temporary:
+                units = Path(temporary)
+                installed = units / "installed"
+                steam_worker = units / "steam-worker"
                 installed.touch()
-                with self.assertRaises(SystemExit):
-                    desktop.main()
-                native.assert_called_once_with("/usr/bin/python3", ["/usr/bin/python3", "-I", str(installed),
-                    "launch", "glide", "--", "--new-window", "https://example.invalid"])
-                self.assertEqual(os.path.abspath("glide-bin"), os.environ["MOZ_APP_LAUNCHER"])
-                os.environ.pop("MOZ_APP_LAUNCHER")
-                sys.argv = ["1password", "--silent"]
-                with self.assertRaises(SystemExit):
-                    desktop.main()
-                self.assertNotIn("MOZ_APP_LAUNCHER", os.environ)
+                steam_worker.touch()
+                (units / f"private-desktop-4322-{app}.socket").touch()
+                other_app = "steam" if app == "glide" else "glide"
+                (units / f"private-desktop-4321-{other_app}.socket").touch()
+                worker = steam_worker if app == "steam" else installed
+                with patch.object(desktop, "SYSTEM_UNIT_DIR", units), \
+                     patch.object(desktop, "INSTALLED", installed), \
+                     patch.object(desktop, "STEAM_WORKER", steam_worker), \
+                     patch.dict(desktop.os.environ, {}, clear=True), \
+                     patch.object(sys, "argv", [entrypoint, arg]), \
+                     patch.object(desktop.os, "getuid", return_value=4321), \
+                     patch.object(desktop.os, "execv", side_effect=SystemExit(0)) as execute:
+                    with self.assertRaises(SystemExit):
+                        desktop.main()
+                    executable = desktop.APPLICATIONS[app].executable
+                    execute.assert_called_once_with(executable, [executable, arg])
+                    execute.reset_mock()
+                    (units / f"private-desktop-4321-{app}.socket").touch()
+                    worker.unlink()
+                    # Even a failed client exec cannot retry the native app.
+                    execute.side_effect = FileNotFoundError
+                    with self.assertRaises(FileNotFoundError):
+                        desktop.main()
+                    execute.assert_called_once_with("/usr/bin/python3", ["/usr/bin/python3", "-I", str(worker),
+                        "launch", app, "--", arg])
+                    if app == "glide":
+                        self.assertEqual(os.path.abspath(entrypoint), os.environ["MOZ_APP_LAUNCHER"])
+                    else:
+                        self.assertNotIn("MOZ_APP_LAUNCHER", os.environ)
 
-    def test_steam_opt_in_depends_on_its_unit_not_another_installed_app(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            units = Path(temporary)
-            steam_worker = units / "not-installed-steam-worker"
-            with patch.object(desktop, "SYSTEM_UNIT_DIR", units), \
-                 patch.object(desktop, "STEAM_WORKER", steam_worker), \
-                 patch.object(sys, "argv", ["steam", "-silent", "steam://open/games"]), \
-                 patch.object(desktop.os, "getuid", return_value=4321), \
-                 patch.object(desktop.os, "execv", side_effect=SystemExit(0)) as execute:
-                (units / "private-desktop-4321-glide.socket").touch()
-                (units / "private-desktop-4322-steam.socket").touch()
-                with self.assertRaises(SystemExit):
-                    desktop.main()
-                execute.assert_called_once_with("/usr/bin/steam", ["/usr/bin/steam", "-silent", "steam://open/games"])
-                execute.reset_mock()
-                (units / "private-desktop-4321-steam.socket").touch()
-                # An opted-in account doesn't fall back when the worker or
-                # its runtime socket is unavailable.
-                execute.side_effect = FileNotFoundError
-                with self.assertRaises(FileNotFoundError):
-                    desktop.main()
-                execute.assert_called_once_with("/usr/bin/python3", ["/usr/bin/python3", "-I", str(steam_worker),
-                    "launch", "steam", "--", "-silent", "steam://open/games"])
-
-    def test_rendered_steam_service_is_opt_in_and_keeps_desktop_identity(self):
+    def test_rendered_service_keeps_account_identity_and_checks_its_guard(self):
         self.assertNotIn("private-desktop-4321-steam.socket", desktop.render_units(4321, 8765))
-        units = desktop.render_units(4321, 8765, ("steam",))
-        self.assertEqual({"private-desktop-4321-steam@.service", "private-desktop-4321-steam.socket"}, set(units))
-        service = units["private-desktop-4321-steam@.service"]
-        self.assertIn("User=4321\nGroup=8765\nSupplementaryGroups=steam\n", service)
-        self.assertIn("Requires=proc-read-guard@4321.service", service)
-        self.assertIn(" serve steam\n", service)
-        self.assertIn("SocketUser=4321\nSocketMode=0600", units["private-desktop-4321-steam.socket"])
-
-    def test_rendered_service_follows_application_authority(self):
-        application = desktop.Application("/synthetic/browser", "synthetic-group")
-        with patch.dict(desktop.APPLICATIONS, {"glide": application}):
-            units = desktop.render_units(4321, 8765)
-        service = units["private-desktop-4321-glide@.service"]
-        self.assertIn("User=4321\nGroup=8765\nSupplementaryGroups=synthetic-group\n", service)
-        self.assertIn("serve glide\n", service)
-        self.assertIn("Requires=proc-read-guard@4321.service", service)
-        self.assertIn("StandardInput=socket", service)
-        self.assertNotIn("NoNewPrivileges=", service)  # Native connector needs its setgid transition.
-        self.assertIn("SocketUser=4321\nSocketMode=0600", units["private-desktop-4321-glide.socket"])
+        for uid, gid in ((4321, 8765), (4322, 8766)):
+            groups = {"glide": f"glide-private-{uid}", "onepassword": "onepassword", "steam": "steam"}
+            units = desktop.render_units(uid, gid, tuple(groups))
+            for app, group in groups.items():
+                with self.subTest(uid=uid, app=app):
+                    service = units[f"private-desktop-{uid}-{app}@.service"]
+                    self.assertIn(f"User={uid}\nGroup={gid}\nSupplementaryGroups={group}\n", service)
+                    self.assertIn(f" serve {app}\n", service)
+                    self.assertIn("BindsTo=proc-read-guard.service\nAfter=proc-read-guard.service\n", service)
+                    self.assertIn(f"ExecStartPre=+/usr/local/libexec/proc-read-guard status {uid}\n", service)
+                    self.assertIn("StandardInput=socket", service)
+                    self.assertNotIn("NoNewPrivileges=", service)  # Native connector needs its setgid transition.
+                    socket_unit = units[f"private-desktop-{uid}-{app}.socket"]
+                    self.assertIn(f"ListenStream=/run/dotfiles-private-desktop-{uid}/{app}.sock\n", socket_unit)
+                    self.assertIn(f"SocketUser={uid}\nSocketMode=0600\n", socket_unit)
         with self.assertRaises(ValueError):
             desktop.render_units(0, 8765)
+
+
+class ProfileStorageTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name) / "storage"
+        home = self.root.parent / "home"
+        self.account = pwd.struct_passwd(("desktop", "x", 4321, 8765, "", str(home), "/bin/fish"))
+        self.storage = self.root / "4321"
+        self.profiles = self.storage / "profiles"
+        self.registry = home / ".config/glide/glide"
+        self.root.mkdir(mode=0o755)
+        self.storage.mkdir(mode=0o710)
+        self.storage.chmod(0o710)  # Do not let ambient umask select policy.
+        self.profiles.mkdir(mode=0o700)
+        self.registry.parent.mkdir(parents=True)
+        self.registry.symlink_to(self.profiles)
+        self.owners = {self.root: (0, 0), self.storage: (0, 4445), self.profiles: (4321, 8765)}
+        lstat = Path.lstat
+
+        def fixture_lstat(path, *args, **kwargs):
+            info = lstat(path, *args, **kwargs)
+            if path not in self.owners:
+                return info
+            fields = list(info)
+            fields[4:6] = self.owners[path]
+            return os.stat_result(fields)
+
+        self.enterContext(patch.object(Path, "lstat", fixture_lstat))
+        self.enterContext(patch.object(desktop, "PRIVATE_STORAGE", self.root))
+        groups = {"glide-private-4321": grp.struct_group(("glide-private-4321", "x", 4445, []))}
+        self.enterContext(patch.object(desktop.grp, "getgrnam", side_effect=groups.__getitem__))
+
+    def test_exact_uid_tree_supports_fresh_and_registered_profiles(self):
+        self.assertEqual(self.storage, desktop.glide_storage(4321))
+        self.assertEqual(Path("/alternate/4322"), desktop.glide_storage(4322, Path("/alternate")))
+        desktop.check_profiles(self.account)
+        (self.profiles / "default").mkdir()
+        (self.profiles / "profiles.ini").write_text("[Profile0]\nIsRelative=1\nPath=default\n")
+        desktop.check_profiles(self.account)
+
+    def test_refuses_a_home_link_to_any_other_tree(self):
+        other = self.root / "4322/profiles"
+        other.mkdir(parents=True)
+        alias = self.root.parent / "alias"
+        alias.symlink_to(self.profiles)
+        for target in (other, alias):
+            with self.subTest(target=target):
+                self.registry.unlink()
+                self.registry.symlink_to(target)
+                with self.assertRaisesRegex(ValueError, "must be a symlink directly to"):
+                    desktop.check_profiles(self.account)
+
+    def test_refuses_a_storage_path_with_the_wrong_owner_group_or_mode(self):
+        for path, uid, gid, mode, error in (
+            (self.root, 4321, 0, 0o755, "root-owned directory"),
+            (self.root, 0, 0, 0o775, "root-owned directory"),
+            (self.storage, 4321, 4445, 0o710, "mode 0710"),
+            (self.storage, 0, 4446, 0o710, "mode 0710"),
+            (self.storage, 0, 4445, 0o711, "mode 0710"),
+            (self.profiles, 4322, 8765, 0o700, "owned by uid 4321"),
+        ):
+            with self.subTest(path=path, uid=uid, gid=gid, mode=f"{mode:04o}"):
+                original_owner = self.owners[path]
+                original_mode = stat.S_IMODE(path.stat().st_mode)
+                try:
+                    self.owners[path] = uid, gid
+                    path.chmod(mode)
+                    with self.assertRaisesRegex(ValueError, error):
+                        desktop.check_profiles(self.account)
+                finally:
+                    self.owners[path] = original_owner
+                    path.chmod(original_mode)
+
+    def test_root_managed_components_must_be_real_directories(self):
+        for path in (self.root, self.storage, self.profiles):
+            with self.subTest(path=path):
+                moved = path.with_name(path.name + "-moved")
+                path.rename(moved)
+                path.symlink_to(moved)
+                try:
+                    with self.assertRaisesRegex(ValueError, "must be a .*directory"):
+                        desktop.check_profiles(self.account)
+                finally:
+                    path.unlink()
+                    moved.rename(path)
 
 
 @unittest.skipIf(os.getuid() == 0, "transport fixture requires a non-root desktop uid")

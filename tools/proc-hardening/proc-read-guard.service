@@ -1,0 +1,17 @@
+[Unit]
+Description=Block same-UID sibling proc reads for configured users
+After=systemd-sysctl.service nss-user-lookup.target
+Before=systemd-user-sessions.service
+
+[Service]
+Type=oneshot
+RuntimeDirectory=proc-read-guard
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/local/libexec/proc-read-guard-manager start
+ExecReload=/usr/local/libexec/proc-read-guard-manager reload
+ExecStop=/usr/local/libexec/proc-read-guard-manager stop
+RemainAfterExit=yes
+
+[Install]
+WantedBy=systemd-user-sessions.service

@@ -100,60 +100,10 @@ class SetupSudoTests(unittest.TestCase):
             text=True, capture_output=True, timeout=10,
         )
 
-    def run_browser(self, *, mode="browser", **environment):
-        return subprocess.run(
-            self.command(mode), cwd=ROOT, env=self.environment | environment,
-            text=True, capture_output=True, timeout=10,
-        )
-
-    def browser_mutations(self):
-        return self.commands() if self.log.exists() else []
-
-    def test_browser_fixture_blocks_account_and_file_mutations(self):
-        result = self.run_browser(FIXTURE_CHECK_TRIPWIRES="1")
-
+    def test_global_setup_leaves_browser_group_and_accounts_untouched(self):
+        result = self.run_reload("global-without-browser")
         self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual(
-            [[f"unexpected-{command}", "test"] for command in
-             ("useradd", "usermod", "chmod", "chown")],
-            self.browser_mutations(),
-        )
-
-    def test_browser_group_creation_is_system_group_and_idempotent(self):
-        result = self.run_browser(FIXTURE_BROWSER_REPEAT="1")
-
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual([["groupadd", "--system", "browser"]], self.browser_mutations())
-
-    def test_browser_group_creation_is_registered_in_global_setup(self):
-        result = self.run_browser(mode="browser-main")
-
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual([["groupadd", "--system", "browser"]], self.browser_mutations())
-
-    def test_existing_browser_group_and_accounts_are_unchanged(self):
-        result = self.run_browser(FIXTURE_BROWSER_GROUP_PRESENT="1", FIXTURE_BROWSER_REPEAT="1")
-
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual([], self.browser_mutations())
-
-    def test_browser_group_setup_leaves_macos_unchanged(self):
-        result = self.run_browser(FIXTURE_BROWSER_OS="Darwin")
-
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual([], self.browser_mutations())
-
-    def test_browser_group_lookup_error_does_not_create_group(self):
-        result = self.run_browser(FIXTURE_BROWSER_LOOKUP_FAILURE="7")
-
-        self.assertEqual(7, result.returncode, result.stderr)
-        self.assertEqual([], self.browser_mutations())
-
-    def test_browser_group_creation_failure_is_reported(self):
-        result = self.run_browser(FIXTURE_BROWSER_GROUPADD_FAILURE="1")
-
-        self.assertEqual(19, result.returncode, result.stderr)
-        self.assertEqual([["groupadd", "--system", "browser"]], self.browser_mutations())
+        self.assertFalse(self.log.exists())
 
     def commands(self):
         return [json.loads(line) for line in self.log.read_text().splitlines()]
