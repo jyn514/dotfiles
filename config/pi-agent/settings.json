@@ -1,5 +1,5 @@
 {
-  "lastChangelogVersion": "1.3.0",
+  "lastChangelogVersion": "1.10.0+5df537ae",
   "transport": "sse",
   "steeringMode": "all",
   "retry": {
@@ -12,10 +12,13 @@
   "defaultProjectTrust": "ask",
   "enableInstallTelemetry": false,
   "theme": "light/dark",
-  "defaultTools": ["+codemode"],
+  "defaultTools": [
+    "+codemode"
+  ],
   "extensions": [
     "./pi-extensions/index.ts",
-    "./pi-extensions/session-tools.ts"
+    "./pi-extensions/session-tools.ts",
+    "~/.local/share/pi/source/packages/coding-agent/examples/extensions/openai-live-steering.ts"
   ],
   "sandbox": {
     "toolExecution": {
@@ -45,7 +48,6 @@
     "reserveTokens": 80000,
     "enabled": true
   },
-  "showCacheMissNotices": true,
   "collapseChangelog": true,
   "quietStartup": true,
   "outputPadY": 0,
@@ -55,6 +57,18 @@
   "fullscreenExitOutput": "resume-hint",
   "defaultProvider": "openai",
   "defaultThinkingLevel": "medium",
-  "hideThinkingBlock": false
   "defaultModel": "gpt-6.2-sol",
+  "hideThinkingBlock": false,
+  "extensionChangelogVersions": {
+    "{\"source\":\"./pi-link\",\"scope\":\"user\"}": "0.5.2",
+    "{\"source\":\"./packages/pi-codex-goal\",\"scope\":\"user\"}": "0.6.1",
+    "{\"source\":\"./pi-dashboard\",\"scope\":\"user\"}": "0.11.0"
+  },
+  "deviceId": "557730b1-ec7d-4fce-84f4-ad9cb812be59",
+  "notices": {
+    "cacheMisses": true,
+    "cacheWarming": true,
+    "compactionCosts": true,
+    "reasoningDrops": true
+  }
 }
