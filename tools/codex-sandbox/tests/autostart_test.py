@@ -67,6 +67,47 @@ class AutostartTests(unittest.TestCase):
             {"sandbox-host-docker.service"},
             {path.name for path in (self.configuration / "systemd/user").iterdir()})
 
+    def test_services_limit_each_vm_without_limiting_the_user_manager(self):
+        unit = autostart.units(Path("/repo"), "/usr/bin/python3", "/usr/bin")[
+            "sandbox-host-docker.service"
+        ]
+        self.assertIn("MemoryHigh=14G\n", unit)
+        self.assertIn("MemoryMax=16G\n", unit)
+
+    def test_exact_legacy_generated_service_is_migrated(self):
+        self.provision(".local/state/codex-sandbox-docker/host.json")
+        directory = self.configuration / "systemd/user"
+        directory.mkdir(parents=True)
+        search_path = "/usr/bin:/usr/local/bin:/usr/bin:/bin"
+        legacy = autostart.units(
+            autostart.ROOT, str(Path(autostart.sys.executable).resolve()), search_path,
+            memory_limits=False,
+        )["sandbox-host-docker.service"]
+        destination = directory / "sandbox-host-docker.service"
+        destination.write_text(legacy)
+
+        with patch.object(autostart.shutil, "which", return_value="/usr/bin/limactl"), \
+                patch.object(autostart.subprocess, "run",
+                             return_value=subprocess.CompletedProcess([], 0, stdout="Lima\n")):
+            autostart.main(["sandbox-host-docker.service"])
+
+        self.assertIn("MemoryMax=16G\n", destination.read_text())
+
+    def test_unknown_existing_service_is_not_replaced_by_migration(self):
+        self.provision(".local/state/codex-sandbox-docker/host.json")
+        directory = self.configuration / "systemd/user"
+        directory.mkdir(parents=True)
+        destination = directory / "sandbox-host-docker.service"
+        destination.write_text("locally managed service\n")
+
+        with patch.object(autostart.shutil, "which", return_value="/usr/bin/limactl"), \
+                patch.object(autostart.subprocess, "run",
+                             return_value=subprocess.CompletedProcess([], 0, stdout="Lima\n")):
+            with self.assertRaisesRegex(SystemExit, "refusing to replace different service"):
+                autostart.main(["sandbox-host-docker.service"])
+
+        self.assertEqual("locally managed service\n", destination.read_text())
+
     def test_failed_unit_validation_does_not_publish_or_enable_services(self):
         self.provision(".local/state/agent-docker/vm.json")
         with patch.object(autostart.shutil, "which", return_value="/usr/bin/limactl"), \

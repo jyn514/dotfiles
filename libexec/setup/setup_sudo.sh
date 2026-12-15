@@ -179,6 +179,29 @@ reload_systemd_after_globals() {
 	fi
 }
 
+setup_dev_shm_capacity() {
+	if ! exists systemctl; then
+		return
+	fi
+	if ! installed_global_matches global/dev-shm-capacity.service \
+		/etc/systemd/system/dev-shm-capacity.service
+	then
+		echo "error: /dev/shm capacity service is not installed" >&2
+		return 1
+	fi
+	systemctl daemon-reload
+	if [ "$(systemctl show --property=LoadState --value dev-shm-capacity.service)" != loaded ]; then
+		echo "error: systemd could not load dev-shm-capacity.service" >&2
+		return 1
+	fi
+	systemctl enable --now dev-shm-capacity.service
+}
+
+install_dev_shm_capacity() {
+	copy_globals '' dev-shm-capacity.service
+	setup_dev_shm_capacity
+}
+
 setup_tailscale_ssh() {
 	if ! exists systemctl; then
 		return
@@ -322,6 +345,7 @@ main() {
 	set +x
 	copy_globals ''
 	reload_systemd_after_globals
+	setup_dev_shm_capacity
 	setup_tailscale_ssh
 	setup_pcscd
 	set -x

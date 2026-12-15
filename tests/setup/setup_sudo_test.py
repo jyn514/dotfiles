@@ -321,6 +321,49 @@ class SetupSudoTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertFalse(self.log.exists())
 
+    def test_dev_shm_capacity_service_is_verified_before_activation(self):
+        result = self.run_reload("dev-shm-capacity")
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(
+            [
+                ["installed_global_matches", "global/dev-shm-capacity.service",
+                 "/etc/systemd/system/dev-shm-capacity.service"],
+                ["systemctl", "daemon-reload"],
+                ["systemctl", "show", "--property=LoadState", "--value",
+                 "dev-shm-capacity.service"],
+                ["systemctl", "enable", "--now", "dev-shm-capacity.service"],
+            ],
+            self.commands(),
+        )
+
+    def test_dev_shm_capacity_service_keeps_boot_state_when_install_is_missing(self):
+        result = self.run_reload("dev-shm-capacity-missing")
+
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertNotIn("systemctl", [command[0] for command in self.commands()])
+
+    def test_dev_shm_capacity_service_is_not_enabled_when_unit_does_not_load(self):
+        result = self.run_reload("dev-shm-capacity-unloaded")
+
+        self.assertEqual(1, result.returncode, result.stderr)
+        self.assertNotIn(
+            ["systemctl", "enable", "--now", "dev-shm-capacity.service"],
+            self.commands(),
+        )
+
+    def test_targeted_dev_shm_install_changes_only_its_owned_service(self):
+        result = self.run_reload("install-dev-shm-capacity")
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(
+            [
+                ["copy_globals", "", "dev-shm-capacity.service"],
+                ["setup_dev_shm_capacity"],
+            ],
+            self.commands(),
+        )
+
     def test_affirmative_reply_preserves_migration_argv_and_deletes_only_backup(self):
         stderr = self.run_encryption(b"y\n")
         self.assertEqual(self.expected_commands(delete=True), self.commands())

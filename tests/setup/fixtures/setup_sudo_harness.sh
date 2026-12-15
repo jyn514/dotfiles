@@ -43,6 +43,29 @@ if [ "$mode" = reload-systemd ] || [ "$mode" = reload-no-systemd ]; then
 	exit "$?"
 fi
 
+if [ "$mode" = dev-shm-capacity ] \
+	|| [ "$mode" = dev-shm-capacity-missing ] \
+	|| [ "$mode" = dev-shm-capacity-unloaded ]
+then
+	exists() { [ "$1" = systemctl ]; }
+	installed_global_matches() {
+		record installed_global_matches "$@"
+		[ "$mode" != dev-shm-capacity-missing ]
+	}
+	systemctl() {
+		record systemctl "$@"
+		if [ "$1" = show ]; then
+			if [ "$mode" = dev-shm-capacity-unloaded ]; then
+				printf 'error\n'
+			else
+				printf 'loaded\n'
+			fi
+		fi
+	}
+	setup_dev_shm_capacity
+	exit "$?"
+fi
+
 if [ "$mode" = tailscale-ssh ] \
 	|| [ "$mode" = tailscale-ssh-missing ] \
 	|| [ "$mode" = tailscale-ssh-unloaded ] \
@@ -72,20 +95,32 @@ fi
 if [ "$mode" = install-tailscale-ssh ]; then
 	copy_globals() { record copy_globals "$@"; }
 	# Called from the sourced installer.
-	# shellcheck disable=SC2317
+	# shellcheck disable=SC2329
 	reload_systemd_after_globals() { record reload_systemd_after_globals; }
 	setup_tailscale_ssh() { record setup_tailscale_ssh; }
 	install_tailscale_ssh
 	exit "$?"
 fi
 
+if [ "$mode" = install-dev-shm-capacity ]; then
+	copy_globals() { record copy_globals "$@"; }
+	setup_dev_shm_capacity() { record setup_dev_shm_capacity; }
+	install_dev_shm_capacity
+	exit "$?"
+fi
+
 # Tripwires for account and file mutations in the sourced installer.
 # shellcheck disable=SC2317
 if [ "$mode" = global-without-browser ]; then
+	# shellcheck disable=SC2329
 	groupadd() { record unexpected-groupadd "$@"; return 99; }
+	# shellcheck disable=SC2329
 	useradd() { record unexpected-useradd "$@"; return 99; }
+	# shellcheck disable=SC2329
 	usermod() { record unexpected-usermod "$@"; return 99; }
+	# shellcheck disable=SC2329
 	chmod() { record unexpected-chmod "$@"; return 99; }
+	# shellcheck disable=SC2329
 	chown() { record unexpected-chown "$@"; return 99; }
 	# Exercise main's registration without running unrelated host setup.
 	exists() { return 1; }
@@ -93,6 +128,7 @@ if [ "$mode" = global-without-browser ]; then
 	install_device() { :; }
 	copy_globals() { :; }
 	reload_systemd_after_globals() { :; }
+	setup_dev_shm_capacity() { :; }
 	setup_tailscale_ssh() { :; }
 	setup_pcscd() { :; }
 	remove_unwanted() { :; }

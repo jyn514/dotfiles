@@ -18,6 +18,8 @@ CONTROLLERS = {
     "agent-build-docker.service": (
         "tools/agent-docker/vm.py", ".local/state/agent-docker/vm.json"),
 }
+MEMORY_HIGH = "14G"
+MEMORY_MAX = "16G"
 
 
 def quote(value, *, command=False):
@@ -30,7 +32,11 @@ def quote(value, *, command=False):
     return '"' + value + '"'
 
 
-def units(root, python, search_path, *, legacy=False):
+def units(root, python, search_path, *, legacy=False, memory_limits=True):
+    limits = (
+        f"MemoryHigh={MEMORY_HIGH}\nMemoryMax={MEMORY_MAX}\n"
+        if memory_limits else ""
+    )
     return {
         name: (
             "[Unit]\n"
@@ -39,6 +45,7 @@ def units(root, python, search_path, *, legacy=False):
             "TimeoutStartSec=5min\n"
             # Lima leaves its VM processes running after its CLI exits.
             "KillMode=process\n"
+            f"{limits}"
             f"Environment={quote('PATH=' + search_path)}\n"
             f"ExecStart={quote(python, command=True)} {quote(str(root / controller), command=True)} start\n"
             + ("" if legacy else
@@ -52,7 +59,7 @@ def units(root, python, search_path, *, legacy=False):
 
 def is_generated_unit(name, unit):
     # The installer may have recorded older Python or Lima paths. Reconstruct
-    # both generated versions with those paths and require an exact match.
+    # all generated variants with those paths and require an exact match.
     values = dict(line.split("=", 1) for line in unit.splitlines() if "=" in line)
     try:
         (environment,) = shlex.split(values["Environment"])
@@ -65,8 +72,14 @@ def is_generated_unit(name, unit):
     if not Path(python).is_absolute():
         return False
     search_path = environment.removeprefix("PATH=").replace("%%", "%")
-    return any(unit == units(ROOT, python, search_path, legacy=legacy)[name]
-               for legacy in (False, True))
+    return any(
+        unit == units(
+            ROOT, python, search_path,
+            legacy=legacy, memory_limits=memory_limits,
+        )[name]
+        for legacy in (False, True)
+        for memory_limits in (False, True)
+    )
 
 
 def main(selected=None):

@@ -185,6 +185,10 @@ python3 tools/codex-sandbox/lima/install-autostart.py
 ```
 
 The installer enables and starts `sandbox-host-docker.service` and `agent-build-docker.service` in user systemd when their VMs are provisioned.
+Each generated service places its VM host agent, QEMU process, and VirtioFS daemon in a cgroup with `MemoryHigh=14G` and `MemoryMax=16G`.
+The soft limit asks the kernel to reclaim memory before the VM reaches the hard per-service limit; it does not limit the rest of the user account.
+The per-VM maximum prevents one VM from consuming more than half of a 32 GiB host, but two maxima do not reserve memory for the host or desktop.
+If the hard limit invokes the cgroup OOM killer, clear the memory pressure and use the documented `stop` and `start` commands to replace the affected VM processes.
 It upgrades previously generated start-only units and reloads them without restarting an active service.
 Each unit calls its lifecycle controller to start the VM and to shut it down when the unit stops, including at user-manager shutdown.
 Starting the build VM also refreshes nested-build connection settings.
@@ -192,6 +196,17 @@ The services record this checkout and the current Python and Lima paths; keep th
 They start VMs only; sandbox sessions still start through Pi.
 Inspect failures with `journalctl --user -u sandbox-host-docker -u agent-build-docker`.
 Disable login startup with `systemctl --user disable sandbox-host-docker.service agent-build-docker.service`; this leaves running VMs alone.
+
+On a multi-user Linux host, two 8 GiB QEMU VirtioFS VMs consume the usual 16 GiB `/dev/shm` capacity even when the host has enough reclaimable RAM.
+Install and start the tracked 32 GiB remount service once as an administrator:
+
+```sh
+sudo --preserve-env=PATH ./libexec/setup/setup_sudo.sh install_dev_shm_capacity
+```
+
+The service changes the tmpfs capacity rather than reserving 32 GiB of physical memory.
+It runs before login sessions on later boots.
+The per-VM cgroup limits still constrain pages charged to each VM service.
 
 ## Image and build-cache garbage collection
 

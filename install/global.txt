@@ -12,3 +12,4 @@ sshd-tailscale.conf=/etc/systemd/system/sshd.service.d/override.conf
 tailscale-ssh.target=/etc/systemd/system/tailscale-ssh.target
 tailscale-ssh.timer=/etc/systemd/system/tailscale-ssh.timer
 user-manager-log-filter.conf=/etc/systemd/system/user@.service.d/log-filter.conf
+dev-shm-capacity.service=/etc/systemd/system/dev-shm-capacity.service

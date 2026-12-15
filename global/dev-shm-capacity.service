@@ -1,0 +1,13 @@
+[Unit]
+Description=Increase shared memory capacity for Lima VirtioFS
+After=local-fs.target
+Before=systemd-user-sessions.service
+ConditionPathIsMountPoint=/dev/shm
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/mount -o remount,size=32G /dev/shm
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
