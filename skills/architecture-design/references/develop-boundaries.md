@@ -55,6 +55,57 @@ Before adding coordination, retries, monitoring, or lifecycle state, compare cha
 Test whether removing a candidate's hardest part preserves required behavior, timing, coverage, and constraints.
 Simplicity does not authorize narrower requirements.
 
+### Shared machinery and independent extensions
+
+When a new consumer or implementation appears, ask what must change in the shared system.
+Distinguish exposing shared capabilities from adding knowledge of a particular consumer.
+
+A project can maintain both common Rust lowering and an application-specific hot-reload integration.
+Both are first-party, but they have different responsibilities.
+An existing third-party library such as Polonius can supply shared analysis machinery.
+Keep four questions separate when they affect the design:
+
+| Distinction | Question |
+| --- | --- |
+| Responsibility | Does it provide framework functionality or application-specific behavior? |
+| Maintainer | Who develops and maintains the implementation, relative to the framework project: first-party or third-party? |
+| Replaceability | Can the application select an alternative through supported interfaces, or is the behavior hard-coded? |
+| Implementation status | What exists, and what needs building or adapting to meet the consumer's contract? |
+
+Core describes a shared framework responsibility, not a maintainer, repository, or fixed implementation.
+Lowering into a common IR can be core even when it spans several crates or consumers request only particular stages.
+“Can be implemented separately” establishes modularity, not plugin status.
+An application can require an extension's result without making that extension a core responsibility.
+Repository boundaries do not determine these roles.
+
+An agent runtime provides sessions, tool registration, and lifecycle events.
+A subagent package uses those interfaces and owns its scheduling, state, and dependencies.
+The runtime invokes registered tools without a subagent-specific execution path; first- and third-party packages use the same interfaces.
+Extensions can participate within the lifecycle, not merely consume its final output.
+Moving special dispatch to another repository does not establish that extensibility.
+
+Existing machinery does not imply that its integration already exists.
+Polonius supplies analyses, but a new frontend still needs faithful fact generation.
+If inference discards required region constraints, the producer must preserve them; an adapter cannot reconstruct them afterward.
+Assess reuse at the required input and output contracts, without treating new integration as trivial or rebuilding analyses the engine already supplies.
+
+A default supplies behavior when the caller makes no other choice; hard-coded behavior prevents that choice through the supported interface.
+A framework can supply default layout computation while allowing an application to select a custom implementation.
+Lowering and backends that need layout information must use the selected implementation consistently.
+A configuration option does not establish replaceability if downstream passes still call the built-in implementation directly.
+Trace an alternative from selection through dependent consumers to the resulting behavior.
+The replacement must satisfy the selected capability's contract; substituting an implementation does not silently waive required invariants.
+
+Different consumers can require different guarantees from the same framework.
+A lint can report known disallowed calls and identify unresolved calls as unknown, without validating the whole program.
+That can be a complete consumer for its stated purpose, not merely an unfinished compiler.
+An ownership-sensitive analysis requests additional facts and checks; executable compilation requires stronger source validation and faithful lowering.
+Expose useful stages with their actual guarantees, so the lint path need not wait for every compiler stage.
+Unknown or partial results must not count as successful validation on the stronger path.
+Nor does the lighter consumer waive that path's required checks.
+
+Choose extension interfaces for required independent variation; a fixed-purpose application need not become a plugin framework for hypothetical consumers.
+
 ## Develop and test the boundary
 
 Use the inspected gap to define what moves, what remains, and why.

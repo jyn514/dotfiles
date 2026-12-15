@@ -16,6 +16,21 @@ Preserve the original failure if best-effort cleanup also fails, while reporting
 When suppressing a failure or using an exceptional mechanism, make the reason and preserved contract discoverable beside the choice.
 A comment cannot justify an unnecessarily broad catch or a clamp that hides invalid input.
 
+### Callbacks without an error return
+
+When a callback cannot return an error, trace how a provider failure reaches the caller and how the active invocation stops.
+Setting a shared failure flag records the failure; it does not end an in-progress callback or guarantee that its host stops consuming results.
+
+For example, a query promises a complete answer, but a provider fails while its callback is enumerating matching items.
+Returning an empty collection can turn that failure into a false claim of absence.
+If the host finishes without another row, a runner that checks the flag only on received rows misses the failure.
+Find a supported way to propagate or abort the failed invocation without violating the callback's value, ordering or cardinality contract.
+Identify which results remain tentative and where the caller checks failure before publishing them.
+
+The required outcome determines the mechanism: host-supported error propagation, cancellation or a recognized abort may fit different hosts.
+Do not assume buffering results makes an active callback abortable, or prescribe unwinding without checking the host's contract.
+A stream that explicitly permits useful partial results has a different publication contract; it need not discard all completed records.
+
 ## Substitute only equivalent behavior
 
 When a requested or selected mechanism proves unavailable, compare the fallback with the required observable behavior before implementing it.

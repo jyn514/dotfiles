@@ -42,6 +42,15 @@ Before designing an application workaround for a tool limitation, inspect the to
 Use the cheapest decision-changing check where sufficiency is uncertain.
 If the path or a local change suffices, recommend it and stop before proposal-specific inspection or boundary design.
 
+For a framework intended to support independently developed extensions, identify the shared capability it provides and the representations, transformations, and guarantees its consumers depend on.
+Separate the component's responsibility from its maintainer, replaceability, and existing or new implementation.
+Then trace one representative extension through registration or composition, access to those capabilities, invocation, and result handling.
+Where replaceability is required, distinguish the shared capability from its default implementation and follow the caller's selection through the consumers that rely on it.
+When consumers need different guarantees, trace the stages each actually needs rather than making the strongest path universal.
+Use that trace to judge the interface before assigning repositories or drawing component boundaries.
+Source inspection may suffice; this does not require implementing a prototype.
+See [Shared machinery and independent extensions](references/develop-boundaries.md#shared-machinery-and-independent-extensions) for these distinctions and worked examples.
+
 For example, an existing save-and-exit operation and verifiable saved record may preserve sessions through restart without a new receipt protocol.
 They cannot acknowledge a specific save while the session continues running.
 If you're designing an acknowledgment step or a special retry rule for a warning,

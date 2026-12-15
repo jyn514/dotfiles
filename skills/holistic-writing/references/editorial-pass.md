@@ -22,6 +22,12 @@ Can they recognize where to go and understand what they find without the origina
 Do headings promise what their sections deliver?
 A reference may need separate lookup destinations where an argument needs a connected paragraph.
 
+For a review finding about how a reader uses the artifact, follow a plausible reader task with the tools and inputs that reader actually has.
+Compare the existing text and the proposed change on that same task.
+Name what the reader would find, understand, decide, or do more reliably, and distinguish what you observed from what you predict.
+If the only difference is conformity to a convention, leave the suggestion out.
+No changes needed is a valid review result.
+
 ### Check what the evidence supports
 
 Compare claims with the supplied inputs; inspect additional sources for unsupported claims or contradictions.
@@ -83,6 +89,7 @@ For a nontrivial design, explain the problem, show a concrete example or trace, 
 Explain the property that makes a detail relevant, not just its name.
 For a loop, walk through one iteration: how does its end leave the condition for another?
 Definitions, component tables, numbered steps, source links, and “therefore” cannot supply a missing connection.
+If readers need to apply the explanation beyond its examples, could they predict what happens in an unfamiliar case, or only recognize the cases already shown?
 Compare the [property-and-consequence and feedback-loop examples](reading-examples.md#explain-what-the-detail-changes-for-the-reader) when facts remain disconnected.
 
 Do not infer a necessary conceptual distinction from separate implementation mechanisms.

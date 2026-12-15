@@ -34,6 +34,19 @@ Dropping or re-resolving these components changes behavior.
 Pass selection identity with its data when effects must describe one selection, rather than resolving a mutable selector again.
 At trust crossings, locate the authority permitting each effect and its enforcement, including alternate entry points.
 
+#### Internal model and consumer contract
+
+Distinguish replacing an implementation, changing its internal representation, and changing the interface consumers use.
+An analysis tool can replace document-shaped records with native compiler facts while preserving existing query programs.
+The new adapter projects those facts through the established query fields, arguments and result meanings.
+Keeping that query contract does not require keeping the old records or adapter implementation.
+Try that compatible projection before proposing consumer migration.
+
+If the only consumers are private helpers updated and deployed with the producer, retaining the old interface may add needless machinery.
+Apply the existing [compatibility rule](../../references/code-structure.md#compatibility), not a universal preference for wrappers.
+When a required consumer contract cannot be preserved, identify the specific break, affected consumers and why compatible projection is insufficient.
+Frame any necessary approval around that change and its consequences, not general permission to migrate consumers.
+
 ### Lifecycle, cancellation, and recovery
 
 State lifecycle states, invalid transitions, deadlines, and cancellation owners.
