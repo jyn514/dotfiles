@@ -34,3 +34,4 @@ Adapt it to the current situation or ask a better one.
 - Why would we want to do that in the first place?
 - Talk to me about tradeoffs.
 - Think holistically.
+- Can we make this easier to get right?
