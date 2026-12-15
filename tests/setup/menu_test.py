@@ -296,7 +296,7 @@ setup_proc_hardening() { record proc-hardening; }
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual("apply --yes\n", package_plan_arguments)
         self.assertEqual("main\n", setup_sudo_arguments)
-        self.assertIn("Skipping Arch desktop packages as root", result.stderr)
+        self.assertIn("Skipping Arch desktop packages and Babashka as root", result.stderr)
 
     def test_mise_command_does_not_consume_later_menu_choices(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -331,14 +331,14 @@ setup_proc_hardening() { record proc-hardening; }
 
 
 class ServicesDispatchTests(unittest.TestCase):
-    def run_setup(self, option, system="Linux", fail_step="", onepassword_installed=False):
+    def run_setup(self, option, system="Linux", fail_step="", installed=()):
         """Run real dispatch/functions, replacing effects rather than the services function."""
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             shell_library = directory / "lib/shell"
             shell_library.mkdir(parents=True)
             (shell_library / "lib.sh").write_text(
-                'exists() { [ "$TEST_SYSTEM:$1" = Arch:pacman ] || [ "$1" = sudo ]; }\n'
+                'exists() { case "$TEST_SYSTEM:$1" in Arch:pacman|Arch:paru|*:sudo) return 0;; *) return 1;; esac; }\n'
             )
             (shell_library / "env.sh").write_text("")
             (directory / "config").mkdir()
@@ -359,7 +359,6 @@ setup_shell() { record shell; }
 setup_python() { record python; }
 setup_vim() { record vim; }
 setup_sandbox() { record sandbox; }
-install_glide_native() { record glide-install; }
 install_dragon_native() { record dragon-install; }
 install_mise() { record mise-install; }
 install_pi() { record pi-install; }
@@ -378,7 +377,8 @@ cmd_alias() { return 0; }
                 "id": 'if [ "${1:-}" = -u ]; then echo 1000; else echo test-user; fi\n',
                 "sudo": 'record "sudo $*"\n',
                 "brew": 'record "brew $*"\n',
-                "pacman": 'record "pacman $*"; [ "$ONEPASSWORD_INSTALLED" = 1 ]\n',
+                "paru": 'record "paru $*"\n',
+                "pacman": 'record "pacman $*"; [ "$1" = -Q ] && case "$INSTALLED" in *" $2 "*) exit 0;; esac; exit 1\n',
                 "loginctl": 'record "loginctl $*"\n',
                 "systemctl": 'record "systemctl $*"\n',
                 "tailscale": 'record forbidden-tailscale; exit 94\n',
@@ -415,7 +415,7 @@ esac
             env = os.environ | {
                 "HOME": str(directory), "PATH": f"{binary}:{os.environ['PATH']}",
                 "SETUP_EFFECT_LOG": str(log), "TEST_SYSTEM": system,
-                "ONEPASSWORD_INSTALLED": "1" if onepassword_installed else "0",
+                "INSTALLED": " " + " ".join(installed) + " ",
                 "EXPECTED_MISE_CONFIG": str(directory / "config/mise.toml"),
                 "FAIL_STEP": fail_step, "SETUP_NONINTERACTIVE": "1",
             }
@@ -465,8 +465,9 @@ esac
         local = ["glide-policy", "mise-install", "pi-install", "platform-bundles"]
         platform_packages = {
             "Linux": [],
-            "Arch": ["glide-install", "dragon-install", "pacman -Q 1password", "1password-install"],
-            "Darwin": ["brew install -q duti", "brew install --cask glide-browser"],
+            "Arch": [*self.arch_package_steps, "dragon-install", "pacman -Q 1password", "1password-install"],
+            "Darwin": ["brew install -q duti", "brew install borkdude/brew/babashka",
+                       "brew install --cask glide-browser"],
         }
         for platform, packages in platform_packages.items():
             global_packages = ["package-plan apply --yes", *packages]
@@ -483,16 +484,28 @@ esac
                     self.assertEqual(0, result.returncode, result.stderr)
                     self.assertEqual(expected, effects)
 
-    def test_global_setup_leaves_installed_arch_1password_in_place(self):
-        result, effects = self.run_setup("install-global", "Arch", onepassword_installed=True)
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual(["package-plan apply --yes", "glide-install", "dragon-install",
-                          "pacman -Q 1password"], effects)
+    arch_package_steps = [
+        "pacman -Q babashka", "pacman -Q babashka-bin", "pacman -Si babashka",
+        "paru -S --needed babashka-bin", "pacman -Q glide-browser-bin",
+        "pacman -Si glide-browser-bin", "paru -S --needed glide-browser-bin",
+    ]
+
+    def test_global_setup_leaves_installed_arch_packages_in_place(self):
+        for babashka in ("babashka", "babashka-bin"):
+            with self.subTest(babashka=babashka):
+                result, effects = self.run_setup("install-global", "Arch",
+                                                 installed=(babashka, "glide-browser-bin", "1password"))
+                self.assertEqual(0, result.returncode, result.stderr)
+                probes = ["pacman -Q babashka"]
+                if babashka == "babashka-bin":
+                    probes.append("pacman -Q babashka-bin")
+                self.assertEqual(["package-plan apply --yes", *probes, "pacman -Q glide-browser-bin",
+                                  "dragon-install", "pacman -Q 1password"], effects)
 
     def test_all_stops_when_a_global_package_install_fails(self):
-        result, effects = self.run_setup("all", "Arch", fail_step="dragon-install")
+        result, effects = self.run_setup("all", "Arch", fail_step="paru -S --needed babashka-bin")
         self.assertEqual(31, result.returncode, result.stderr)
-        self.assertEqual(["package-plan apply --yes", "glide-install", "dragon-install"], effects)
+        self.assertEqual(["package-plan apply --yes", *self.arch_package_steps[:4]], effects)
 
 
 if __name__ == "__main__":
