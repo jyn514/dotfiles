@@ -179,6 +179,7 @@ test("unsupported content and broken call/result relationships are rejected", ()
     [user("x"), assistant([call("a"), call("a")]), result("a", "x")],
     [user("x"), assistant([call("a")]), result("a", "x"), result("a", "again")],
     [user("x"), assistant([call("a")]), { ...result("a", "x"), toolName: "bash" }],
+    [user("x"), assistant([{ type: "unknown" }])],
     [user("x"), { role: "unknown", content: "unsupported" }],
     [assistant([{ type: "text", text: "no user" }])],
   ];
@@ -269,6 +270,40 @@ test("public command omits calls without results from errored or aborted message
   assert.deepEqual(tool.arguments, { kept: true });
   assert.equal(tool.status, "completed");
   assert.deepEqual(tool.content_items, [{ type: "inputText", text: "KEPT" }]);
+  assert.deepEqual(await readFile(f.source), original);
+});
+
+test("public command imports assistant text around provider web searches and reports the omission", async t => {
+  const f = await fixture(t);
+  const search = (id, status, action) => ({ type: "webSearch",
+    item: { type: "web_search_call", id, status, action } });
+  const response = content => ({ ...assistant(content), api: "openai-codex-responses", provider: "openai-codex" });
+  f.manager.appendMessage(response([
+    { type: "text", text: "BEFORE_SEARCH" },
+    search("ws_query", "completed", { type: "search", query: "example" }),
+    { type: "text", text: "AFTER_SEARCH" },
+  ]));
+  f.manager.appendMessage(response([
+    search("ws_page", "failed", { type: "open_page", url: "https://example.com" }),
+  ]));
+  f.manager.appendMessage(user("FOLLOWUP"));
+  const original = await readFile(f.source);
+
+  const outcome = await launch(f).done;
+  assert.equal(outcome.code, 0, JSON.stringify(outcome));
+  assert.match(outcome.stderr, /Omitting 2 provider web search records/);
+  const requests = await readLines(join(f.home, "fixture-requests.jsonl"));
+  const { history } = requests.find(item => item.method === "thread/resume" && item.params.history).params;
+  assert.deepEqual(history.slice(2), [
+    { type: "message", role: "assistant", content: [
+      { type: "output_text", text: "BEFORE_SEARCH" }, { type: "output_text", text: "AFTER_SEARCH" },
+    ] },
+    { type: "message", role: "user", content: [{ type: "input_text", text: "FOLLOWUP" }] },
+  ]);
+  const records = await readLines(join(f.home, "owned-rollout.jsonl"));
+  const items = records.filter(record => record.payload.type === "item_completed").map(record => record.payload.item);
+  assert.deepEqual(items.map(item => item.type), ["UserMessage", "AgentMessage", "AgentMessage", "UserMessage"]);
+  assert.deepEqual(items[2].content, [{ type: "Text", text: "BEFORE_SEARCH" }, { type: "Text", text: "AFTER_SEARCH" }]);
   assert.deepEqual(await readFile(f.source), original);
 });
 

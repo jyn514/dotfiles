@@ -83,6 +83,7 @@ export function convertMessages(messages) {
     .flatMap(message => message.content.filter(block => block.type === "toolCall").map(block => block.id)));
   let nextCall = 0;
   let omittedReasoning = 0;
+  let omittedWebSearch = 0;
   let omittedSystem = 0;
   let omittedToolCalls = 0;
   let visibility;
@@ -111,6 +112,9 @@ export function convertMessages(messages) {
           content.push({ type: "output_text", text: block.text });
         } else if (block.type === "thinking") {
           omittedReasoning += 1;
+        } else if (block.type === "webSearch") {
+          // This records a provider operation, not a local call with a tool result.
+          omittedWebSearch += 1;
         } else if (block.type === "toolCall") {
           if (typeof block.id !== "string" || !block.id || calls.has(block.id)) {
             throw new Error(`invalid or duplicate tool-call ID: ${block.id}`);
@@ -161,7 +165,7 @@ export function convertMessages(messages) {
     if (call && !call.completed) throw new Error(`tool call has no result: ${id}`);
   }
   if (visibility === undefined) throw new Error("selected context has no user text for Codex's resume picker");
-  return { history, display, visibility, omittedReasoning, omittedSystem, omittedToolCalls };
+  return { history, display, visibility, omittedReasoning, omittedWebSearch, omittedSystem, omittedToolCalls };
 }
 
 export async function readSession(source, cwdOverride, signal, env = process.env) {
@@ -301,6 +305,10 @@ export async function prepareSession(source, { cwd, signal, report = console.err
   signal?.throwIfAborted();
   if (context.omittedSystem) report(`Omitting ${context.omittedSystem} Pi system message(s); using Codex instructions.`);
   if (context.omittedReasoning) report(`Omitting ${context.omittedReasoning} provider-specific reasoning block(s).`);
+  if (context.omittedWebSearch) {
+    const noun = context.omittedWebSearch === 1 ? "record" : "records";
+    report(`Omitting ${context.omittedWebSearch} provider web search ${noun}; keeping surrounding assistant text.`);
+  }
   if (context.omittedToolCalls) {
     const noun = context.omittedToolCalls === 1 ? "tool call" : "tool calls";
     report(`Omitting ${context.omittedToolCalls} ${noun} without results from interrupted Pi responses.`);
