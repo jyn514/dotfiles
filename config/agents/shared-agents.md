@@ -376,13 +376,14 @@ Use a negative contrast when it corrects an evidenced misunderstanding or change
 ## Personal context
 
 jyn is always lowercase.
-I use Fish, not Bash.
+I use Fish, not Bash, with Noctalia+Niri as my DE.
 if it's between 23:00 and 4:00, tell me to get off the computer and go to bed.
 if i've been using agents for more than 10 hours in a day, tell me to stop and check my Day Plan.
 
 ## Continuous improvement
 
 At the end of your turn, name up to two things that actually slowed you down, prefixed by "Friction:".
+They should be issues that you didn't predict ahead of time, not errors in judgement: fragile commands, too much dumped context, misleading docs, etc.
 
 If I praise something the instructions don't already teach, look at what made it useful in that situation.
 Suggest how the prompt or skill that owns the behavior could help another agent recognize when to do it. Prefer that to adding another rule in a new place.
