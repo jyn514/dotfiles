@@ -127,7 +127,7 @@ being changed; a test dependency update does not update the running application.
 | Libraries used by dotfiles tests | [Manifest](../../package.json) and [lockfile](../../package-lock.json) | Update the manifest and lockfile, then install locked dependencies through the [testing guide](../../dev/testing.md). |
 | Dotfiles' local extensions | [Extension bundle](pi-extensions/README.md) | Setup links new files; `/reload` loads code changes in Pi. |
 | Maintained extension packages | [Package references](settings.json) and [setup links](../../install.conf.json) | Setup links `tools/pi-link` and the tracked goal, session-search, and subagent packages; `/reload` loads their checkout changes. The latter three use `~/.pi/agent/packages/<name>`. |
-| Dashboard application and bridge | [Source pin and patches](../pi-dashboard-source.json) | Ordinary package setup installs the patched source build; `./setup services` reconciles its machine-local configuration. See [Browser and phone access](#browser-and-phone-access). |
+| Dashboard application and bridge | [Source pin and patches](../pi-dashboard-source.json) | `./setup dashboard` builds it and reconciles its machine-local configuration. See [Browser and phone access](#browser-and-phone-access). |
 
 For package-update options, use the installed Pi's `pi update --help`.
 The sandbox [runtime documentation](../../tools/codex-sandbox/README.md#prerequisites-and-setup)
@@ -147,15 +147,9 @@ Dashboard's pinned source requires Node 26; before running `./setup dashboard` d
 Ordinary local package setup already installs the configured tools.
 Run `./setup dotfiles` if the Pi settings links are not installed.
 Tailscale must be running and connected before configuring Dashboard.
-Use the existing services entrypoint from the repository root:
-
-```sh
-./setup services
-```
-
-This also performs the existing [user-services setup](../../README.md#user-services), including tmux startup and Obsidian Sync configuration.
-Its Dashboard step runs `./setup dashboard` and reconciles the native daemon configuration without starting it.
-Ordinary local package setup uses `./setup dashboard --install-only`; even on first install it does not activate the bridge or policy and does not require Tailscale.
+Run `./setup dashboard` from the repository root to build and configure Dashboard without starting it.
+For a build without configuring policy or enabling a new bridge, run `./setup dashboard --install-only` instead; it does not require Tailscale.
+Package setup and `./setup services` neither install nor update Dashboard.
 No Dashboard login hook, user service, reverse proxy, or public tunnel is installed.
 Automatic login startup remains deferred until after the trial.
 
@@ -269,12 +263,11 @@ After a Node upgrade, start a fresh Pi process instead: `/reload` cannot change 
 Reload browser pages to load the updated UI.
 
 To remove the integration, first set native `autoStart` to `false` in `~/.pi/dashboard/config.json` and stop Dashboard.
-Remove only the `./pi-dashboard` package entry from the tracked Pi settings, then `/reload` affected Pi sessions.
-Remove the managed `~/.pi/agent/pi-dashboard` symlink.
-If uninstalling the application too, remove `~/.local/share/pi-dashboard` after all Dashboard processes using its builds have stopped.
-Local package setup and `./setup services` install it again.
+Remove the managed `~/.pi/agent/pi-dashboard` symlink, then `/reload` affected Pi sessions.
+Pi skips the local package declaration when the link is absent.
+To uninstall the application too, remove the managed `~/.local/bin/pi-dashboard` symlink and remove `~/.local/share/pi-dashboard` after all Dashboard processes using its builds have stopped.
 Keep session files, pairing data, unrelated settings, and the rest of `~/.pi/` unless their deletion is intentional.
-Running `./setup services` again reconciles the configured policy; restore the package entry first if it was removed.
+To re-enable the integration, run `./setup dashboard`.
 
 ## Inspect the installed Pi
 

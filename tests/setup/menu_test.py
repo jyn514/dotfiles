@@ -363,7 +363,6 @@ install_glide_native() { record glide-install; }
 install_dragon_native() { record dragon-install; }
 install_mise() { record mise-install; }
 install_pi() { record pi-install; }
-install_dashboard() { record dashboard-install; }
 install_platform_bundles() { record platform-bundles; }
 cmd_alias() { return 0; }
 '''
@@ -392,6 +391,8 @@ libexec/setup/setup_dashboard.py*)
     shift
     if [ "$#" = 0 ]; then
         record dashboard-policy
+    elif [ "$#" = 1 ] && [ "$1" = --install-only ]; then
+        record dashboard-install
     elif [ "$#" = 2 ] && [ "$1" = --checkout ]; then
         record "dashboard-policy $*"
     else
@@ -427,6 +428,7 @@ esac
 
     def test_dashboard_route_forwards_checkout_path_as_one_argument(self):
         for options, expected in ((["dashboard"], "dashboard-policy"),
+                                  (["dashboard", "--install-only"], "dashboard-install"),
                                   (["dashboard", "--checkout", "/source with spaces"],
                                    "dashboard-policy --checkout /source with spaces")):
             with self.subTest(options=options):
@@ -434,7 +436,7 @@ esac
                 self.assertEqual(0, result.returncode, result.stderr)
                 self.assertEqual([expected], effects)
 
-    def test_services_configures_dashboard_after_existing_services_without_startup(self):
+    def test_services_leaves_dashboard_opt_in(self):
         for option in ("services", "11"):
             for system in ("Linux", "Darwin"):
                 with self.subTest(option=option, system=system):
@@ -445,24 +447,22 @@ esac
                                      "systemctl --user daemon-reload",
                                      "systemctl --user enable tmux.service",
                                      "sandbox-autostart"]
-                    expected += ["obsidian", "dashboard-policy"]
+                    expected += ["obsidian"]
                     self.assertEqual(0, result.returncode, result.stderr)
-                    # Exact effects retain tmux's existing reload/enable and rule
-                    # out any additional Dashboard daemon/start/reload commands.
                     self.assertEqual(expected, effects)
 
     def test_services_preserves_each_failure_and_stops_before_later_effects(self):
         steps = ["dotfiles", "loginctl enable-linger test-user",
                  "systemctl --user daemon-reload", "systemctl --user enable tmux.service",
-                 "sandbox-autostart", "obsidian", "dashboard-policy"]
+                 "sandbox-autostart", "obsidian"]
         for index, step in enumerate(steps):
             with self.subTest(failure=step):
                 result, effects = self.run_setup("services", fail_step=step)
                 self.assertEqual(31, result.returncode, result.stderr)
                 self.assertEqual(steps[:index + 1], effects)
 
-    def test_package_setup_keeps_system_installers_out_of_local_setup(self):
-        local = ["glide-policy", "mise-install", "pi-install", "dashboard-install", "platform-bundles"]
+    def test_package_setup_keeps_dashboard_opt_in_and_system_installers_out_of_local_setup(self):
+        local = ["glide-policy", "mise-install", "pi-install", "platform-bundles"]
         platform_packages = {
             "Linux": [],
             "Arch": ["glide-install", "dragon-install", "pacman -Q 1password", "1password-install"],

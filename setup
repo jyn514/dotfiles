@@ -183,13 +183,6 @@ install_pi() {
 	mise_run pi-install || return
 }
 
-install_dashboard() {
-	if exists apk; then
-		return 0
-	fi
-	MISE_GLOBAL_CONFIG_FILE="$MISE_SETUP_CONFIG" python3 libexec/setup/setup_dashboard.py --install-only
-}
-
 setup_dashboard() {
 	MISE_GLOBAL_CONFIG_FILE="$MISE_SETUP_CONFIG" python3 libexec/setup/setup_dashboard.py "$@"
 }
@@ -426,9 +419,7 @@ setup_services () {
 		echo 'tmux enabled for future boots; if no server is running, start it with systemctl --user start tmux.service'
 		python3 tools/codex-sandbox/lima/install-autostart.py || return
 	fi
-	python3 libexec/setup/setup_obsidian_sync.py || return
-	# Build and configure Dashboard without starting it or adding a login service.
-	setup_dashboard
+	python3 libexec/setup/setup_obsidian_sync.py
 }
 
 setup_install_global () {
@@ -482,7 +473,6 @@ setup_install_local () {
 	unset glide_disabled
 	install_mise || return
 	install_pi || return
-	install_dashboard || return
 	install_platform_bundles || return
 
 	if [ -n "${IS_MACOS:-}" ]; then
@@ -578,7 +568,7 @@ message () {
 [proc|12] install proc read guard
 [private-desktop|13] prepare private browser launch (add --steam for Steam instead)
 [macos-desktop] restore macOS desktop preferences and workflows
-[dashboard] build + configure Dashboard (optional --checkout PATH)
+[dashboard] opt in to Pi Dashboard (build + configure; optional --checkout PATH)
 Choose setup to run: "
 }
 

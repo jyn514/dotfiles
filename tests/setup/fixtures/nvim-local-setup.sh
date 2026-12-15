@@ -1,7 +1,6 @@
 # Keep package installation offline while exercising the real local setup path.
 install_mise() { return 0; }
 install_pi() { return 0; }
-install_dashboard() { return 0; }
 install_platform_bundles() { return 0; }
 setup_python() { return 0; }
 exists() { [ "$1" = nvim ]; }

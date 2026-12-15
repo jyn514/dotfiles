@@ -38,14 +38,9 @@ Backup and sandbox provisioning retain their separate setup commands;
 
 ### Pi Dashboard
 
-Ordinary package setup builds and installs Dashboard from its pinned source; mise supplies Node and pnpm.
-Run `./setup services` to configure its browser interface and bridge alongside the other user services.
-Dashboard configuration requires an online Tailscale connection and selects that IPv4 address plus `127.0.0.1` at the same HTTP port.
-Tracked policy lives in `config/pi-dashboard.json`; local pairing state and secrets remain in the runtime configuration.
-It does not start Dashboard; ordinary package setup does not configure or enable its bridge.
-See [browser and phone access](config/pi-agent/README.md#browser-and-phone-access) for pairing and operation,
-and [patch maintenance](libexec/setup/patches/README.md) before changing the pinned version.
-No Dashboard login service is installed.
+Pi Dashboard is opt-in: package setup and `./setup services` leave it alone.
+Run `./setup dashboard` to build and configure it.
+See [browser and phone access](config/pi-agent/README.md#browser-and-phone-access) for prerequisites, pairing, and operation.
 
 ### Python environments
 
