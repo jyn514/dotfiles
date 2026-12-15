@@ -1,6 +1,4 @@
 # Keep package installation offline while exercising the real local setup path.
-install_glide_native() { return 0; }
-install_dragon_native() { return 0; }
 install_mise() { return 0; }
 install_pi() { return 0; }
 install_dashboard() { return 0; }

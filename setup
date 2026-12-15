@@ -15,8 +15,6 @@ run_elevated() {
 }
 
 install_macos_local() {
-	brew install -q duti || return
-	brew install --cask glide-browser || return
 	cmd_alias gdu gdu-go || return
 	if exists cargo; then
 		brew_revision=$(bootstrap_python libexec/setup/install_bootstrap.py get git brew-command-not-found revision) || return
@@ -434,8 +432,7 @@ setup_services () {
 }
 
 setup_install_global () {
-	echo Installing global packages
-	./dev/package-plan apply --yes || return
+	setup_install_global_packages || return
 	if [ "$(id -u)" = 0 ]; then
 		./libexec/setup/setup_sudo.sh main
 	elif exists sudo; then
@@ -450,7 +447,22 @@ setup_install_global () {
 
 setup_install_global_packages () {
 	echo Installing global packages
-	./dev/package-plan apply --yes
+	./dev/package-plan apply --yes || return
+	if [ -n "${IS_MACOS:-}" ]; then
+		brew install -q duti || return
+		brew install --cask glide-browser || return
+	elif exists pacman; then
+		# Keep root-only bootstrap usable without building AUR packages as root.
+		if [ "$(id -u)" = 0 ]; then
+			echo 'Skipping Arch desktop packages as root; run ./setup install-global as your regular user to install them.' >&2
+			return 0
+		fi
+		install_glide_native || return
+		install_dragon_native || return
+		if ! pacman -Q 1password >/dev/null 2>&1; then
+			./libexec/setup/install_1password_arch.sh || return
+		fi
+	fi
 }
 
 setup_install_local () {
@@ -460,8 +472,6 @@ setup_install_local () {
 		return 1
 	fi
 	mkdir -p ~/.local/bin || return
-	install_glide_native || return
-	install_dragon_native || return
 	# The explicit setup config bypasses global conf.d, so carry its exclusion
 	# into bootstrap_python as well as ordinary shell invocations.
 	glide_disabled=$(python3 libexec/setup/glide.py) || return
@@ -477,10 +487,6 @@ setup_install_local () {
 
 	if [ -n "${IS_MACOS:-}" ]; then
 		install_macos_local || return
-	fi
-
-	if exists pacman && ! exists 1password; then
-		./libexec/setup/install_1password_arch.sh || return
 	fi
 
 	if ! [ -e ~/.config/zsh/antidote ]; then

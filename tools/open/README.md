@@ -33,7 +33,11 @@ On macOS, a second dry-run should report `(none)` in every section. The setup ow
 
 On Linux, setup assigns HTML, XHTML, and SVG to the browser after registering editor defaults. When Glide is installed, it selects Glide for those types and HTTP/HTTPS URLs. It also registers a hidden launcher that opens `mailto:` links in Fastmail through Glide. Otherwise it uses the current default browser for the file types.
 
-`./setup install-local` installs `glide-browser-bin` on Arch, using pacman when a repository supplies it or an existing paru/yay for the AUR. macOS uses `brew install --cask glide-browser`; other Linux systems retain the locked mise provider. Native Linux Glide disables its mise provider through a managed `~/.config/mise/conf.d/dotfiles-glide.toml`. Setup leaves old installed copies in place.
+`./setup install-global` installs `glide-browser-bin` on Arch, using pacman when a repository supplies it or an existing paru/yay for the AUR.
+On macOS, `install-global` installs the Glide cask and `duti` through Homebrew.
+On Linux, `./setup install-local` selects an existing native Glide or uses the locked mise provider.
+Native Linux Glide disables its mise provider through a managed `~/.config/mise/conf.d/dotfiles-glide.toml`.
+Setup leaves old installed copies in place.
 
 The native package supplies `glide-browser-bin.desktop`. The mise fallback gets a generated `glide-mise.desktop` that invokes mise directly, so GUI launching does not require shell activation. Run `./setup mimetypes` after local installation to register the selected launcher.
 

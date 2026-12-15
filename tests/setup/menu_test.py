@@ -267,7 +267,14 @@ setup_proc_hardening() { record proc-hardening; }
             fake_id = binary_directory / "id"
             fake_id.write_text('#!/bin/sh\nprintf "0\\n"\n')
             fake_id.chmod(0o755)
+            fake_uname = binary_directory / "uname"
+            fake_uname.write_text("#!/bin/sh\necho Linux\n")
+            fake_uname.chmod(0o755)
+            fake_pacman = binary_directory / "pacman"
+            fake_pacman.write_text("#!/bin/sh\nexit 99\n")
+            fake_pacman.chmod(0o755)
             env = os.environ.copy()
+            env.pop("IS_MACOS", None)
             env.update(
                 HOME=str(directory),
                 PATH=f"{binary_directory}:{env['PATH']}",
@@ -289,6 +296,7 @@ setup_proc_hardening() { record proc-hardening; }
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual("apply --yes\n", package_plan_arguments)
         self.assertEqual("main\n", setup_sudo_arguments)
+        self.assertIn("Skipping Arch desktop packages as root", result.stderr)
 
     def test_mise_command_does_not_consume_later_menu_choices(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -323,13 +331,15 @@ setup_proc_hardening() { record proc-hardening; }
 
 
 class ServicesDispatchTests(unittest.TestCase):
-    def run_setup(self, option, system="Linux", fail_step=""):
+    def run_setup(self, option, system="Linux", fail_step="", onepassword_installed=False):
         """Run real dispatch/functions, replacing effects rather than the services function."""
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             shell_library = directory / "lib/shell"
             shell_library.mkdir(parents=True)
-            (shell_library / "lib.sh").write_text('exists() { return 1; }\n')
+            (shell_library / "lib.sh").write_text(
+                'exists() { [ "$TEST_SYSTEM:$1" = Arch:pacman ] || [ "$1" = sudo ]; }\n'
+            )
             (shell_library / "env.sh").write_text("")
             (directory / "config").mkdir()
             (directory / ".config/zsh/antidote").mkdir(parents=True)
@@ -344,7 +354,6 @@ record() {
 '''
             overrides = record + '''
 setup_dotfiles() { record dotfiles; }
-setup_install_global() { record global; }
 setup_basics() { record basics; }
 setup_shell() { record shell; }
 setup_python() { record python; }
@@ -366,8 +375,11 @@ cmd_alias() { return 0; }
             binary = directory / "bin"
             binary.mkdir()
             commands = {
-                "uname": 'printf "%s\\n" "$TEST_SYSTEM"\n',
-                "id": 'printf "test-user\\n"\n',
+                "uname": 'if [ "$TEST_SYSTEM" = Arch ]; then echo Linux; else echo "$TEST_SYSTEM"; fi\n',
+                "id": 'if [ "${1:-}" = -u ]; then echo 1000; else echo test-user; fi\n',
+                "sudo": 'record "sudo $*"\n',
+                "brew": 'record "brew $*"\n',
+                "pacman": 'record "pacman $*"; [ "$ONEPASSWORD_INSTALLED" = 1 ]\n',
                 "loginctl": 'record "loginctl $*"\n',
                 "systemctl": 'record "systemctl $*"\n',
                 "tailscale": 'record forbidden-tailscale; exit 94\n',
@@ -393,9 +405,16 @@ esac
                 command = binary / name
                 command.write_text("#!/bin/sh\n" + record + body)
                 command.chmod(0o755)
+            for path, step in (("dev/package-plan", 'record "package-plan $*"'),
+                               ("libexec/setup/install_1password_arch.sh", "record 1password-install")):
+                command = directory / path
+                command.parent.mkdir(parents=True, exist_ok=True)
+                command.write_text("#!/bin/sh\n" + record + step + "\n")
+                command.chmod(0o755)
             env = os.environ | {
                 "HOME": str(directory), "PATH": f"{binary}:{os.environ['PATH']}",
                 "SETUP_EFFECT_LOG": str(log), "TEST_SYSTEM": system,
+                "ONEPASSWORD_INSTALLED": "1" if onepassword_installed else "0",
                 "EXPECTED_MISE_CONFIG": str(directory / "config/mise.toml"),
                 "FAIL_STEP": fail_step, "SETUP_NONINTERACTIVE": "1",
             }
@@ -442,16 +461,38 @@ esac
                 self.assertEqual(31, result.returncode, result.stderr)
                 self.assertEqual(steps[:index + 1], effects)
 
-    def test_local_and_all_install_packages_without_dashboard_or_tailscale_configuration(self):
-        local = ["glide-install", "dragon-install", "glide-policy", "mise-install",
-                 "pi-install", "dashboard-install", "platform-bundles"]
-        for option, expected in (("local", local + ["python"]),
-                                 ("all", ["global"] + local +
-                                  ["basics", "shell", "python", "vim", "sandbox"])):
-            with self.subTest(option=option):
-                result, effects = self.run_setup(option)
-                self.assertEqual(0, result.returncode, result.stderr)
-                self.assertEqual(expected, effects)
+    def test_package_setup_keeps_system_installers_out_of_local_setup(self):
+        local = ["glide-policy", "mise-install", "pi-install", "dashboard-install", "platform-bundles"]
+        platform_packages = {
+            "Linux": [],
+            "Arch": ["glide-install", "dragon-install", "pacman -Q 1password", "1password-install"],
+            "Darwin": ["brew install -q duti", "brew install --cask glide-browser"],
+        }
+        for platform, packages in platform_packages.items():
+            global_packages = ["package-plan apply --yes", *packages]
+            system_settings = ["sudo --preserve-env=PATH ./libexec/setup/setup_sudo.sh main"]
+            for option, expected in (
+                ("install-local", local + ["python"]),
+                ("local", local + ["python"]),
+                ("install-global", global_packages),
+                ("all", global_packages + system_settings + local +
+                 ["basics", "shell", "python", "vim", "sandbox"]),
+            ):
+                with self.subTest(platform=platform, option=option):
+                    result, effects = self.run_setup(option, platform)
+                    self.assertEqual(0, result.returncode, result.stderr)
+                    self.assertEqual(expected, effects)
+
+    def test_global_setup_leaves_installed_arch_1password_in_place(self):
+        result, effects = self.run_setup("install-global", "Arch", onepassword_installed=True)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(["package-plan apply --yes", "glide-install", "dragon-install",
+                          "pacman -Q 1password"], effects)
+
+    def test_all_stops_when_a_global_package_install_fails(self):
+        result, effects = self.run_setup("all", "Arch", fail_step="dragon-install")
+        self.assertEqual(31, result.returncode, result.stderr)
+        self.assertEqual(["package-plan apply --yes", "glide-install", "dragon-install"], effects)
 
 
 if __name__ == "__main__":

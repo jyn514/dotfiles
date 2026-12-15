@@ -335,11 +335,6 @@ class NativePackageInstallerTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual([], commands)
 
-    def test_macos_installs_the_browser_cask(self):
-        result, commands = self.run_installer(["brew"], GLIDE_TEST_PLATFORM="macos")
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertIn("brew <install> <--cask> <glide-browser>", commands)
-
     def test_dragon_installs_from_aur_on_arch(self):
         for helper in ("paru", "yay"):
             with self.subTest(helper=helper):
