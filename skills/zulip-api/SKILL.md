@@ -13,8 +13,8 @@ private proxy read does not require this public-channel catalog.
 ## Choose the access path
 
 - For private or otherwise authenticated channels, use the installed `zulip`
-  command. It exposes only paginated `GET /messages` requests through a trusted
-  proxy while keeping the full-power API key outside the agent environment.
+  command. The proxy exposes typed read-only requests for channel and topic lists
+  and paginated channel messages, without exposing the API key to the agent.
 - For web-public channels, use the unauthenticated API workflow below. It
   supports narrower searches and permalink recovery without credentials.
 
@@ -30,13 +30,19 @@ when supplied because the command extracts and decodes its topic:
 ```sh
 zulip CHANNEL_ID --format jsonl
 zulip CHANNEL_ID --topic 'TOPIC' --format jsonl
+zulip CHANNEL_ID --sender USER_ID --format jsonl
+zulip CHANNEL_ID --topic 'TOPIC' --near MSG_ID --format jsonl
 zulip CHANNEL_ID --topic 'TOPIC' --after YYYY-MM-DD --before YYYY-MM-DD --format jsonl
 zulip CHANNEL_ID --list-topics --format jsonl
 zulip 'https://rust-lang.zulipchat.com/#narrow/channel/ID-NAME/topic/TOPIC' --format jsonl
 ```
 
-When the topic is unknown, list topics first and select the smallest relevant
-scope. Add `--after` and/or `--before` when the relevant dates are known.
+For a request about one sender, use `--sender` with the numeric Zulip user ID instead of filtering whole transcripts locally.
+If the request spans channels, use `zulip --list-channels --format jsonl` to find accessible channel IDs and query the relevant channels in sequence.
+Use `--near` with the channel, topic, and message ID to read the anchor and up to ten messages on either side without exporting the whole topic.
+Omit sender and date filters to retain surrounding messages.
+For a topic-specific request where the topic is unknown, list topics first and select the smallest relevant scope.
+Add `--after` and/or `--before` when the relevant dates are known.
 
 Do not export an entire channel merely to search or filter it locally.
 Export the full channel only when the user requests it or no topic can answer
@@ -52,7 +58,7 @@ for a Markdown transcript. If saving private output, create the destination
 with mode `0600` before redirecting into it.
 
 The proxy intentionally does not support arbitrary narrow operators, direct
-messages, message-ID recovery, writes, uploads, or other API endpoints. If the
+messages, recovery by message ID alone, writes, uploads, or general API access. If the
 requested private operation is outside this grammar, report that boundary; do
 not bypass it.
 

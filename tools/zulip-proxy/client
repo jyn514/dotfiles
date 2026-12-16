@@ -27,6 +27,10 @@ def arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="zulip")
     parser.add_argument("channel", nargs="?", help="numeric channel ID or Zulip narrow URL")
     parser.add_argument("--topic", help="limit the transcript to one topic")
+    parser.add_argument("--sender", type=positive_id, metavar="USER_ID",
+                        help="limit the transcript to one numeric Zulip user ID")
+    parser.add_argument("--near", type=positive_id, metavar="MESSAGE_ID",
+                        help="show up to 10 messages on each side of a message in a topic")
     parser.add_argument("--list-topics", action="store_true", help="list channel topics")
     parser.add_argument("--list-channels", action="store_true", help="list available channels")
     parser.add_argument("--after", type=iso_date, help="include messages after YYYY-MM-DD")
@@ -36,6 +40,18 @@ def arguments() -> argparse.Namespace:
         help="output format (default: markdown)",
     )
     return parser.parse_args()
+
+
+def positive_id(value: str) -> int:
+    if value.isascii() and value.isdecimal():
+        try:
+            parsed = int(value)
+        except ValueError:
+            pass
+        else:
+            if parsed > 0:
+                return parsed
+    raise argparse.ArgumentTypeError("must be a positive numeric Zulip ID")
 
 
 def iso_date(value: str) -> str:
@@ -171,6 +187,8 @@ def request_page(
     anchor: str | int,
     after: str | None = None,
     before: str | None = None,
+    *,
+    sender_id: int | None = None,
 ) -> dict:
     request = {
         "version": PROTOCOL_VERSION,
@@ -183,6 +201,22 @@ def request_page(
         request["after"] = after
     if before is not None:
         request["before"] = before
+    if sender_id is not None:
+        request["sender_id"] = sender_id
+    return read_message_response(request, anchor if isinstance(anchor, int) else 0)
+
+
+def request_context(channel_id: int, topic: str, message_id: int) -> dict:
+    return read_message_response({
+        "version": PROTOCOL_VERSION,
+        "operation": "context",
+        "channel_id": channel_id,
+        "topic": topic,
+        "anchor": message_id,
+    })
+
+
+def read_message_response(request: dict, after_id: int = 0) -> dict:
     response = exchange(request)
     if set(response) != {"version", "messages", "found_newest", "history_limited"}:
         raise RuntimeError("proxy returned a malformed response")
@@ -192,7 +226,7 @@ def request_page(
         or not isinstance(response["history_limited"], bool)
     ):
         raise RuntimeError("proxy returned malformed pagination data")
-    previous = anchor if isinstance(anchor, int) else 0
+    previous = after_id
     message_fields = {"id", "timestamp", "sender_full_name", "display_recipient", "subject", "content"}
     for message in response["messages"]:
         if (not isinstance(message, dict) or set(message) != message_fields or
@@ -257,13 +291,17 @@ def markdown(message: dict) -> str:
 
 def main() -> int:
     args = arguments()
+    if args.near is not None and (
+        args.sender is not None or args.after or args.before or args.list_topics or args.list_channels
+    ):
+        raise RuntimeError("--near cannot be combined with sender, date, or list options")
     if args.list_channels:
         if (
             args.channel is not None or args.list_topics or args.topic is not None
-            or args.after or args.before
+            or args.sender is not None or args.after or args.before
         ):
             raise RuntimeError(
-                "--list-channels cannot be combined with channel, topic, date, or --list-topics options"
+                "--list-channels cannot be combined with channel, topic, sender, date, or --list-topics options"
             )
         channels = request_channels()
         if args.format == "jsonl":
@@ -278,11 +316,13 @@ def main() -> int:
     if args.channel is None:
         raise RuntimeError("a channel ID or narrow URL is required unless --list-channels is used")
     channel_id, topic = parse_channel(args.channel, args.topic)
+    if args.near is not None and topic is None:
+        raise RuntimeError("--near requires a topic (supply --topic or a Zulip topic URL)")
     if args.after and args.before and args.after >= args.before:
         raise RuntimeError("--after must be earlier than --before")
     if args.list_topics:
-        if topic is not None or args.after is not None or args.before is not None:
-            raise RuntimeError("--list-topics cannot be combined with topic or date filters")
+        if topic is not None or args.sender is not None or args.after is not None or args.before is not None:
+            raise RuntimeError("--list-topics cannot be combined with topic, sender, or date filters")
         topics = request_topics(channel_id)
         if args.format == "jsonl":
             for item in topics:
@@ -292,12 +332,18 @@ def main() -> int:
             for item in topics:
                 print(f"- {item['name']} (latest message ID: {item['max_id']})")
         return 0
-    if args.format == "markdown":
-        print(f"# Zulip transcript for channel {channel_id}\n")
+    if args.format == "markdown" and args.near is None:
+        sender_label = f" from user {args.sender}" if args.sender is not None else ""
+        print(f"# Zulip transcript for channel {channel_id}{sender_label}\n")
     anchor: str | int = "oldest"
     history_limited = False
     while True:
-        response = request_page(channel_id, topic, anchor, args.after, args.before)
+        if args.near is not None and topic is not None:
+            response = request_context(channel_id, topic, args.near)
+            if args.format == "markdown":
+                print(f"# Zulip context around message {args.near} in channel {channel_id}\n")
+        else:
+            response = request_page(channel_id, topic, anchor, args.after, args.before, sender_id=args.sender)
         history_limited = history_limited or response["history_limited"]
         messages = response["messages"]
         for message in messages:
@@ -305,7 +351,7 @@ def main() -> int:
                 print(json.dumps(message, ensure_ascii=False, separators=(",", ":")))
             else:
                 sys.stdout.write(markdown(message))
-        if response["found_newest"]:
+        if args.near is not None or response["found_newest"]:
             if history_limited:
                 print("zulip: warning: server history limits omitted older messages", file=sys.stderr)
             return 0

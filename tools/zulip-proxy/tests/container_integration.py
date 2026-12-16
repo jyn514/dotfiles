@@ -77,7 +77,7 @@ class ZulipHandler(BaseHTTPRequestHandler):
                 }
             else:
                 assert parsed.path == "/api/v1/streams"
-                assert query == {"include_can_access_content": ["true"]}
+                assert query == {"include_can_access_content": ["true"], "exclude_archived": ["false"]}
                 response = {
                     "result": "success",
                     "streams": [{"stream_id": 456, "name": "general", "description": "ignored"}],

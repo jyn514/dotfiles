@@ -32,6 +32,8 @@ Credential and policy changes take effect after all sandboxes for that checkout 
 ```sh
 zulip 123
 zulip 123 --topic 'release planning'
+zulip 123 --sender 456 --format jsonl
+zulip 123 --topic 'release planning' --near 789 --format jsonl
 zulip 'https://chat.example.com/#narrow/channel/123-name/topic/release.20planning'
 zulip 123 --after 2026-03-01 --before 2026-04-01
 zulip --list-channels
@@ -42,11 +44,18 @@ zulip 123 --format jsonl > transcript.jsonl
 The default output is Markdown.
 Dates use `YYYY-MM-DD`;
 `--after` must precede `--before`.
-`--list-channels` lists channel IDs and names returned by Zulip's `/streams` API with
-`include_can_access_content=true`, limited to channels whose content the account can
-access. The API filter was introduced in Zulip 10.0; the helper rejects responses that
-report it unsupported. This option cannot be combined with a channel, topic, date, or
-`--list-topics` option. `--list-topics` cannot be combined with topic or date filters.
+`--sender` accepts a numeric Zulip user ID and filters server-side within the specified channel, including private channels the configured account can read.
+It can be combined with topic and date filters.
+To find a sender across channels, use `--list-channels --format jsonl` and run the sender query for each selected channel in sequence.
+A sender query cannot include direct messages.
+`--near` returns the specified message and up to 10 messages before and after it in one topic, regardless of sender.
+Supply the topic with `--topic` or a Zulip topic URL and the message ID with `--near`.
+The command fails if the message is unavailable or not in that topic.
+`--near` cannot be combined with sender, date, or list options.
+`--list-channels` lists channel IDs and names whose content the account can access, including archived channels.
+The adapter rejects responses that report either Zulip 10.0 filter (`include_can_access_content` or `exclude_archived`) unsupported.
+This option cannot be combined with a channel, topic, sender, date, or `--list-topics` option.
+`--list-topics` cannot be combined with topic, sender, or date filters.
 
 On the host, the client routes through the active repository proxy when one exists and otherwise performs the same read-only request locally.
 In a sandbox, it uses only the mounted proxy socket and never falls back locally.

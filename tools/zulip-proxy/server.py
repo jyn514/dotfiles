@@ -23,6 +23,7 @@ with Path(__file__).with_name("protocol.json").open(encoding="utf-8") as stream:
 PROTOCOL_VERSION = PROTOCOL["version"]
 MAX_REQUEST = PROTOCOL["max_request_bytes"]
 MAX_RESPONSE = PROTOCOL["max_response_bytes"]
+CONTEXT_PER_SIDE = 10
 SESSION_KEY = os.environ.get("ZULIP_BROKER_KEY")
 CADDY_ENDPOINT = os.environ.get("ZULIP_CADDY_ENDPOINT")
 CADDY_TOKEN = os.environ.get("ZULIP_CADDY_TOKEN")
@@ -112,10 +113,11 @@ def parse_request(body: bytes) -> dict[str, Any]:
     if not isinstance(request, dict):
         raise RequestError("request has missing or unknown fields")
     operation = request.get("operation", "messages")
-    if operation not in {"channels", "topics", "messages"}:
+    if not isinstance(operation, str) or operation not in {"channels", "topics", "messages", "context"}:
         raise RequestError("unsupported operation")
     channel_list_request = {"version", "operation"}
     topic_list_request = {"version", "operation", "channel_id"}
+    context_fields = {"version", "operation", "channel_id", "topic", "anchor"}
     message_fields = {"version", "channel_id", "topic", "anchor", "include_anchor"}
     if operation == "channels":
         if set(request) != channel_list_request:
@@ -123,7 +125,10 @@ def parse_request(body: bytes) -> dict[str, Any]:
     elif operation == "topics":
         if set(request) != topic_list_request:
             raise RequestError("request has missing or unknown fields")
-    elif not message_fields <= set(request) or set(request) - message_fields - {"after", "before"}:
+    elif operation == "context":
+        if set(request) != context_fields:
+            raise RequestError("request has missing or unknown fields")
+    elif not message_fields <= set(request) or set(request) - message_fields - {"after", "before", "sender_id"}:
         raise RequestError("request has missing or unknown fields")
     if request["version"] != PROTOCOL_VERSION:
         raise RequestError("unsupported protocol version")
@@ -134,6 +139,10 @@ def parse_request(body: bytes) -> dict[str, Any]:
         raise RequestError("channel_id must be a positive integer")
     if operation == "topics":
         return request
+    if "sender_id" in request:
+        sender_id = request["sender_id"]
+        if type(sender_id) is not int or sender_id <= 0:
+            raise RequestError("sender_id must be a positive integer")
     for field in ("after", "before"):
         if field in request:
             value = request[field]
@@ -155,6 +164,12 @@ def parse_request(body: bytes) -> dict[str, Any]:
     ):
         raise RequestError("topic must be a bounded single-line string or null")
     anchor = request["anchor"]
+    if operation == "context":
+        if topic is None:
+            raise RequestError("context requires a topic")
+        if type(anchor) is not int or anchor <= 0:
+            raise RequestError("context anchor must be a positive message ID")
+        return request
     if not (
         anchor == "oldest"
         or isinstance(anchor, int) and not isinstance(anchor, bool) and anchor > 0
@@ -165,7 +180,9 @@ def parse_request(body: bytes) -> dict[str, Any]:
     return request
 
 
-def validate_messages(messages: Any, after_id: int = 0) -> list[dict[str, Any]]:
+def validate_messages(
+    messages: Any, after_id: int = 0, *, sender_id: int | None = None,
+) -> list[dict[str, Any]]:
     if not isinstance(messages, list):
         raise RequestError("Zulip returned malformed message data")
     previous = after_id
@@ -179,6 +196,10 @@ def validate_messages(messages: Any, after_id: int = 0) -> list[dict[str, Any]]:
                 not isinstance(message.get("timestamp"), int) or message["timestamp"] < 0 or
                 not all(isinstance(message.get(field), str) for field in required_strings)):
             raise RequestError("Zulip returned malformed or unordered message data")
+        if sender_id is not None and (
+            type(message.get("sender_id")) is not int or message["sender_id"] != sender_id
+        ):
+            raise RequestError("Zulip returned a message that does not match the requested sender")
         previous = message["id"]
     return [{field: message[field] for field in (
         "id", "timestamp", "sender_full_name", "display_recipient", "subject", "content",
@@ -195,14 +216,19 @@ def fetch_page(
     ]
     if request["topic"] is not None:
         narrow.append({"operator": "topic", "operand": request["topic"]})
+    sender_id = request.get("sender_id")
+    if sender_id is not None:
+        narrow.append({"operator": "sender", "operand": sender_id})
     for field in ("after", "before"):
         if field in request:
             narrow.append({"operator": f"sent-{field}", "operand": request[field]})
+    context = request.get("operation") == "context"
+    anchor = request["anchor"]
     query = urlencode({
-        "anchor": request["anchor"],
-        "include_anchor": json.dumps(request["include_anchor"]),
-        "num_before": 0,
-        "num_after": 100,
+        "anchor": anchor,
+        "include_anchor": json.dumps(context or request["include_anchor"]),
+        "num_before": CONTEXT_PER_SIDE if context else 0,
+        "num_after": CONTEXT_PER_SIDE if context else 100,
         "apply_markdown": "false",
         "allow_empty_topic_name": "true",
         "narrow": json.dumps(narrow, separators=(",", ":")),
@@ -211,9 +237,24 @@ def fetch_page(
     result = fetch_json(http_request, opener)
     if result.get("result") != "success":
         raise RequestError(result.get("msg", "Zulip returned a malformed response"))
-    messages = validate_messages(
-        result.get("messages"), request["anchor"] if isinstance(request["anchor"], int) else 0,
-    )
+    raw_messages = result.get("messages")
+    after_id = anchor if isinstance(anchor, int) and not context else 0
+    messages = validate_messages(raw_messages, after_id, sender_id=sender_id)
+    if context:
+        ids = [message["id"] for message in messages]
+        if result.get("found_anchor") is not True or anchor not in ids:
+            raise RequestError("message not found in the requested channel and topic")
+        anchor_index = ids.index(anchor)
+        if anchor_index > CONTEXT_PER_SIDE or len(ids) - anchor_index - 1 > CONTEXT_PER_SIDE:
+            raise RequestError("Zulip returned too many messages around the anchor")
+        channel_id = request["channel_id"]
+        topic = request["topic"].casefold()
+        if any(
+            type(message.get("stream_id")) is not int or message["stream_id"] != channel_id
+            or message["subject"].casefold() != topic
+            for message in raw_messages
+        ):
+            raise RequestError("Zulip returned a message outside the requested channel and topic")
     return {
         "version": PROTOCOL_VERSION,
         "messages": messages,
@@ -284,7 +325,7 @@ def fetch_channels(
     if request != {"version": PROTOCOL_VERSION, "operation": "channels"}:
         raise RequestError("invalid channel-list request")
     channels_endpoint = (
-        endpoint.removesuffix("/messages") + "/streams?include_can_access_content=true"
+        endpoint.removesuffix("/messages") + "/streams?include_can_access_content=true&exclude_archived=false"
     )
     result = fetch_json(caddy_request(channels_endpoint), opener)
     if not isinstance(result, dict):
@@ -294,6 +335,8 @@ def fetch_channels(
         raise RequestError("Zulip returned malformed unsupported-parameter data")
     if "include_can_access_content" in unsupported:
         raise RequestError("Zulip server cannot list every channel with content access")
+    if "exclude_archived" in unsupported:
+        raise RequestError("Zulip server cannot include archived channels in the channel list")
     channels = result.get("streams")
     if result.get("result") != "success" or not isinstance(channels, list):
         raise RequestError(result.get("msg", "Zulip returned a malformed channel list"))

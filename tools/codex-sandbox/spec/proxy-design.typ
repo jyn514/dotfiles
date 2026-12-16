@@ -490,16 +490,20 @@ Flower R2 is excluded. AWS Signature Version 4 binds request material and must p
 === Fixed routes
 
 The Zulip typed adapter remains the only agent/host application interface.
-It accepts transcript, topic-list, and available-channel-list framed operations, constructs requests, paginates, serializes access,
+It accepts transcript, message-context, topic-list, and available-channel-list framed operations, constructs requests, paginates, serializes access,
 enforces two-second pacing, honors bounded `429 Retry-After`, validates complete responses, and emits the existing schemas.
 It calls its local Caddy at only three finite route families on the one launcher-admitted Zulip host:
 
 - `GET /api/v1/messages` with the adapter-constructed bounded query
 - `GET /api/v1/users/me/<numeric-user-id>/topics` with the adapter-constructed bounded query
-- `GET /api/v1/streams?include_can_access_content=true` for available-channel listing
+- `GET /api/v1/streams?include_can_access_content=true&exclude_archived=false` for available-channel listing
 
-Channel listing returns only numeric channel IDs and names for content the account can access.
-The adapter rejects servers that report the content-access filter unsupported; it does not fall back to an unfiltered listing.
+A transcript request always specifies a channel and can optionally specify a numeric sender ID.
+For sender-filtered requests, the adapter checks that every upstream message matches that sender before returning the page.
+A message-context request specifies a channel, topic, and anchor message ID.
+The adapter returns the anchor and up to 10 messages on each side in that topic, or rejects the whole response if the anchor is absent or the window is out of scope.
+Channel listing returns only numeric channel IDs and names for content the account can access, including archived channels.
+The adapter rejects servers that report either channel-list parameter unsupported; it does not fall back to an unfiltered or partial listing.
 
 Caddy has explicit matchers for those families and a non-proxying catch-all. The agent never receives a general Zulip HTTP endpoint. Host routing continues through the typed adapter, and the sandbox client never falls back locally.
 
