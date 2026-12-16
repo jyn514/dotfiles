@@ -426,6 +426,19 @@ class JjDispatchTest(unittest.TestCase):
                                      calls[0]["email"])
                     self.assertNotIn("could not determine active Pi model", result.stderr)
 
+    def test_default_identity_leaves_jj_user_config_authoritative(self):
+        local = self.repo()
+        env = {**self.env, "JJ_AGENT": "pi", "JJ_AGENT_IDENTITY": "default"}
+        for role, cwd in (("native", local), ("proxy", ROOT)):
+            with self.subTest(role=role):
+                self.record.unlink(missing_ok=True)
+                result = self.run_wrapper("status", cwd=cwd, env=env)
+                self.assertEqual(0, result.returncode, result.stderr)
+                call = self.calls()[0]
+                self.assertEqual(role, call["role"])
+                self.assertIsNone(call["user"])
+                self.assertIsNone(call["email"])
+
     def test_unknown_call_pi_model_never_falls_back_on_native_or_proxy(self):
         local = self.repo()
         model = self.root / "shared-model.json"

@@ -1488,10 +1488,25 @@ def tic_guard_arguments(state: State, command: list[str]) -> list[str]:
     return arguments
 
 
+def jj_agent_identity(repository: Path) -> str:
+    result = subprocess.run(
+        ["jj", "--repository", str(repository), "--ignore-working-copy",
+         "config", "get", "agent.identity"],
+        text=True, capture_output=True,
+    )
+    if result.returncode != 0:
+        detail = result.stderr.strip() or "jj config get failed"
+        raise LauncherError(f"cannot resolve agent.identity: {detail}")
+    identity = result.stdout.strip()
+    if identity not in {"model", "default"}:
+        raise LauncherError(f"invalid agent.identity setting: {identity}")
+    return identity
+
+
 def build_agent_command(
     state: State, arguments: list[str], *, timing: bool,
     resource_paths: dict[str, str], guest_working_directory: Path,
-    pi_extensions: Path,
+    pi_extensions: Path, agent_identity: str,
 ) -> list[str]:
     """Construct and validate the agent container command without starting it."""
     project_work = workspace_work_root(state.workspaces[0])
@@ -1508,6 +1523,7 @@ def build_agent_command(
           else (["--secret", "codex-github-token,type=env,target=GH_TOKEN", "--entrypoint", TOOL_WORKER_COMMAND[0]]
                 if not isinstance(OUTER_RUNTIME, VMRuntime) else ["--entrypoint", TOOL_WORKER_COMMAND[0]])),
         "--env", "JJ_AGENT=pi",
+        "--env", f"JJ_AGENT_IDENTITY={agent_identity}",
         "--env", "CODEX_SANDBOX_TOOL_WORKER=1",
         "--env", "CODEX_SANDBOX_TOOL_READY=/home/codex/.pi/agent/tool-worker-ready",
         "--env", f"SANDBOX_WORK={scratch}",
@@ -1649,10 +1665,11 @@ def run_agent(state: State, arguments: list[str]) -> int:
         state.repository, Path(pi_resource_paths[str(state.repository)]),
         state.host_working_directory,
     )
+    identity = jj_agent_identity(state.repository)
     command = build_agent_command(
         state, arguments, timing=timing, resource_paths=pi_resource_paths,
         guest_working_directory=container_working_directory,
-        pi_extensions=pi_extensions,
+        pi_extensions=pi_extensions, agent_identity=identity,
     )
     reserved = {
         "CODEX_SANDBOX_KEYCHAIN_ADDRESS", "CODEX_SANDBOX_KEYCHAIN_TOKEN",
@@ -1678,6 +1695,7 @@ def run_agent(state: State, arguments: list[str]) -> int:
         "CODEX_SANDBOX_PI_RESOURCE_PATHS": json.dumps(pi_resource_paths),
         "PI_SUBAGENT_PI_BIN": str(host_pi_bin),
         "JJ_AGENT": "pi",
+        "JJ_AGENT_IDENTITY": identity,
         "PI_MODEL_FILE": str(state.pi_model_file),
         "PI_MODEL_SESSION_ID": state.pi_model_session_id,
         "CODEX_SANDBOX_TOOL_READY_HOST": str(state.pi_agent_tmp / "tool-worker-ready.validated"),

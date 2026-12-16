@@ -57,6 +57,17 @@ def read_calls(path: Path) -> list[list[str]]:
 
 
 class ContainerRepositoryPathTest(unittest.TestCase):
+    def test_agent_identity_uses_jj_effective_repository_config(self):
+        function = runpy.run_path(str(LAUNCHER))["jj_agent_identity"]
+        repository = Path("/home/jyn/work/project")
+        completed = subprocess.CompletedProcess([], 0, stdout="default\n", stderr="")
+        with mock.patch("subprocess.run", return_value=completed) as run:
+            self.assertEqual("default", function(repository))
+        run.assert_called_once_with([
+            "jj", "--repository", str(repository), "--ignore-working-copy",
+            "config", "get", "agent.identity",
+        ], text=True, capture_output=True)
+
     def test_host_pi_startup_overlap_requires_the_input_barrier(self):
         blocks = runpy.run_path(str(LAUNCHER))["host_pi_blocks_startup_input"]
         with tempfile.TemporaryDirectory() as directory:
@@ -153,6 +164,7 @@ class ContainerRepositoryPathTest(unittest.TestCase):
                                 stdout=f"{git_directory}\n{git_directory}\n")),
                             "host_pi_resource_paths": lambda _state: {
                                 str(repository): "/home/codex/src/repo"},
+                            "jj_agent_identity": lambda _repository: "default",
                             "build_agent_command": mock.Mock(return_value=[
                                 "docker", "run", "--name", "worker-container", "agent-image"]),
                         }):
@@ -164,6 +176,7 @@ class ContainerRepositoryPathTest(unittest.TestCase):
                     owner.return_value.worker_lost.assert_called_once_with()
                     environment = owner.call_args.args[3]
                     self.assertEqual("/home/codex/src/repo", environment["CODEX_SANDBOX_GUEST_REPO"])
+                    self.assertEqual("default", environment["JJ_AGENT_IDENTITY"])
                     self.assertEqual("/home/codex/src/repo/nested", environment["CODEX_SANDBOX_GUEST_CWD"])
                     self.assertEqual(["admitted-engine", "fixed-channel"],
                                      json.loads(environment["CODEX_SANDBOX_TOOL_COMMAND"]))

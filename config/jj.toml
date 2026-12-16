@@ -3,6 +3,9 @@
 #fsmonitor.backend = "watchman"
 fsmonitor.watchman.register-snapshot-trigger = true
 
+[agent]
+identity = "model"
+
 [ui]
 default-command = "log"
 pager.command = ["less"]
@@ -41,6 +44,8 @@ log = '@ | trunk()..author(substring:"jyn" | "325577925+one-esk-nineteen@users.n
 private-commits = 'subject(exact:"apfs-workaround")'
 [--rust.revsets]
 bookmark-advance-to = "closest_pushable(@-)"
+[--rust.agent]
+identity = "default"
 
 [revset-aliases]
 "private()" = 'description("private:*")'

@@ -108,6 +108,13 @@ def codex_model(env):
 
 
 def identity(env, command):
+    mode = env.get('JJ_AGENT_IDENTITY', 'model')
+    if mode == 'default':
+        env.pop('JJ_USER', None)
+        env.pop('JJ_EMAIL', None)
+        return
+    if mode != 'model':
+        raise WrapperError(f'invalid agent.identity setting: {mode}')
     agent = (env.get('JJ_AGENT') or ('claude' if env.get('CLAUDECODE') else '')
              or ('pi' if env.get('PI_CODING_AGENT') else '')
              or ('codex' if env.get('CODEX_THREAD_ID') else ''))
