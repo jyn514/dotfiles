@@ -140,7 +140,16 @@ python3 tools/codex-sandbox/sandbox_credentials.py --provider lima-docker invali
 
 ## VM lifecycle and login startup
 
-Stop or resume this VM with:
+On Linux with the login unit installed, use the user service to stop, start,
+or restart this VM:
+
+```sh
+systemctl --user stop sandbox-host-docker.service
+systemctl --user start sandbox-host-docker.service
+systemctl --user restart sandbox-host-docker.service
+```
+
+Without the login unit, use the lifecycle controller directly:
 
 ```sh
 python3 tools/codex-sandbox/lima/docker_host.py stop
@@ -158,7 +167,9 @@ python3 tools/codex-sandbox/lima/install-autostart.py
 ```
 
 The installer enables and starts `sandbox-host-docker.service` and `agent-build-docker.service` in user systemd when their VMs are provisioned.
-They invoke the existing lifecycle controllers independently and refresh nested-build connection settings.
+It upgrades previously generated start-only units and reloads them without restarting an active service.
+Each unit calls its lifecycle controller to start the VM and to shut it down when the unit stops, including at user-manager shutdown.
+Starting the build VM also refreshes nested-build connection settings.
 The services record this checkout and the current Python and Lima paths; keep them available while enabled.
 They start VMs only; sandbox sessions still start through Pi.
 Inspect failures with `journalctl --user -u sandbox-host-docker -u agent-build-docker`.

@@ -78,3 +78,43 @@ class AutostartTests(unittest.TestCase):
                 autostart.main()
         self.assertEqual(2, run.call_count)
         self.assertEqual([], list((self.configuration / "systemd/user").iterdir()))
+
+    def test_upgrades_start_only_unit_without_restarting_it(self):
+        name = "sandbox-host-docker.service"
+        self.provision(autostart.CONTROLLERS[name][1])
+        destination = self.configuration / "systemd/user" / name
+        destination.parent.mkdir(parents=True)
+        legacy = autostart.units(autostart.ROOT, "/old location/python3",
+                                "/old lima/bin:/usr/local/bin:/usr/bin:/bin", legacy=True)[name]
+        destination.write_text(legacy)
+        with patch.object(autostart.shutil, "which", return_value="/usr/bin/limactl"), \
+                patch.object(autostart.subprocess, "run",
+                             return_value=subprocess.CompletedProcess([], 0, stdout="Lima\n")) as run:
+            autostart.main([name])
+        unit = destination.read_text()
+        self.assertIn("ExecStop=", unit)
+        self.assertIn('docker_host.py" stop\n', unit)
+        self.assertIn("TimeoutStopSec=2min\n", unit)
+        self.assertEqual(["systemctl", "--user", "daemon-reload"], run.call_args_list[-2].args[0])
+        self.assertEqual(["systemctl", "--user", "enable", "--now", name], run.call_args.args[0])
+
+        with patch.object(autostart.shutil, "which", return_value="/new/lima/limactl"), \
+                patch.object(autostart.subprocess, "run",
+                             return_value=subprocess.CompletedProcess([], 0, stdout="Lima\n")) as run:
+            autostart.main([name])
+        self.assertIn('Environment="PATH=/new/lima:', destination.read_text())
+        self.assertEqual(["systemctl", "--user", "enable", "--now", name], run.call_args.args[0])
+
+    def test_preserves_locally_modified_start_only_unit(self):
+        name = "sandbox-host-docker.service"
+        self.provision(autostart.CONTROLLERS[name][1])
+        destination = self.configuration / "systemd/user" / name
+        destination.parent.mkdir(parents=True)
+        destination.write_text("# local unit\n")
+        with patch.object(autostart.shutil, "which", return_value="/usr/bin/limactl"), \
+                patch.object(autostart.subprocess, "run",
+                             return_value=subprocess.CompletedProcess([], 0, stdout="Lima\n")) as run:
+            with self.assertRaisesRegex(SystemExit, "refusing to replace different service"):
+                autostart.main([name])
+        self.assertEqual("# local unit\n", destination.read_text())
+        self.assertEqual(1, run.call_count)

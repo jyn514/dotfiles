@@ -4,6 +4,7 @@
 import argparse
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -29,7 +30,7 @@ def quote(value, *, command=False):
     return '"' + value + '"'
 
 
-def units(root, python, search_path):
+def units(root, python, search_path, *, legacy=False):
     return {
         name: (
             "[Unit]\n"
@@ -39,11 +40,33 @@ def units(root, python, search_path):
             # Lima leaves its VM processes running after its CLI exits.
             "KillMode=process\n"
             f"Environment={quote('PATH=' + search_path)}\n"
-            f"ExecStart={quote(python, command=True)} {quote(str(root / controller), command=True)} start\n\n"
-            "[Install]\nWantedBy=default.target\n"
+            f"ExecStart={quote(python, command=True)} {quote(str(root / controller), command=True)} start\n"
+            + ("" if legacy else
+               f"ExecStop={quote(python, command=True)} {quote(str(root / controller), command=True)} stop\n"
+               "TimeoutStopSec=2min\n")
+            + "\n[Install]\nWantedBy=default.target\n"
         )
         for name, (controller, _) in CONTROLLERS.items()
     }
+
+
+def is_generated_unit(name, unit):
+    # The installer may have recorded older Python or Lima paths. Reconstruct
+    # both generated versions with those paths and require an exact match.
+    values = dict(line.split("=", 1) for line in unit.splitlines() if "=" in line)
+    try:
+        (environment,) = shlex.split(values["Environment"])
+        python, _, _ = shlex.split(values["ExecStart"])
+    except (KeyError, ValueError):
+        return False
+    if not environment.startswith("PATH=/") or not environment.endswith(":/usr/local/bin:/usr/bin:/bin"):
+        return False
+    python = python.replace("%%", "%").replace("$$", "$")
+    if not Path(python).is_absolute():
+        return False
+    search_path = environment.removeprefix("PATH=").replace("%%", "%")
+    return any(unit == units(ROOT, python, search_path, legacy=legacy)[name]
+               for legacy in (False, True))
 
 
 def main(selected=None):
@@ -66,23 +89,25 @@ def main(selected=None):
     result = subprocess.run([lima, "--version"], check=True, capture_output=True, text=True)
     print(result.stdout.strip())
     search_path = os.pathsep.join((str(Path(lima).parent), "/usr/local/bin", "/usr/bin", "/bin"))
-    content = {name: unit for name, unit in
-               units(ROOT, str(Path(sys.executable).resolve()), search_path).items()
-               if name in provisioned}
+    unit_arguments = (ROOT, str(Path(sys.executable).resolve()), search_path)
+    content = {name: unit for name, unit in units(*unit_arguments).items() if name in provisioned}
     directory = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "systemd/user"
     directory.mkdir(parents=True, exist_ok=True)
     for name, unit in content.items():
         destination = directory / name
         if destination.exists() or destination.is_symlink():
-            if destination.read_text() != unit:
+            installed = destination.read_text()
+            if installed != unit and (destination.is_symlink() or not is_generated_unit(name, installed)):
                 raise SystemExit(f"refusing to replace different service: {destination}")
-    with tempfile.TemporaryDirectory(prefix="sandbox-autostart-") as temporary:
+    with tempfile.TemporaryDirectory(prefix=".sandbox-autostart-", dir=directory) as temporary:
         for name, unit in content.items():
             (Path(temporary) / name).write_text(unit)
         subprocess.run(["systemd-analyze", "--user", "verify",
                         *(str(Path(temporary) / name) for name in content)], check=True)
         for name, unit in content.items():
-            (directory / name).write_text(unit)
+            destination = directory / name
+            if not destination.exists() or destination.read_text() != unit:
+                os.replace(Path(temporary) / name, destination)
     subprocess.run(["systemctl", "--user", "daemon-reload"], check=True)
     subprocess.run(["systemctl", "--user", "enable", "--now", *content], check=True)
 

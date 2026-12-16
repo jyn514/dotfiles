@@ -95,7 +95,6 @@ class DockerContextTests(unittest.TestCase):
             'tools/codex-sandbox/lima/docker_host.py', 'setup', '--default-context', 'lima',
             '--stop-after-provisioning',
             'tools/codex-sandbox/lima/install-autostart.py', 'sandbox-host-docker.service',
-            '--user', 'restart', 'sandbox-host-docker.service',
         ], result.stdout.splitlines()[1:])
 
 
