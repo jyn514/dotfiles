@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+
+source_path=$(realpath "$0")
+root=$(CDPATH='' cd -- "${source_path%/*}/../.." && pwd -P)
+. "$root/lib/shell/lib.sh"
+
+# 1Password identifies the plugin by name and resolves gh on PATH.
+shim_resolve "$0" gh
+exec op plugin run -- gh "$@"
