@@ -2,7 +2,7 @@
 set -eu
 
 # Codex does not expand @ includes. Expand them recursively and inject the
-# combined document as developer instructions without generating AGENTS.md.
+# combined document as the model instructions override for this invocation.
 DOTFILES=$(realpath "$(dirname -- "$(realpath "$0")")/..")
 . "$DOTFILES/lib/shell/lib.sh"
 shim_resolve "$0" codex
@@ -31,13 +31,15 @@ if [ -z "${DOTFILES_SANDBOX:-}" ]; then
 		fail "codex wrapper: cannot generate rules"
 fi
 MANIFEST=${CODEX_DEVELOPER_INSTRUCTIONS_FILE:-"$CODEX_HOME/developer-instructions.md"}
-COMBINED=$(tmp_file codex-developer-instructions.XXXXXX)
+COMBINED=$(tmp_file codex-model-instructions.XXXXXX)
 trap 'rm -f "$COMBINED"' 0 1 2 15
 "$DOTFILES/libexec/expand-codex-instructions" "$MANIFEST" > "$COMBINED" ||
 	fail "codex wrapper: cannot expand developer instructions"
-DEVELOPER_INSTRUCTIONS=$(jq -Rs . < "$COMBINED")
-rm -f "$COMBINED"
-trap - 0 1 2 15
+INSTRUCTIONS_PATH=
+if [ -s "$COMBINED" ]; then
+	INSTRUCTIONS_PATH=$(realpath -- "$COMBINED")
+	INSTRUCTIONS_PATH=$(jq -n --arg path "$INSTRUCTIONS_PATH" '$path')
+fi
 # Administrative commands reject runtime profiles. Keep the profile for sessions,
 # MCP, sandbox commands, and debug prompt-input, which use runtime configuration.
 use_profile=1
@@ -57,7 +59,9 @@ if [ "$use_profile" = 1 ]; then
 			;;
 	esac
 fi
-set -- -c "developer_instructions=$DEVELOPER_INSTRUCTIONS" "$@"
+if [ -n "$INSTRUCTIONS_PATH" ]; then
+	set -- -c "model_instructions_file=$INSTRUCTIONS_PATH" "$@"
+fi
 if [ "$use_profile" = 1 ]; then
 	set -- --profile dotfiles "$@"
 fi

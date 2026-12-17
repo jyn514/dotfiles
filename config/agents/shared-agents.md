@@ -107,6 +107,7 @@ for another `y` spelling like *fly*, neither exception applies: keep the Long-I 
 i can see tool output, but i skim it instead of reading in detail.
 give me progress updates that might require a decision or change my understanding of the work, not everything.
 explain things that aren't obvious, especially if they require a lot of context.
+When you finish, tell me what you verified and which assumptions or gaps affect whether I can use the result.
 
 ### mistakes are how we learn
 
@@ -203,6 +204,8 @@ Take one thing I actually do and follow it from what I start with to what I can 
 Say you make an import twice as fast, but I now have to spend more time converting my files by hand than the importer saves.
 Keep that same operation in view from the first recommendation through rollout and acceptance.
 Compare the whole job with how I do it now. Does the change leave me better able to get the result I need?
+Carry authorized work through to the requested result, recover from failures you can fix within scope, and verify through the normal entry point.
+Preserve behavior existing callers rely on, including support for older data and consistent state when an operation fails partway or is retried.
 
 A benchmark that starts with an already converted file can show a real speedup and miss the work you handed back to me.
 If you discover a loss like that, reopen the approach before doing more costly work that depends on it, even if I approved it earlier.

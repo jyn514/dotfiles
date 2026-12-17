@@ -53,8 +53,7 @@ class CodexWrapperTests(unittest.TestCase):
                     # not abort the launch. --help avoids session import effects.
                     self.assertEqual(23, result.returncode, result.stderr)
                     self.assertEqual("", result.stderr)
-                    self.assertEqual(["--profile", "dotfiles", "-c"], result.stdout.splitlines()[:3])
-                    self.assertEqual("--help", result.stdout.splitlines()[-1])
+                    self.assertEqual(["--profile", "dotfiles", "--help"], result.stdout.splitlines())
                     self.assertEqual(instructions, profile.read_text())
                     if has_generated_table:
                         self.assertEqual(generated, config.read_text())
@@ -241,7 +240,7 @@ class CodexWrapperTests(unittest.TestCase):
 
         self.assertEqual("ancillary instructions\n", result.stdout)
 
-    def test_injects_shared_voice_as_developer_instructions(self) -> None:
+    def test_replaces_model_instructions_with_expanded_shared_guidance(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             fake_bin = root / "bin"
@@ -250,6 +249,9 @@ class CodexWrapperTests(unittest.TestCase):
             codex.write_text(
                 '#!/bin/sh\n'
                 f'if [ "${{1:-}}" = app-server ]; then exec "{ROOT}/tests/agent-wrappers/fixtures/codex-import-cli" "$@"; fi\n'
+                'set -e\n'
+                'instructions=$(printf "%s" "${4#model_instructions_file=}" | jq -r .)\n'
+                'cp "$instructions" "$HOME/loaded-instructions.md"\n'
                 'printf "%s\\n" "$@"\n'
                 'printf "PATH=%s\\n" "$PATH"\n'
                 'printf "\\n[tui.model_availability_nux]\\n\\\"gpt-test\\\" = 1\\n" '
@@ -302,6 +304,11 @@ class CodexWrapperTests(unittest.TestCase):
                 text=True,
                 stdout=subprocess.PIPE,
             ).stdout.splitlines()
+            self.assertEqual(["--profile", "dotfiles", "-c"], output[:3])
+            key, encoded = output[3].split("=", 1)
+            self.assertEqual("model_instructions_file", key)
+            self.assertFalse(Path(json.loads(encoded)).exists())
+            loaded_instructions = (root / "loaded-instructions.md").read_text()
             rules = codex_home / "rules/default.rules"
             rendered_rules = rules.read_text()
             rules_mode = rules.stat().st_mode & 0o777
@@ -310,12 +317,9 @@ class CodexWrapperTests(unittest.TestCase):
             migrated_profile = profile.read_text(encoding="utf-8")
             migrated_config = config.read_text(encoding="utf-8")
 
-        self.assertEqual(["--profile", "dotfiles", "-c"], output[:3])
-        key, encoded = output[3].split("=", 1)
-        self.assertEqual("developer_instructions", key)
         self.assertEqual(
             "first instructions\nnested instructions\nsecond instructions\n",
-            json.loads(encoded),
+            loaded_instructions,
         )
         self.assertEqual("prompt", output[4])
         self.assertEqual(

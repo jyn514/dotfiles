@@ -120,9 +120,10 @@ Work ownership, test isolation, and the stop condition for rejected designs stay
 History inspection procedures belong to [jj-workflow](../skills/jj-workflow/SKILL.md).
 See [subagent routing](pi-agent/README.md#subagent-routing) for choosing a Pi agent template.
 
-Codex loads the shared instructions from
+The Codex wrapper expands
 [`codex-developer-instructions.md`](agents/codex/codex-developer-instructions.md)
-and keeps Codex-only editing, sandbox, and citation rules in
+and uses the result to replace Codex's built-in model instructions when the manifest expands to text.
+Codex-only editing, sandbox, and citation rules live in
 [`AGENTS.md`](agents/codex/AGENTS.md).
 Pi discovers [`pi-agent/AGENTS.md`](pi-agent/AGENTS.md) as a context file and its
 instruction-includes extension expands the shared `@` route before each turn.
