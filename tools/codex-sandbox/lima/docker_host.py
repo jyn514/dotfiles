@@ -57,6 +57,7 @@ class DockerHost(Host):
                 'rootless-network.json': SOURCE / 'rootless-network.json',
                 'docker-policy.py': SOURCE / 'docker/policy.py',
                 'docker-install.py': SOURCE / 'docker/install.py',
+                'virtiofs-group.py': SOURCE / 'docker/virtiofs-group.py',
                 'docker-user.py': SOURCE / 'docker/configure-user.py',
                 'nftables.py': SOURCE / 'docker/nftables.py',
                 'network.nft': SOURCE / 'docker/network.nft',
@@ -162,6 +163,12 @@ class DockerHost(Host):
                 'portForwards': [{'guestSocket': '/run/user/{{.UID}}/docker.sock',
                                   'hostSocket': '{{.Dir}}/sock/docker.sock'}],
             }
+            if configuration.vm_type == 'qemu' and configuration.mount_type == 'virtiofs':
+                template['env'].update(SANDBOX_VIRTIOFS_UID=str(os.geteuid()),
+                                       SANDBOX_VIRTIOFS_GID=str(os.getegid()))
+                template['provision'].insert(1, {
+                    'mode': 'system', 'file': str(snapshot / 'virtiofs-group.py'),
+                })
             atomic_json(self.state / 'host.yaml', template)
             command('limactl', 'validate', str(self.state / 'host.yaml'))
             record = {'schema': 1, 'provider': self.provider, 'phase': 'creating',

@@ -42,6 +42,24 @@ The VM uses Lima's standard QEMU and VirtioFS startup. `limactl start` and the
 lifecycle command below are equivalent for mount identity; no private QEMU or
 VirtioFS wrapper is required.
 
+New Linux VMs align the guest user's private group with the host's primary
+GID before Docker starts. A guest with a different GID can open existing
+files on the share but can get `Invalid argument` when creating files or
+directories. To repair an existing VM with that mismatch, stop its workloads
+and run from the dotfiles checkout on the host:
+
+```fish
+set old_gid (limactl shell sandbox-host-docker id -g)
+limactl shell sandbox-host-docker systemctl --user stop docker.service
+limactl shell sandbox-host-docker sudo -n python3 - (id -u) (id -g) < tools/codex-sandbox/lima/docker/virtiofs-group.py
+limactl shell sandbox-host-docker sudo -n python3 - --migrate-docker-from (id -u) $old_gid (id -g) < tools/codex-sandbox/lima/docker/virtiofs-group.py
+```
+
+Run the next step only after the previous one succeeds. After migrating,
+[restart the VM](#vm-lifecycle-and-login-startup). Keep the original GID if you
+need to retry the migration. The repair updates the account and the former GID
+on Docker's VM-local data so rootless Docker can reuse its images and volumes.
+
 Setup creates `sandbox-host-docker` with 8 CPUs, 8 GiB RAM, and a 100 GiB disk.
 `./setup sandbox` also selects this VM as the default Docker endpoint through
 the `lima` context. Direct VM setup leaves your Docker context unchanged unless
