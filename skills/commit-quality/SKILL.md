@@ -37,6 +37,9 @@ Then write the message to describe the finished change.
 
 Partition the owned diff by purpose before committing. Each commit should be independently coherent: it establishes one behavior, invariant, migration step, or policy change and includes the tests and documentation needed to make that result complete.
 
+When deciding what belongs in a behavior change, put behavior-preserving refactors that can stand on their own in separate commits.
+Check whether the refactor could land or be reverted independently of the behavior change.
+
 Do not confuse atomic with small. Keep inseparable behavior, tests, generated artifacts, and user-facing documentation together. Separate changes that can be reviewed, reverted, or explained independently; never absorb unrelated pre-existing work merely to leave a clean working tree.
 
 For files with pre-existing edits, use [jj-workflow's split procedure](../jj-workflow/SKILL.md#split-or-restore) to commit only your changes.

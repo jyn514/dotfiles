@@ -66,6 +66,7 @@ For that separate check, follow [Behavioral evidence](#behavioral-evidence-only-
 
 Put task triggers in the description: the agent reads descriptions to choose which bodies to load.
 “Use this skill when…” inside the body is too late.
+Keep an exclusion in the description only if the positive trigger still matches a plausible request that belongs elsewhere.
 
 Read the existing descriptions and caller instructions before adding another route.
 Does the agent already receive a trigger that covers this task?
