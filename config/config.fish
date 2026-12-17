@@ -302,6 +302,10 @@ function fzf_file_action
 	return $statuses[2]
 end
 
+if test -e ~/.local/config/config.fish
+  source ~/.local/config/config.fish
+end
+
 abbr --add --global :ec "$EDITOR ~/.config/fish/config.fish"
 bind -M insert alt-e '$EDITOR ~/.config/fish/config.fish'
 bind -M insert alt-r 'source ~/.config/fish/config.fish'
