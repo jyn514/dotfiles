@@ -1,11 +1,6 @@
 ---
 name: workstation-hardening
-description: >-
-  Assess and improve a developer workstation or local host that stores or invokes sensitive credentials or capabilities.
-  Use for broad workstation-hardening requests, same-uid process isolation, launcher secret handling,
-  hardware-token workflows, PAM or sudo trade-offs, SSH key posture, Secure Boot, encrypted-disk limits,
-  and other host hardening choices. For broad requests, establish a concrete local threat model before choosing controls.
-  Not for web application review, network perimeter design, incident response, or a generic checklist with no named asset.
+description: Assess or improve a workstation or local host that holds sensitive credentials or capabilities. Includes same-UID isolation, launcher secrets, hardware tokens, PAM, sudo, SSH keys, Secure Boot, and disk encryption.
 ---
 
 # Workstation hardening

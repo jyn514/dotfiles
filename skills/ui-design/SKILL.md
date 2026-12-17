@@ -1,6 +1,6 @@
 ---
 name: ui-design
-description: "Design, implement, debug, or review concrete rendered interfaces and controls, including browser and terminal output. Use when creating or revising a diagram the user will read, including Mermaid and ASCII diagrams in chat, even if the subject is backend architecture. Use for layout, styling, mockups, and rendering or interaction verification, including server-rendered HTML, Markdown displays, and UI claims in completion audits or session closeout. Ground checks in real components, styles, fixtures, and supported viewports. Not for backend work without a rendered deliverable, prose-only edits, or mechanical changes that require no rendered-behavior judgment. Review and mockup requests do not authorize production changes."
+description: Design, implement, debug, or review rendered interfaces and controls in browsers, terminals, and Markdown. Includes layout, styling, mockups, interaction and rendering checks, and reader-facing diagrams, including Mermaid and ASCII in chat.
 license: MIT
 ---
 

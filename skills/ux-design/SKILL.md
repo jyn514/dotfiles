@@ -1,6 +1,6 @@
 ---
 name: ux-design
-description: "Work out how someone should understand and perform an activity across interfaces, commands, workflows, terminology, examples, and explanations. Use for design or review when choices about steps, information priority, grouping, discovery, feedback, or learning remain unsettled. Covers removing user burdens and comparing concrete interaction models. Not for implementing a settled design, isolated styling or rendering fixes, prose polishing, backend architecture, or choosing overall work priority. A separate designer agent is not required."
+description: Design or review how someone understands and performs an activity across interfaces, commands, and workflows. Use when choices about steps, information priority, grouping, terminology, discovery, feedback, or learning are still open.
 ---
 
 # UX design

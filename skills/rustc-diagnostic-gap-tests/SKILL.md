@@ -1,6 +1,6 @@
 ---
 name: rustc-diagnostic-gap-tests
-description: Survey Rust compiler and rustdoc diagnostics for weak or missing beginner-facing guidance, investigate helpers and implementation difficulty, or add non-duplicated compiletest UI cases and snapshots. Use in a rust-lang/rust checkout when asked to find diagnostic gaps, expand tests/ui or tests/rustdoc-ui coverage, estimate implementation difficulty, cross-reference existing diagnostic helpers, or continue a diagnostic-quality survey until diminishing returns.
+description: In a rust-lang/rust checkout, survey beginner-facing compiler or rustdoc diagnostic gaps, investigate helpers or implementation effort, or add non-duplicated cases and snapshots to tests/ui or tests/rustdoc-ui.
 ---
 
 # Rustc Diagnostic Gap Tests

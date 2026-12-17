@@ -1,6 +1,6 @@
 ---
 name: completion-audit
-description: Check whether a completed substantial owned change fulfills the original request, governing requirements, and acceptance conditions, using final-state evidence. Use after multi-component implementation, refactoring, or migration, or for an explicit completion-audit request. Also use the findings-only check before reporting completion of a substantial investigation when the requested verdict requires judgment beyond the collected results, such as identifying actual bugs from a list of mismatches. Map requirements to concrete final-state evidence and report unmet outcomes. Routine localized edits need diff review and native validation, not this audit. Not for standalone specification critique or a whole-spec conformance survey.
+description: Verify a completed substantial owned change against the request and acceptance conditions using final-state evidence. Also use for explicit completion audits or when a substantial investigation needs a verdict that goes beyond listing findings.
 ---
 
 # Completion audit

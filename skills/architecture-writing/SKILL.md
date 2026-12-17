@@ -1,6 +1,6 @@
 ---
 name: architecture-writing
-description: Write, substantially revise, or review a descriptive ARCHITECTURE document or codebase guide for developers. Use for a current-system mental model, code and dataflow map, boundaries, invariants, and where to make changes, whether or not the file is named ARCHITECTURE. Not for selecting or critiquing a proposed architecture (use architecture-design), requirements or implementation specifications, implementation plans, or a bounded prose edit.
+description: Write, revise, or review a developer guide to an existing codebase. Describe its current code and dataflow, boundaries, invariants, and where to make changes, regardless of filename.
 ---
 
 # Architecture writing

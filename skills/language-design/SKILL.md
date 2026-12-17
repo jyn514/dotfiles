@@ -1,6 +1,6 @@
 ---
 name: language-design
-description: Design or critique a programming language, DSL, rule notation, or configuration format whose constructs carry behavior. Use for meaning, notation, composition, reuse, and deciding what belongs in the language versus its evaluator. Not for using an existing language, implementing settled semantics, or polishing names without changing what the notation expresses.
+description: Design or critique the semantics, notation, composition, or reuse of a programming language, DSL, rule notation, or behavioral configuration format. Includes deciding what belongs in the language and what belongs in its evaluator.
 ---
 
 # Language design

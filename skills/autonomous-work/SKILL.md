@@ -1,6 +1,6 @@
 ---
 name: autonomous-work
-description: Organize an explicitly requested autonomous or unattended root task, or an active user-authorized root goal, through verified completion. Use for implementation, research, writing, planning, or review runs, including resumption. Delegated assignments do not inherit the parent's autonomous mode or require this skill; an explicitly authorized delegated run retains its assigned role. Not for ordinary bounded requests without run authority, passive goal tracking, or paused, blocked, or budget-limited goals alone. Preserve the requested activity and effects; autonomy does not authorize implementing a plan, fixing review findings, or publishing writing.
+description: Run or resume an explicitly authorized autonomous or unattended root task through verified completion, including implementation, research, writing, planning, and review.
 ---
 
 # Autonomous work

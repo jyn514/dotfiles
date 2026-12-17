@@ -1,6 +1,6 @@
 ---
 name: contradiction-debugging
-description: Investigate failures that seem impossible under the current model of a system. Use when observed behavior contradicts an invariant, source inspection says a reported failure cannot happen, or repeated successful probes leave a historical failure unexplained. Covers software, distributed systems, and agent tooling. Not a required procedure for ordinary reproducible bugs; use performance-investigation or process-debugging for their specialized diagnostics.
+description: Investigate behavior that contradicts an invariant or code that appears to rule out a reported failure. Also use when repeated successful probes leave a historical failure unexplained.
 ---
 
 # Debug apparent contradictions

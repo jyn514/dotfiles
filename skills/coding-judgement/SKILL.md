@@ -1,6 +1,6 @@
 ---
 name: coding-judgement
-description: "Design, implement, or review code, configuration, and tests with a short common core and conditional implementation references. Use before coding work, including routine edits, bug fixes, refactors, and code reviews; load only topics whose concrete triggers match. Not for prose-only wording edits, including comments or docstrings in source files, general research, or task coordination without coding. Documenting a helper during implementation or changing a caller contract remains coding work. Architecture design owns unsettled subsystem boundaries; use-a-library owns finding existing solutions."
+description: Use before designing, changing, or reviewing executable code, configuration, or tests, including routine fixes and refactors. Includes helper documentation written during implementation and changes to caller contracts.
 ---
 
 # Coding judgement

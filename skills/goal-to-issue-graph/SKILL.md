@@ -1,6 +1,6 @@
 ---
 name: goal-to-issue-graph
-description: Turn a brief or broad goal into an actionable issue graph with observable root acceptance, bounded tickets, justified dependencies, and integration checks. Use when asked to break a goal into issues, create a dependency graph, or repair a graph whose tasks do not establish the promised outcome. Also use when the agent feels overwhelmed by multiple unfinished outcomes, loses track of remaining work or dependencies, or repeatedly switches tasks without a clear completion condition; an explicit planning request is not required. Recover the governing goal and organize remaining work in the repository's default issue tracker, or TicGit if none is specified. Not for working out one ticket's implementation path, choosing an architecture, ordinary execution of an already coherent ticket, a single difficult debugging problem, slow commands alone, or tracker operations alone.
+description: Break a broad goal into issues with observable acceptance and dependencies, or repair a graph whose tasks miss the goal. Also load mid-task when you lose track of outcomes or dependencies, or keep switching tasks without a clear finish.
 ---
 
 # Goal to issue graph

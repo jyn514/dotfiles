@@ -1,6 +1,6 @@
 ---
 name: work-selection
-description: Reassess the next action or an existing recommendation when follow-up discussion challenges its assumptions, costs, or alternatives. Use before endorsing a replacement recommendation or adding another substantive prerequisite, workaround, or diagnostic round—even when earlier steps succeeded—or when an approach gains dependencies, results challenge its assumptions, or slow feedback displaces the requested outcome. Compare complete routes, including faster or smaller approaches, without weakening requirements. Expected runtime can still be an unacceptable feedback loop. Not for mere factual clarification, explaining an unchanged recommendation, obvious mechanical repairs, or straightforward execution of a settled change.
+description: Reassess the next step when results or follow-up challenge an approach's assumptions, costs, or alternatives. Load before endorsing a replacement or adding a substantive prerequisite, workaround, or diagnostic round. Includes growing dependencies and slow feedback that displaces the goal.
 ---
 
 # Work selection

@@ -1,6 +1,6 @@
 ---
 name: human-review-packets
-description: Frame consequential human approvals and explanations that need substantial context, including review handoffs, unfamiliar trade-offs, and follow-ups asking for concrete consequences. Not for simple preferences, routine confirmations, requests for missing facts, routine factual definitions, technical investigation or design selection itself, agent delegation packets, peer code review, product briefs, or making the decision on the human's behalf.
+description: Prepare human review handoffs for consequential approvals or unfamiliar trade-offs. Use when a decision or follow-up needs substantial context and concrete consequences.
 ---
 
 # Human review packets

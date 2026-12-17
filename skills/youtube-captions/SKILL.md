@@ -1,6 +1,6 @@
 ---
 name: youtube-captions
-description: Read YouTube captions or transcribe audio to understand, summarize, quote, discuss, or extract references from a linked video's spoken content. Use for requests to read a YouTube video or retrieve existing subtitles, including when the watch page is inaccessible or captions are absent. Prefer caption retrieval with youtube-transcript-api and yt-dlp; use local speech-to-text when understanding the video requires it. Not for video metadata alone, standalone media downloads, or inspecting visual content.
+description: Retrieve YouTube captions or transcribe a linked video's speech to understand, summarize, quote, discuss, or extract references from it. Includes inaccessible watch pages and missing captions.
 ---
 
 # YouTube captions

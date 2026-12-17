@@ -1,6 +1,6 @@
 ---
 name: spec-review
-description: Review what a supplied specification promises, against its own statements and governing requirements. Audit internal consistency, traceability, unsupported restrictions, and completeness appropriate to its declared stage. For an unqualified request to review a specification, start with its contract; do not automatically add separate design or editorial reviews. Not for choosing an architecture, comparing implementation with a specification, auditing completion of an owned change, or reviewing only the explanation and reading experience.
+description: Review a supplied specification's contract against its own statements and governing requirements. Check consistency, traceability, unsupported restrictions, and completeness for its declared stage.
 ---
 
 # Specification review

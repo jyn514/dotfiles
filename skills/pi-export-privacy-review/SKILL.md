@@ -1,9 +1,6 @@
 ---
 name: pi-export-privacy-review
-description: >-
-  Review Pi session exports for credentials, personal information, private project material, cross-session disclosure, and internal agent data.
-  Use for sensitivity, privacy, secret, or publication-safety audits of Pi HTML or JSONL exports.
-  Not for ordinary session summaries, arbitrary repository secret scans, or sanitizing an export unless the user also requests changes.
+description: Audit Pi HTML or JSONL session exports for privacy or publication safety. Look for credentials, personal information, private project material, cross-session disclosures, and internal agent data.
 ---
 
 # Pi export privacy review

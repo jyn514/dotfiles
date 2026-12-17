@@ -1,6 +1,6 @@
 ---
 name: refactor-for-clarity
-description: Refactor existing code for readability and understanding while preserving behavior and supported contracts. Use for requested or authorized clarity passes, making code easier to follow, exposing domain concepts or invariants, or implementation edits for a walkthrough, literate example, or teaching. Not for explanation-only requests, ordinary bug fixes, formatting-only changes, general cleanup discovery, current-patch review, or selecting new architecture; architecture-design owns unsettled boundaries and whether a structural split earns its cost.
+description: Refactor existing code to improve readability while preserving behavior and supported contracts. Includes exposing domain concepts or invariants and revising implementations for walkthroughs or teaching.
 ---
 
 # Refactor for clarity

@@ -1,6 +1,6 @@
 ---
 name: performance-investigation
-description: Diagnose unexpected execution delay, hangs, observed contention, and quota-constrained operations, or perform explicitly requested profiling and benchmarking. Use for commands, tests, builds, CI, startup, configuration reload, APIs, cloud queries, or remote acquisition when one of those conditions requires investigation. Do not load for missing, late, or out-of-order UI updates alone; first use ordinary correctness debugging to check event delivery, parsing, and rendering. Slow execution or blocked rendering on that path does trigger it. Expected execution, silence alone, concurrent execution, and performance-sensitive code do not trigger it.
+description: Investigate unexpected execution delay, hangs, observed contention, or quota constraints across commands, tests, builds, CI, startup, reloads, APIs, and remote operations. Also use for requested profiling or benchmarking and for slow execution or blocked rendering on a UI update path.
 ---
 
 # Performance investigation

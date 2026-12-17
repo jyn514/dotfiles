@@ -1,6 +1,6 @@
 ---
 name: dependency-review
-description: Review third-party dependencies and externally sourced tooling when a task proposes adding, updating, replacing, pinning, or vendoring a library, package, framework, plugin, action, CLI, toolchain, binary distribution, container image, or package manager. Do not use merely to inspect or use an unchanged existing dependency, action, tool, binary, or image.
+description: Review proposed additions, updates, replacements, pins, or vendoring of third-party dependencies and tools. Includes libraries, frameworks, plugins, actions, CLIs, toolchains, binaries, container images, and package managers.
 ---
 
 # Dependency Review

@@ -1,6 +1,6 @@
 ---
 name: opportunity-scan
-description: Find the highest-leverage project improvement without anchoring on recent changes, current work, churn, or already-completed corrective campaigns. Use for broad codebase improvement, project opportunity scans, and deciding what to work on next; not for designing a solution within an already-selected area.
+description: Scan a project broadly to find its highest-leverage improvement or decide what to work on next. Look beyond recent changes, current work, and completed cleanup campaigns.
 ---
 
 # Opportunity scan

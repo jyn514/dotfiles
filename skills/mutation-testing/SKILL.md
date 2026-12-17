@@ -1,6 +1,6 @@
 ---
 name: mutation-testing
-description: Set up, scope, run, and analyze mutation-testing campaigns using project-compatible tools or bounded hand-selected mutations. Use for mutation testing, surviving or equivalent mutants, questions about whether assertions are useful or tests catch plausible implementation mistakes, or diagnosing test sensitivity after a reproduced bug escaped passing tests. Not for ordinary test writing, confirming a single regression, line-coverage review, property-test authoring alone, or vulnerability discovery without mutation evidence.
+description: Set up, scope, run, or analyze mutation testing, including hand-selected mutations and surviving or equivalent mutants. Use to investigate whether assertions catch plausible mistakes or why an existing test missed a reproduced bug.
 ---
 
 # Mutation testing

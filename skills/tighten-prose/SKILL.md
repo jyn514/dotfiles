@@ -1,6 +1,6 @@
 ---
 name: tighten-prose
-description: Polish wording, diction, sentence rhythm, repetition, and local clarity in existing prose. Use for explicit local edits to sentences or short passages within an established explanation, including comments and docstrings, docs, reports, specifications, prompts, instructions, and skills. Also use for bounded, fact-supported corrections to diagnostic or help text. Do not use for whole-artifact editorial judgment, restructuring, developing missing explanations, or consolidating policies. Do not apply to executable code, generated assets, or machine-owned data.
+description: Polish wording, rhythm, repetition, and clarity in existing sentences or short passages. Includes comments, docstrings, docs, prompts, instructions, skill prose, and small fact-supported corrections to diagnostics or help text.
 ---
 
 # Tighten prose

@@ -1,6 +1,6 @@
 ---
 name: delegation
-description: Decide whether to split work with other agents, assign and coordinate ownership, or hand off evidence or a result another owner must act on. Use for dispatch, coupled work, consequential handoffs, and ownership changes. Handle ordinary work directly when a handoff adds no value. Being a subagent or receiving an assignment does not by itself require this skill.
+description: Decide whether to delegate, assign and coordinate ownership across agents, or hand off evidence or results that another owner must act on. Includes coupled work and ownership transfers.
 ---
 
 # Delegation

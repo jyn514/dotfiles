@@ -1,6 +1,6 @@
 ---
 name: implementation-plan
-description: Work out or review how to implement a given ticket in the current repository. Use when explicitly asked to plan a ticket's implementation or review its implementation plan. Identify the existing code path, required changes, verification, and material unresolved choices. A concrete requested change can supply the task when no ticket exists; do not require ticket creation. Not for decomposing a broad goal, selecting product scope or architecture, ordinary ticket refinement, executing agreed work, or adding a mandatory planning stage to an already-actionable ticket.
+description: Plan or review implementation in the current repository when explicitly asked. Trace the existing code path, changes, verification, and unresolved choices for one ticket or concrete requested change.
 ---
 
 # Implementation plan

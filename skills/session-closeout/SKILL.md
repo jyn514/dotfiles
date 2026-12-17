@@ -1,6 +1,6 @@
 ---
 name: session-closeout
-description: Close out a session. Use when asked to wrap up or end it; for forgotten-work or docs/skills/tooling reviews only when explicitly framed as ending the session. Not for ordinary commit requests, audits, or mid-session process reviews.
+description: Close out a session when explicitly asked to wrap up or end it. Includes forgotten-work and process reviews requested as part of ending the session.
 ---
 
 # Session closeout

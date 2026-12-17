@@ -1,7 +1,7 @@
 ---
 name: observability-instrumentation
 license: MIT
-description: Add or review logging, metrics, tracing, alerts, or other observability instrumentation. Use when asked to make runtime behavior inspectable or assess whether telemetry answers operators' questions. Not for every feature, diagnosing a current failure, or profiling measured slowness alone.
+description: Add or review logs, metrics, traces, and alerts when asked to make runtime behavior inspectable or assess whether telemetry answers operators' questions.
 ---
 
 # Observability and instrumentation

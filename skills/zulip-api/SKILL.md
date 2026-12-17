@@ -1,6 +1,6 @@
 ---
 name: zulip-api
-description: Read and analyze Rust Zulip conversations, using the local read-only proxy for private channels and the unauthenticated REST API for web-public channels. Use when a task cites a Rust Zulip channel, topic, message, or narrow URL; asks to save, find, follow, summarize, or quote Rust project discussions; requires private-channel history already visible to the user; or needs Zulip permalink translation and pagination.
+description: Read, search, save, follow, summarize, or quote Rust Zulip discussions. Use for specific channels, topics, messages, permalinks, and pagination, including private channels visible to the user.
 ---
 
 # Rust Zulip

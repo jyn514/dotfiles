@@ -1,6 +1,6 @@
 ---
 name: use-a-library
-description: Check for an existing standard-library function, dependency, local helper, or structured result before implementing nontrivial solved-problem logic such as parsing, file walking, date handling, diffing, graph traversal, retry/backoff, or serialization. Not for simple edits that add no such logic or routine calls to an established helper. Use dependency-review when the choice adds or changes a dependency.
+description: Before implementing nontrivial solved-problem logic, check for a standard-library function, dependency, local helper, or structured result. Includes parsing, traversal, dates, diffs, retries, and serialization.
 ---
 
 # Use a library

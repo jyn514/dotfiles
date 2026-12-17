@@ -1,6 +1,6 @@
 ---
 name: process-debugging
-description: Diagnose Linux native-process crashes, hangs, spins, and missing debugger symbols using GDB, core dumps, and bounded syscall traces. Use when a live process or crash artifact needs stack-level investigation, ptrace fails, or debuginfod does not load matching symbols. Not for ordinary application bug fixes, managed-runtime debugging, general benchmarking, or performance optimization.
+description: Diagnose Linux native crashes, hangs, spins, or missing debugger symbols with GDB, core dumps, or syscall traces. Use for stack-level investigation of processes or crash artifacts, including ptrace and debuginfod failures.
 ---
 
 # Process debugging

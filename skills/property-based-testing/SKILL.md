@@ -1,6 +1,6 @@
 ---
 name: property-based-testing
-description: "Write, review, and debug property-based tests — Hypothesis, fast-check, proptest, jqwik, rapid, and Echidna or Medusa for Solidity invariants. Use whenever tests should cover a whole input domain rather than a hand-picked list of examples: encode/decode and serialize/deserialize pairs, parsers, canonicalizers and normalizers, validators, numeric and Decimal types, comparators and sort order, data structures, stateful/model-based action sequences and lifecycle transitions, and smart-contract state invariants. Also use when adding cases to an existing @given, fast-check, or proptest suite; judging whether existing property tests assert anything real; or distinguishing a wrong property from a genuine bug after a generator shrinks a counterexample. Not for coverage-guided binary fuzzing (libFuzzer, AFL), mutation-testing campaigns, static analysis, benchmarking, or end-to-end UI tests."
+description: Write, review, or debug tests that exercise input domains, invariants, or generated action sequences. Use for round trips, parsers, normalization, validation, ordering, state machines, smart contracts, existing property suites, weak assertions, and diagnosing shrunk counterexamples.
 ---
 
 # Property-Based Testing

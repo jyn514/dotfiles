@@ -1,6 +1,6 @@
 ---
 name: audit-spec-against-impl
-description: Compare a normative specification with implementation and tests in both directions, or recover a descriptive specification from existing code. Use for conformance audits, bidirectional drift, reverse-spec, extracting business rules, and characterizing behavior for a rewrite when a reliable specification is absent or incomplete. Keep observed behavior separate from requirements and preservation decisions. A review authorizes findings only; write recovered documentation, reconcile normative text, or file issues only when requested. Do not implement fixes. Not for specification design critique or completion audits of an owned change.
+description: Audit conformance and drift between a specification, implementation, and tests in both directions. Also use to recover existing behavior or business rules from code, including before a rewrite with an incomplete specification.
 ---
 
 # Audit or recover a specification

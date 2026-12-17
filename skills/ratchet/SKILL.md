@@ -1,6 +1,6 @@
 ---
 name: ratchet
-description: Define enforcement policy for an established invariant or check. Use when deciding how to block new violations while reducing an existing baseline, preserve violation identity or counts, bound exceptions and their expiry, or change an existing rule's enforced scope or guarantees. Do not load merely to choose types versus tests, design a test oracle, add regression coverage, or protect a newly implemented behavior; those decisions use the on-demand change and testing guidelines.
+description: Define enforcement for an established invariant or check. Use to block new violations while reducing a baseline, preserve violation identity or counts, limit or expire exceptions, or change a rule's scope or guarantees.
 ---
 
 # ratchet

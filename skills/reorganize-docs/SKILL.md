@@ -1,6 +1,6 @@
 ---
 name: reorganize-docs
-description: "Restructure existing project documentation or navigation, or review its organization and routes without editing. Use for information architecture, consolidation, splits, renames, archives, and linked-document navigation assessment. Not for choosing where a new paragraph or section belongs, prose-only tightening, or docs-site build/rendering correctness."
+description: Restructure existing documentation and navigation or review their organization and routes. Includes consolidation, splits, renames, archives, and link navigation.
 ---
 
 # Reorganize Documentation

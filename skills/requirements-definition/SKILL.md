@@ -1,6 +1,6 @@
 ---
 name: requirements-definition
-description: Author solution-neutral requirements from an approved product brief when explicitly asked to draft requirements. Use for requirements definition and traceability; do not use for product discovery, implementation specifications, architecture, or requirements review.
+description: Draft solution-neutral requirements and trace them to an approved product brief when explicitly asked to define requirements.
 ---
 
 # Requirements definition

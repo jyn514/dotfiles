@@ -1,6 +1,6 @@
 ---
 name: operational-lifecycle
-description: "Design or review how an installed tool, service, or stateful workflow is set up, operated, updated, recovered, and removed. Use for installers and deployment workflows, service and reboot integration, recurring refresh or publication, independent code/configuration/data updates, and operational runbooks whose behavior is unsettled. Also use when one-time setup and repeatable operations are confused. Trace actual entrypoints and persistent state; reuse existing tools. Not for in-process resource lifetimes, product-development stages, prose-only edits with settled behavior, or routine commands and localized fixes with unchanged operational contracts."
+description: Design or review how installed tools, services, and stateful workflows are set up, run, updated, recovered, and removed. Includes installers, deployment, reboot integration, recurring refresh or publication, independent updates, and separating setup from repeatable operations.
 ---
 
 # Operational lifecycle

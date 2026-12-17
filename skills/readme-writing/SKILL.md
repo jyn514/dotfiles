@@ -1,6 +1,6 @@
 ---
 name: readme-writing
-description: Write, substantially revise, or review documentation for readers new to a project. Use when the document must introduce project-specific concepts, explain how its parts fit together, or help readers choose and perform tasks without prior project context, regardless of filename. Readers may already know the domain. Specialized skills retain technical analysis and design decisions; this skill owns explaining the result to newcomers. Not for bounded wording or command corrections, documentation restructuring alone, implementation, or verification of product claims.
+description: Write, substantially revise, or review docs for readers new to a project. Use when readers need project concepts, an overview of how parts fit, or help choosing and performing tasks without prior project context.
 ---
 
 # Write for someone new to the project

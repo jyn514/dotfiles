@@ -1,6 +1,6 @@
 ---
 name: data-visualization
-description: Design, create, or review charts, plots, and other visual displays of quantitative data. Use when choosing what to plot, turning exploratory results into a figure for an audience, diagnosing a hard-to-read data chart, or checking whether a figure supports a claim. Use ui-design for rendering and interaction, holistic-writing for the surrounding explanation, and the relevant analysis discipline for deciding how to measure or model the data. Not for diagrams without quantitative data or routine export and styling changes that leave interpretation unchanged.
+description: Design or review charts, plots, and other quantitative visuals. Use to choose what to plot, turn exploratory results into a figure, clarify a chart, or check whether a figure supports a claim.
 ---
 
 # Data visualization

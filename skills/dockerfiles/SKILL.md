@@ -1,6 +1,6 @@
 ---
 name: dockerfiles
-description: Create, edit, or review Dockerfiles and their Docker Bake build definitions. Use for container image packaging, multi-stage layouts, build performance, cache invalidation, runtime contents, and build or runtime file ownership. Not for generic application profiling, orchestration, or host Docker setup without an image-build change.
+description: Create, edit, or review Dockerfiles and Docker Bake definitions. Includes image packaging, build stages, cache and build performance, runtime contents, and file ownership.
 ---
 
 # Dockerfiles

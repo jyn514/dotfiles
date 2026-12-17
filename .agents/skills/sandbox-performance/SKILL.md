@@ -1,6 +1,6 @@
 ---
 name: sandbox-performance
-description: Diagnose and reduce startup, interactive-readiness, or cleanup latency in this repository's Codex sandbox and Pi launcher. Use for sandbox timing breakdowns, repeated startup benchmarks, proxy or TicGit latency, post-preparation delay, and proposals to remove or consolidate sandbox runtime work. Do not use for ordinary sandbox correctness bugs without a performance symptom.
+description: Diagnose or reduce Codex sandbox and Pi launcher startup, readiness, or cleanup latency. Use for timing breakdowns, repeat benchmarks, proxy or TicGit latency, post-preparation delay, and proposals to consolidate startup work.
 ---
 
 # Sandbox performance

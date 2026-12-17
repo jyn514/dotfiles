@@ -1,6 +1,6 @@
 ---
 name: issue-reporting
-description: Draft or revise upstream bug reports, support questions, and design discussions for maintainers. Use when asked to write an upstream issue or discussion, fill an issue template, or prepare a maintainer follow-up about a concrete workflow, limitation, or workaround. Not for internal design documents or implementing fixes. Does not authorize submission or changes to global state.
+description: Draft or revise upstream bug reports, support questions, issue templates, design discussions, and follow-ups for maintainers.
 ---
 
 # Issue reporting

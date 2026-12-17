@@ -1,6 +1,6 @@
 ---
 name: jj-conflict-resolution
-description: Resolve Jujutsu conflicts semantically by composing snapshots and diffs, never with ours/theirs or union heuristics. Use when interpreting or resolving actual or expected file conflicts, including conflicts from rebase, merge, or restack. Use jj-workflow for history operations and their mandatory pre-operation isolation; a conflict-free operation alone does not need this skill.
+description: Interpret or resolve actual or expected Jujutsu file conflicts by composing snapshots and diffs. Includes conflicts from rebases, merges, and restacks.
 ---
 
 # Jujutsu conflict resolution

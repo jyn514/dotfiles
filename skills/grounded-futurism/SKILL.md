@@ -1,6 +1,6 @@
 ---
 name: grounded-futurism
-description: Analyze possible futures, map what would have to happen, or critique forecasts and scenarios through causal dependencies, alternative pathways, feedback, and evidence. Use for social, technological, economic, geopolitical, and institutional futures, especially disputed dates or probabilities. Not for merely reporting current facts, writing fictional futures, or choosing interventions without a separate decision request.
+description: Analyze possible social, technological, economic, geopolitical, or institutional futures. Use to map what would have to happen or critique forecasts, scenarios, timelines, and probabilities through causal dependencies and evidence.
 ---
 
 # Grounded futurism

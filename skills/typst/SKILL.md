@@ -2,7 +2,7 @@
 name: typst
 effort: low
 model: claude-haiku-4-5-20251001
-description: Write Typst (.typ) markup, expressions, and layout. Use when creating Typst documents, changing markup or scripting, or working with unfamiliar Typst syntax. Do not use for prose-only edits that preserve existing markup, such as wording changes or renaming a command inside an existing raw span. Does not cover compilation or preview.
+description: Create Typst documents, change Typst markup or scripting, or work with unfamiliar Typst syntax. Covers `.typ` markup, expressions, and layout.
 ---
 
 # Writing Typst files

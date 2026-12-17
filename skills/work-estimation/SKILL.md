@@ -1,6 +1,6 @@
 ---
 name: work-estimation
-description: Estimate or revise how long agent work will take, including task ETAs, remaining-time forecasts, and effort comparisons between approaches. Use when asked “how long,” when volunteering a work-duration estimate, or when checking past estimates against session history. Distinguish agent execution from human engineering effort and calendar waiting. Not for measuring program runtime alone, monetary estimates, or implementation planning without a duration question.
+description: Estimate or revise agent work duration, remaining time, or effort across approaches. Use for ETA questions, volunteered estimates, and checking past estimates against session history.
 ---
 
 # Work estimation

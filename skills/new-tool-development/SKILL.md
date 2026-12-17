@@ -1,6 +1,6 @@
 ---
 name: new-tool-development
-description: Coordinate development of a new independently invoked tool, CLI, service, or reusable executable subsystem. Use when initiating or coordinating its brief, requirements, design, construction, or implementation handoff; check dependencies, authority, and acceptance against intended use. Specialized skills own substantive requirements, design, and implementation methods. Exclude private build or deployment hooks that only extend an existing workflow without introducing a standalone tool or subsystem.
+description: Coordinate the brief, requirements, design, implementation, or handoff for a new independently invoked tool, CLI, service, or reusable executable subsystem.
 ---
 
 # New tool development
