@@ -103,6 +103,10 @@ Keep speculative hardening outside the recommendation.
 Report the classification, chosen solution, decisive comparison, gain, costs, risks, verification limits, rejected broader design, and next action.
 An early recommendation needs no inapplicable boundary detail or new document.
 A requested durable document follows repository conventions and records applicable scope, evidence, contracts, tests, acceptance evidence, and open questions; compile when required and report its path.
+Before handing over a new or substantially revised design document, apply the [holistic-writing editorial pass](../holistic-writing/references/editorial-pass.md), even for a short proposal.
+Cut repeated explanations. For example, state a deployment requirement once and use the acceptance criteria to show how to prove it.
+Use `tighten-prose` for a local wording edit.
+
 Architecture assessment does not itself require implementation tasks or a commit plan.
 Use `implementation-plan` only when a repository plan is requested; carry the contract forward.
 Use the repository's review process for a current patch.
