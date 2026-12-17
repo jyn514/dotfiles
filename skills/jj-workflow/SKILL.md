@@ -11,6 +11,9 @@ This skill owns provenance, revision selection, and history shaping.
 
 ## Inspect and protect work
 
+Never pass `--ignore-working-copy` to `jj`.
+Run normal commands in the intended workspace, or use a temporary workspace when the operation needs isolation.
+
 Start with one command:
 
 - Run `jj status` to see the working-copy and parent identity, plus dirty paths.

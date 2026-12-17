@@ -21,6 +21,9 @@ Record only what a reader would otherwise have to reconstruct. Do not narrate fi
 
 For bug fixes, describe the causal chain, not just the symptom. For tests, say what regression they would have caught. For security changes, state which authority is granted or restricted and why the boundary remains safe. Mention verification when it establishes something durable and non-obvious, such as a production reproduction, migration result, compatibility limit, or test environment that future readers might otherwise assume was covered.
 
+Anchor the explanation to the parent of the commit, or the parent of the first commit in the range you are describing.
+Separate existing behavior from what the change introduces, then explain what failure the change prevents.
+
 Before committing, inspect the complete diff and check the repository's existing issue tracker for affected tickets.
 Reconcile their status with the actual acceptance of the change using the tracker's procedures and your existing authority; do not close partial work or initialize a tracker just for this check.
 
