@@ -175,8 +175,12 @@ Skim headings and read changed sections independently: can readers still find th
 Check terms, numbers, examples, and single or composed cases for consistency.
 For instructions, can the reader act without inventing policy?
 
-Read the title, summary, headings, captions, and verdict labels without their supporting paragraphs.
+Read the title, summary, headings, captions, and verdict labels without their supporting text.
 Do they tell the same story at the same strength as the full text?
+For a summary meant to be skimmed, include the bold bullet leads in that read.
+Can you explain the main claims and why any disagreements matter, or can you only name the topics?
+If the skim only gives you a topic, move the relevant claim or distinction into the heading or bullet lead.
+In a lookup reference, a topic label can be enough if it tells readers where to find the answer.
 If a condition changes what the reader may conclude, put it in the claim they’ll see first.
 When you revise a conclusion, check the other places that state or imply it.
 

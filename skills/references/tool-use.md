@@ -24,6 +24,10 @@ When validation strategy is unclear, read [Testing with evidence](testing.md).
 ## Choosing languages
 
 Avoid shell scripts unless the code is trivial process spawning.
+When an existing shell wrapper starts owning structured data, reconsider the language for the whole wrapper before adding another helper.
+Calling `jq` to serialize one request can still be simple argument passing.
+If the wrapper needs an HTML parser to extract headings and update page metadata, prefer moving the wrapper to that language over adding a helper.
+
 Use Clojure, Rust, or TypeScript according to the domain.
 Use another language when the project needs a library or tool specific to that language ecosystem.
 Use `uv`, not `venv` or direct `pip`, for Python projects.
