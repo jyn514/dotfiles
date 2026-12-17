@@ -17,6 +17,9 @@ Keep this index current when adding, renaming, or removing a helper.
 ### Launchers
 
 - [`pi`](../bin/pi) launches host Pi with sandboxed tools through `codex-sandbox`; ordinary interactive startup can start the sandbox runtime.
+- [`host-pi`](../bin/host-pi) runs Pi from a host shell without the sandbox wrapper and forwards all arguments.
+  It uses `CODEX_SANDBOX_HOST_PI` if set, otherwise `~/.local/share/pi/node/node_modules/.bin/pi`.
+  If the default executable is missing and no override is set, it looks up `pi` on `PATH` without the dotfiles `bin/` directory.
 - [`pi-dashboard`](../bin/pi-dashboard) launches the active source-built Dashboard CLI; see [browser and phone access](../config/pi-agent/README.md#browser-and-phone-access).
 - [`codex`](../bin/codex) launches Codex with shared instructions, generated permissions, and the dotfiles profile; interactive startup repairs the session index.
 - [`claude`](../bin/claude) launches Claude Code with expanded shared instructions and generated permission settings; it writes generated settings and can remove the legacy settings symlink.

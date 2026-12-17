@@ -1,0 +1,25 @@
+#!/bin/sh
+set -eu
+
+pi=${CODEX_SANDBOX_HOST_PI:-}
+if [ -z "$pi" ]; then
+	pi=$HOME/.local/share/pi/node/node_modules/.bin/pi
+	if [ ! -e "$pi" ]; then
+		case $0 in
+			/*) invoked_path=$0 ;;
+			*) invoked_path=$PWD/$0 ;;
+		esac
+		script=$(realpath "$invoked_path")
+		. "${script%/*}/../lib/shell/lib.sh"
+
+		# Skip the wrapper for lookup only; Pi's child tools keep the original PATH.
+		pi=$(shim_resolve "$0" pi && printf '%s\n' "$REAL")
+		exec "$pi" "$@"
+	fi
+fi
+
+case $pi in
+	/*) if [ -f "$pi" ] && [ -x "$pi" ]; then exec "$pi" "$@"; fi ;;
+esac
+printf 'Host Pi executable is unavailable: %s\n' "$pi" >&2
+exit 1
