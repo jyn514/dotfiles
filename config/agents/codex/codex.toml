@@ -55,6 +55,7 @@ exclude = ["CODEX_ACCESS_TOKEN"]
 
 [features]
 network_proxy = true
+omit_skill_descriptions = false
 
 [features.multi_agent_v2]
 # breaks /agent and max_threads
