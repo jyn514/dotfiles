@@ -465,6 +465,13 @@ For current attachments, restart waits for Pi's control socket to close rather t
 A retry skips pause and shutdown requests when that socket is already absent.
 Both restart commands still wait up to 60 seconds for sandbox ownership locks before replacing panes:
 detached owners can still be cleaning up after their UI exits, and a missing control socket does not prove cleanup finished.
+If restart has to wait for those locks, it names any live panes in that repository where it skipped Pi shutdown because the control socket was unavailable.
+If Pi is still open in any named pane, quit it normally while restart waits, or retry after a timeout.
+To diagnose a missing socket, read its adjacent `*.control.sock.log` while the sandbox is open.
+These private logs are in the attachment owner's `sandbox-pi-owner-*` directory under the host's temporary directory.
+They record bind attempts, successful listens, socket errors, and why Pi closed the socket.
+If there is no attempt within five seconds of attachment readiness, the owner logs that instead.
+Copy the relevant log before the last attachment exits; normal owner cleanup removes it.
 A timeout retains recovery metadata and does not forcibly stop remaining owners.
 Resume registrations survive old-owner cleanup, so rerunning restart includes panes left dead by a failed attempt.
 Failed restarted UIs stay visible in their panes; successful exits still close

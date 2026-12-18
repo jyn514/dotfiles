@@ -2248,26 +2248,71 @@ class CodexSandboxTest(unittest.TestCase):
                         replacement = True
                     return SimpleNamespace(stdout="off\n")
 
-                def reset(*arguments):
+                def reset(*arguments, **_kwargs):
                     self.assertNotIn(old["control"], live_controls)
                     self.assertEqual((str(self.repo),), arguments)
+                    launcher["reset_proxies"](*arguments, **_kwargs)
 
+                errors = io.StringIO()
+                backend = launcher["CommandProxySession"](
+                    launcher["OUTER_RUNTIME"], self.repo, metadata=(self.repo / ".git", self.repo / ".git"),
+                )
                 with mock.patch.dict(os.environ, {"TMUX": "/tmp/tmux"}), mock.patch.dict(
                     launcher["restart_tmux_sessions"].__globals__, {
                         # The interactive shell stays alive after Pi and its wrapper exit.
                         "tmux_registrations": lambda: [new if replacement else old],
                         "request_restart_control": control, "run": run, "reset_proxies": reset,
+                        "CommandProxySession": mock.Mock(return_value=backend),
                     },
                 ), mock.patch.object(launcher["Path"], "is_socket",
                                      lambda path: str(path) in live_controls), \
                         mock.patch("time.monotonic", side_effect=lambda: next(ticks)), \
-                        mock.patch("time.sleep"), mock.patch.object(os, "kill") as kill:
+                        mock.patch("time.sleep"), mock.patch.object(os, "kill") as kill, \
+                        contextlib.redirect_stderr(errors):
                     self.assertEqual(0, launcher["restart_tmux_sessions"]())
+                self.assertEqual("", errors.getvalue())
                 kill.assert_not_called()
                 self.assertEqual(
                     ([] if retry else [(old["control"], "pause"), (old["control"], "shutdown")])
                     + [(new["control"], "unpause")], controls,
                 )
+
+    def test_restart_reports_panes_missing_control_when_cleanup_fails(self) -> None:
+        launcher = runpy.run_path(str(LAUNCHER))
+        registrations = [
+            self.restart_registration("%3", control=self.root / "missing.sock"),
+            self.restart_registration("%4", "dead-session", dead=True, control=self.root / "dead.sock"),
+        ]
+        run = mock.Mock(return_value=SimpleNamespace(stdout="off\n"))
+        control = mock.Mock()
+        errors = io.StringIO()
+
+        def reset(repository, *, on_wait):
+            self.assertEqual(str(self.repo), repository)
+            on_wait()
+            raise launcher["LauncherError"]("sandbox cleanup timed out")
+
+        with mock.patch.dict(os.environ, {"TMUX": "/tmp/tmux"}), mock.patch.dict(
+            launcher["restart_tmux_sessions"].__globals__, {
+                "tmux_registrations": lambda: registrations,
+                "request_restart_control": control, "run": run, "reset_proxies": reset,
+            },
+        ), contextlib.redirect_stderr(errors), mock.patch.object(os, "kill") as kill:
+            self.assertEqual(1, launcher["main"](["restart", "--repo", str(self.repo)]))
+
+        notices = [call.args[0][-1] for call in run.call_args_list
+                   if call.args[0][:2] == ["tmux", "display-message"]]
+        self.assertEqual(2, len(notices))
+        self.assertTrue(notices[0].startswith("Waiting for sandbox cleanup:"))
+        self.assertIn("no Pi control socket in pane(s) %3", notices[0])
+        for message in (errors.getvalue(), notices[1]):
+            self.assertIn("no Pi control socket in pane(s) %3", message)
+            self.assertIn("quit Pi there if still running, then retry", message)
+            self.assertNotIn("%4", message)
+            self.assertIn("sandbox cleanup timed out", message)
+        self.assertFalse(any(call.args[0][:2] == ["tmux", "respawn-pane"] for call in run.call_args_list))
+        control.assert_not_called()
+        kill.assert_not_called()
 
     def test_restart_pause_failure_unpauses_successes_before_changing_panes(self) -> None:
         launcher = runpy.run_path(str(LAUNCHER))
@@ -2648,7 +2693,16 @@ class CodexSandboxTest(unittest.TestCase):
     def test_restart_all_waits_for_real_session_lock_after_pane_dies(self) -> None:
         self.assert_restart_waits_for_real_session_lock(["restart-all"])
 
-    def assert_restart_waits_for_real_session_lock(self, arguments: list[str]) -> None:
+    def test_restart_reports_missing_control_while_old_owner_holds_lock(self) -> None:
+        self.assert_restart_waits_for_real_session_lock(["restart-all"], missing_control=True)
+
+    def test_restart_keeps_waiting_if_cleanup_notification_times_out(self) -> None:
+        self.assert_restart_waits_for_real_session_lock(["restart-all"], missing_control=True,
+                                                        toast_times_out=True)
+
+    def assert_restart_waits_for_real_session_lock(self, arguments: list[str], *,
+                                                    missing_control: bool = False,
+                                                    toast_times_out: bool = False) -> None:
         launcher = runpy.run_path(str(LAUNCHER))
         environment = {"TMUX": "/tmp/tmux", "HOME": str(self.home)}
         with mock.patch.dict(os.environ, environment):
@@ -2661,9 +2715,19 @@ class CodexSandboxTest(unittest.TestCase):
             )
             try:
                 self.assertEqual("ready\n", holder.stdout.readline())
-                registration = self.restart_registration()
+                registration = self.restart_registration(
+                    control=self.root / "missing.sock" if missing_control else None,
+                )
+                replacement = {**registration, "control": str(self.root / "replacement.sock")}
+                replaced = False
+                hinted = False
                 real_flock = fcntl.flock
+                real_sleep = time.sleep
                 contentions = []
+
+                def release_owner():
+                    holder.stdin.write("cleanup complete\n")
+                    holder.stdin.flush()
 
                 def observe_lock(file, operation):
                     try:
@@ -2671,24 +2735,51 @@ class CodexSandboxTest(unittest.TestCase):
                     except BlockingIOError:
                         # The UI pane is already dead, but the detached owner still
                         # holds the real lifetime lock. Release only after observing it.
-                        if not contentions:
-                            holder.stdin.write("cleanup complete\n")
-                            holder.stdin.flush()
+                        if not missing_control and not contentions:
+                            release_owner()
                         contentions.append(operation)
                         raise
 
+                def run(command, **kwargs):
+                    nonlocal hinted, replaced
+                    if command[:2] == ["tmux", "display-message"] and "no Pi control socket" in command[-1]:
+                        self.assertTrue(contentions)
+                        self.assertFalse(hinted)
+                        self.assertIsNone(holder.poll())
+                        self.assertIn(registration["pane"], command[-1])
+                        hinted = True
+                        if toast_times_out:
+                            self.assertEqual(1, kwargs["timeout"])
+                            raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+                        release_owner()
+                    if command[:2] == ["tmux", "respawn-pane"]:
+                        replaced = True
+                    return SimpleNamespace(stdout="off\n")
+
+                def check_wait(seconds):
+                    if missing_control and contentions:
+                        self.assertTrue(hinted, "first lock wait did not report the missing control")
+                        if toast_times_out and len(contentions) == 1:
+                            release_owner()
+                    real_sleep(seconds)
+
+                backend = launcher["CommandProxySession"](
+                    launcher["OUTER_RUNTIME"], self.repo, metadata=(self.repo / ".git", self.repo / ".git"),
+                )
+                discover = (lambda: [replacement if replaced else registration]) if missing_control else \
+                    mock.Mock(side_effect=[[registration], [{**registration, "dead": True}]])
                 with mock.patch.dict(launcher["main"].__globals__, {
-                    "tmux_registrations": mock.Mock(side_effect=[
-                        [registration], [{**registration, "dead": True}],
-                    ]),
-                    "run": mock.Mock(return_value=SimpleNamespace(stdout="off\n")),
-                    "CommandProxySession": mock.Mock(return_value=launcher['CommandProxySession'](
-                        launcher['OUTER_RUNTIME'], self.repo, metadata=(self.repo / '.git', self.repo / '.git'))),
+                    "tmux_registrations": discover, "run": run,
+                    "request_restart_control": mock.Mock(),
+                    "CommandProxySession": mock.Mock(return_value=backend),
                 }), mock.patch.object(os, "kill"), mock.patch.object(fcntl, "flock", observe_lock), \
+                        mock.patch.object(Path, "is_socket", lambda path: str(path) == replacement["control"]), \
+                        mock.patch.object(time, "sleep", check_wait), \
                         contextlib.redirect_stderr(io.StringIO()) as diagnostics:
                     result = launcher["main"](arguments)
                 self.assertEqual(0, result, diagnostics.getvalue())
                 self.assertIn("Waiting for sandbox cleanup:", diagnostics.getvalue())
+                self.assertEqual(missing_control, "no Pi control socket" in diagnostics.getvalue())
                 self.assertTrue(contentions)
                 self.assertEqual("released\n", holder.stdout.readline())
                 self.assertEqual(0, holder.wait(timeout=5))

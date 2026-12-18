@@ -1,4 +1,4 @@
-import { chmodSync, unlinkSync } from "node:fs";
+import { appendFileSync, chmodSync, unlinkSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { isAbsolute } from "node:path";
 import type { ExtensionAPI, ExtensionCommandContext, SessionShutdownEvent } from "@earendil-works/pi-coding-agent";
@@ -46,6 +46,14 @@ export function startRestartController(pi: ExtensionAPI,
   suspension: SuspensionCoordinator): RestartController | undefined {
   const path = process.env.CODEX_SANDBOX_PI_CONTROL;
   if (!path || !isAbsolute(path)) return undefined;
+  const log = (message: string) => {
+    try {
+      appendFileSync(`${path}.log`, `${new Date().toISOString()} ${message}\n`, { mode: 0o600 });
+    } catch (error) {
+      // Logging must not prevent Pi from starting or taking a restart request.
+      console.error(`Cannot write sandbox restart control log: ${error}`);
+    }
+  };
   const pending = new Map<string, PendingRequest>();
   const sockets = new Set<Socket>();
   const reloadReplies = new Map<string, Socket>();
@@ -124,17 +132,33 @@ export function startRestartController(pi: ExtensionAPI,
       for (const [id, replySocket] of reloadReplies) if (replySocket === socket) reloadReplies.delete(id);
     });
   });
-  server.listen(path, () => chmodSync(path, 0o600));
   server.on("error", error => {
+    log(`socket error: ${error.message}`);
     for (const [id, request] of pending) {
       pending.delete(id);
       reply(request.socket, id, error);
     }
   });
+  log("bind attempted");
+  try {
+    server.listen(path, () => {
+      try {
+        chmodSync(path, 0o600);
+      } catch (error) {
+        log(`socket chmod failed: ${error}`);
+        throw error;
+      }
+      log("listening");
+    });
+  } catch (error) {
+    log(`bind failed: ${error}`);
+    throw error;
+  }
 
   return {
     close(reason = "quit") {
       if (closing) return closing;
+      log(`closing: ${reason}`);
       for (const [id, socket] of reloadReplies) {
         if (reason === "reload") sockets.delete(socket);
         else {

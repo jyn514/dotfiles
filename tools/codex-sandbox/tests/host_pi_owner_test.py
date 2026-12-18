@@ -242,6 +242,33 @@ class ControllerTest(unittest.TestCase):
                                                  "session": None, "sessionDir": str(self.root)})["ok"])
         self.assertEqual(self.owner.original.session_directory, self.root)
 
+    def test_ready_attachment_records_missing_restart_socket_attempt_once(self):
+        item = self.owner.original
+        self.attach(item)
+        self.assertTrue(self.ready(item)["ok"])
+        log = Path(item.control_socket + ".log")
+        with self.owner.lock:
+            self.assertIsNotNone(item.control_check_at)
+            self.assertFalse(log.exists())
+            item.control_check_at = time.monotonic() - 1
+            self.owner.expire()
+            self.owner.expire()
+        self.assertEqual(0o600, log.stat().st_mode & 0o777)
+        self.assertIn("no restart socket bind attempt recorded", log.read_text())
+        self.assertEqual(1, len(log.read_text().splitlines()))
+        self.assertIn(item.token, self.owner.attachments)
+
+    def test_ready_attachment_does_not_overwrite_controller_socket_error(self):
+        item = self.owner.original
+        self.attach(item)
+        log = Path(item.control_socket + ".log")
+        log.write_text("bind attempted\nsocket error: EADDRINUSE\n")
+        self.assertTrue(self.ready(item)["ok"])
+        with self.owner.lock:
+            item.control_check_at = time.monotonic() - 1
+            self.owner.expire()
+        self.assertEqual("bind attempted\nsocket error: EADDRINUSE\n", log.read_text())
+
 
     def test_worker_loss_notifies_all_lifetime_connections(self):
         _, first = self.attach(self.owner.original)

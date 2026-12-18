@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createConnection } from "node:net";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -76,13 +76,29 @@ test("sandbox restart control dispatches pause, unpause, and acknowledged shutdo
   };
   controller = startRestartController(pi as any, suspension as any);
   expect(controller).toBeDefined();
-  await until(() => existsSync(path));
+  await until(() => readFileSync(`${path}.log`, "utf8").includes("listening"));
+  expect(readFileSync(`${path}.log`, "utf8")).toContain("bind attempted");
+  expect(statSync(`${path}.log`).mode & 0o777).toBe(0o600);
 
   expect((await request(path, "pause")).ok).toBe(true);
   expect((await request(path, "unpause")).ok).toBe(true);
   expect((await request(path, "shutdown")).ok).toBe(true);
   await until(() => shutdown === 1);
   expect(calls).toEqual(["capture", "pause", "restore", "unpause"]);
+});
+
+test("sandbox restart control logs the OS error when the socket cannot bind", async () => {
+  const root = join(tmpdir(), `restart-control-${randomUUID()}`);
+  roots.push(root); mkdirSync(root);
+  const path = join(root, "control.sock");
+  mkdirSync(path);
+  process.env.CODEX_SANDBOX_PI_CONTROL = path;
+  controller = startRestartController({ registerCommand() {} } as any, {} as any);
+  const log = () => readFileSync(`${path}.log`, "utf8");
+  await until(() => log().includes("socket error"));
+  expect(log()).toContain("bind attempted");
+  expect(log()).toMatch(/EADDRINUSE|EACCES/);
+  expect(log()).not.toContain("listening");
 });
 
 for (const clientState of ["idle", "half-open reply"] as const) {

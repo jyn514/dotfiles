@@ -180,7 +180,7 @@ def run(
     arguments: list[str], *, check: bool = True, capture: bool = False,
     cwd: Path | None = None, quiet: bool = False, discard_stdout: bool = False,
     stdout_to_stderr: bool = False, input_text: str | None = None,
-    builder: bool = False,
+    builder: bool = False, timeout: float | None = None,
 ) -> subprocess.CompletedProcess[str]:
     if builder and OUTER_RUNTIME.provider == 'lima-docker':
         result = OUTER_RUNTIME.run_builder(arguments, cwd=cwd, capture=capture)
@@ -197,12 +197,14 @@ def run(
         stdout = subprocess.DEVNULL
     elif stdout_to_stderr:
         stdout = sys.stderr
+    if timeout is None and engine_command and OUTER_RUNTIME.provider == 'lima-docker':
+        timeout = 30
     result = subprocess.run(
         arguments, cwd=cwd, check=False, text=True, input=input_text,
         stdin=subprocess.DEVNULL if engine_command and input_text is None else None,
         stdout=stdout,
         stderr=subprocess.DEVNULL if quiet else None,
-        timeout=30 if engine_command and OUTER_RUNTIME.provider == 'lima-docker' else None,
+        timeout=timeout,
     )
     if check and result.returncode:
         raise subprocess.CalledProcessError(result.returncode, arguments)
@@ -220,9 +222,9 @@ def command_session(state: State) -> CommandProxySession:
     return state.command_session
 
 
-def reset_proxies(repository: str) -> None:
+def reset_proxies(repository: str, *, on_wait: Callable[[], None] | None = None) -> None:
     try:
-        CommandProxySession(OUTER_RUNTIME, Path(repository)).reset(wait=True)
+        CommandProxySession(OUTER_RUNTIME, Path(repository)).reset(wait=True, on_wait=on_wait)
     except SessionError as error:
         raise LauncherError(f"sandbox proxies: {error}") from error
 
@@ -2523,8 +2525,13 @@ def restart_tmux_sessions(repository: Path | None = None, *, reuse_agent_image: 
         except subprocess.CalledProcessError as error:
             raise LauncherError("Sandbox image preparation failed; no sessions were stopped") from error
     resumed_controls = [registration for registration in registrations if registration["version"] == 3]
-    controlled = [registration for registration in resumed_controls
-                  if restart_attachment_active(registration)]
+    controlled = []
+    missing_controls: dict[str, list[str]] = {}
+    for registration in resumed_controls:
+        if restart_attachment_active(registration):
+            controlled.append(registration)
+        elif not registration["dead"]:
+            missing_controls.setdefault(str(registration["repository"]), []).append(str(registration["pane"]))
     if controlled:
         with ThreadPoolExecutor(max_workers=len(controlled)) as executor:
             futures = {executor.submit(request_restart_control, registration, "pause"): registration
@@ -2606,7 +2613,28 @@ def restart_tmux_sessions(repository: Path | None = None, *, reuse_agent_image: 
         raise LauncherError("sandbox panes did not stop within 15 seconds")
     for reset_repository in sorted({str(item["repository"]) for item in registrations}):
         # Pane death is not owner cleanup: detached owners may still hold lifetime locks.
-        reset_proxies(reset_repository)
+        skipped_panes = missing_controls.get(reset_repository)
+        if not skipped_panes:
+            reset_proxies(reset_repository)
+            continue
+        # A pane may just contain a shell. Its missing socket only tells us
+        # restart did not request shutdown, not whether Pi is still open.
+        panes_without_control = ", ".join(sorted(skipped_panes))
+        hint = f"no Pi control socket in pane(s) {panes_without_control}; quit Pi there if still running"
+
+        def report_wait() -> None:
+            print(f"{hint}.", file=sys.stderr, flush=True)
+            message = f"Waiting for sandbox cleanup: {hint}"
+            # Reset may hold the coordination lock, so cap the time spent on tmux.
+            try:
+                run(["tmux", "display-message", "-d", "8000", message], check=False, quiet=True, timeout=1)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+
+        try:
+            reset_proxies(reset_repository, on_wait=report_wait)
+        except LauncherError as error:
+            raise LauncherError(f"{hint}, then retry. {error}") from error
     for registration in registrations:
         environment = [] if selection is None else [
             "env", f"{RESTART_IMAGES_TOKEN}={registration['token']}",

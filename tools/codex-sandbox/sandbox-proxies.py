@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable
 import configparser
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import fcntl
@@ -620,8 +621,9 @@ def reset_main(args: argparse.Namespace, *, wait: bool = False) -> int:
     return 0
 
 
-def reset_repository(repo: Path, *, wait: bool = False) -> None:
-    """Acquire exclusive locks and recover services; optionally await owners."""
+def reset_repository(repo: Path, *, wait: bool = False,
+                     on_wait: Callable[[], None] | None = None) -> None:
+    """Acquire exclusive locks and recover services; notify once if waiting on owners."""
     runtime = runtime_directory(repo)
     coordination_path = runtime / "coordination.lock"
     session_path = runtime / "session.lock"
@@ -647,6 +649,8 @@ def reset_repository(repo: Path, *, wait: bool = False) -> None:
                     if not announced:
                         print(f"Waiting for sandbox cleanup: {repo}", file=sys.stderr, flush=True)
                         announced = True
+                        if on_wait is not None:
+                            on_wait()
                     time.sleep(0.1)
         reset_session(runtime)
 

@@ -8,6 +8,7 @@ The standalone sandbox-proxies CLI remains the routing/recovery entrypoint.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from contextlib import contextmanager
 import hashlib
 import importlib.util
@@ -251,9 +252,9 @@ class CommandProxySession:
                     raise SessionError(f"cannot reuse sandbox image {image}: {error}") from error
             return images
 
-    def reset(self, *, wait: bool = False) -> None:
+    def reset(self, *, wait: bool = False, on_wait: Callable[[], None] | None = None) -> None:
         with self._errors():
-            self._backend.reset_repository(self.repository, wait=wait)
+            self._backend.reset_repository(self.repository, wait=wait, on_wait=on_wait)
 
     def _defer_cleanup(self) -> bool:
         lease = secrets.token_hex(16)

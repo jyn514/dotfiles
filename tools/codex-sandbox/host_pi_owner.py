@@ -22,6 +22,7 @@ import time
 # Assigned only in the forked standalone owner; never serialized into tmux argv.
 OWNER_LOG_PATH = None
 OWNER_LOG_FD = None
+CONTROL_STARTUP_GRACE = 5.0
 
 
 def _redirect_owner_stdio():
@@ -65,6 +66,7 @@ class Attachment:
     session_directory: Path | None = None
     pane: str | None = None
     ready: bool = False
+    control_check_at: float | None = None
     prompt: str | None = None
 
 
@@ -146,8 +148,12 @@ class HostPiOwner:
 
     def expire(self):
         with self.lock:
+            now = time.monotonic()
             for item in list(self.attachments.values()):
-                if not item.ready and time.monotonic() > item.deadline:
+                if item.control_check_at is not None and now >= item.control_check_at:
+                    item.control_check_at = None
+                    self.check_control_startup(item)
+                if not item.ready and now > item.deadline:
                     if item.connection is not None:
                         try:
                             send(item.connection, {"ok": False, "event": "worker-loss",
@@ -155,6 +161,25 @@ class HostPiOwner:
                         except OSError:
                             pass
                     self.drop(item)
+
+    def check_control_startup(self, item):
+        # guest-tools can announce readiness before deferred extensions run.
+        # An exclusive create distinguishes no log from a bind attempt racing us.
+        path = item.control_socket + ".log"
+        message = ("no restart socket bind attempt recorded within "
+                   f"{CONTROL_STARTUP_GRACE:g} seconds of Pi attachment readiness")
+        try:
+            if Path(item.control_socket).is_socket():
+                return  # Older controllers can listen without this diagnostic log.
+            fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "a") as log:
+                print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), message, file=log)
+        except FileExistsError:
+            return
+        except OSError as error:
+            print(f"warning: could not write Pi restart control log: {error}", file=sys.stderr)
+            return
+        print(f"warning: {message}; see {path}", file=sys.stderr)
 
     def drop(self, item, connection=None):
         with self.lock:
@@ -227,6 +252,8 @@ class HostPiOwner:
                     # directories; requests remain tied to this live attachment.
                     item.session = session
                     item.session_directory = parent
+                    if not item.ready:
+                        item.control_check_at = time.monotonic() + CONTROL_STARTUP_GRACE
                     item.ready = True
                     self.lock.notify_all()
                 send(connection, {"ok": True})

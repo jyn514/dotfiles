@@ -194,7 +194,7 @@ class CommandProxySessionTest(unittest.TestCase):
                 mock.patch.object(module, 'main', side_effect=AssertionError('CLI dispatch')), \
                 mock.patch('subprocess.run', side_effect=AssertionError('unexpected process')):
             session.reset(wait=True)
-            recover.assert_called_once_with(Path('/example'), wait=True)
+            recover.assert_called_once_with(Path('/example'), wait=True, on_wait=None)
             recover.side_effect = module.ConfigError('recovery failed')
             with self.assertRaisesRegex(owner.SessionError, 'recovery failed'):
                 session.reset(wait=True)
