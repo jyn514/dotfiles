@@ -623,6 +623,24 @@ a join cannot rewrite shared metadata.
 - A stopped shared proxy terminates attached agents.
   Restart the sandbox rather than running the protected operation locally.
 
+### Wrong author on Pi commits
+
+The launcher reads `agent.identity` from the host repository when it starts Pi.
+Compare what a new launch would select with what the running sandbox uses:
+
+| Where to run it | Command | What it shows |
+| --- | --- | --- |
+| Host terminal, in the repo you launch Pi from | `jj config get agent.identity` | The mode the next launch will select. |
+| Pi's sandboxed shell tool | `printenv JJ_AGENT_IDENTITY` | The mode this sandbox started with. |
+| Pi's sandboxed shell tool, in the protected checkout | `jj config list user` | The name and email the JJ proxy uses for this call. |
+
+Run `jj config get agent.identity` on the host: in a protected checkout inside the sandbox, it queries the proxy's config, not the host setting.
+In `model` mode, expect `Pi <model name>` as the author name.
+In `default` mode, expect the [proxy's trusted JJ identity](../jj-proxy/jj.toml).
+If `default` is active but the proxy reports `Codex <breq@jyn.dev>`, it is still running the older proxy that substituted a Codex identity.
+If the host and sandbox modes differ, or the sandbox is running that older proxy, use the [repo restart command](#common-commands) from the host to pick up the current setting and proxy build.
+`/reload` changes neither, and restarting does not change existing commits.
+
 ## Design and reference
 
 The authoritative [sandbox design specification](spec/main.typ) aggregates the sandbox contracts, including the trust model, proxy manifest, image resolution, and lifecycle.
