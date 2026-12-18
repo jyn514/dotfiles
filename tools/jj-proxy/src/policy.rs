@@ -95,11 +95,26 @@ impl Policy {
     }
 
     pub fn validate_inspect(&self, argv: &[String]) -> Result<Decision> {
-        evaluate(self, argv, true)
+        self.validate_with_help(argv, true, |_| Ok(false))
     }
 
     pub fn validate(&self, argv: &[String]) -> Result<Decision> {
-        evaluate(self, argv, false)
+        self.validate_with_help(argv, false, |_| Ok(false))
+    }
+
+    pub fn validate_with_help(&self, argv: &[String], inspect: bool,
+        check_help_path: impl FnOnce(&[String]) -> Result<bool>,
+    ) -> Result<Decision> {
+        validate_shape(argv)?;
+        reject_security_options(&self.global, argv)?;
+        if let Some(path) = help_path(argv) {
+            // Plain words could be positional operands. JJ must recognize
+            // every word as part of the command before we grant help access.
+            if check_help_path(path)? {
+                return Ok(Decision { read_only: true, updates_author: false, argv: argv.to_vec() });
+            }
+        }
+        evaluate_command(self, argv, inspect)
     }
 
     fn parse(text: &str) -> Result<Self> {
@@ -192,9 +207,20 @@ fn operation_command(argv: &[String]) -> Result<(Vec<String>, bool)> {
     Ok((command, selected))
 }
 
+fn help_path(argv: &[String]) -> Option<&[String]> {
+    let (flag, path) = argv.split_last()?;
+    (matches!(flag.as_str(), "-h" | "--help") && !path.is_empty() && path.iter().all(|word| {
+        word.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric)
+            && word.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    })).then_some(path)
+}
+
+#[cfg(test)]
 fn evaluate(policy: &Policy, argv: &[String], inspect: bool) -> Result<Decision> {
-    validate_shape(argv)?;
-    reject_security_options(&policy.global, argv)?;
+    policy.validate_with_help(argv, inspect, |_| Ok(false))
+}
+
+fn evaluate_command(policy: &Policy, argv: &[String], inspect: bool) -> Result<Decision> {
     let (command, operation_selected) = operation_command(argv)?;
     let inspect = inspect || operation_selected;
     let rule = policy.rule_for(&command, inspect)?;
@@ -480,6 +506,32 @@ mod tests {
             }
             for option in ["--version=1", "--help", "--no-pager"] {
                 assert!(evaluate(&policy, &[option.to_owned()], inspect).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_command_path_followed_by_a_help_flag_gets_help_admission() {
+        let policy = checked_in_policy().unwrap();
+        for inspect in [true, false] {
+            for args in [&["tag", "--help"][..], &["git", "remote", "remove", "-h"], &["commit", "-h"]] {
+                let argv = args.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>();
+                let decision = policy.validate_with_help(&argv, inspect, |path| {
+                    assert_eq!(path, &args[..args.len() - 1]);
+                    Ok(true)
+                }).unwrap();
+                assert_eq!(decision.argv, argv);
+                assert!(decision.read_only);
+                assert!(!decision.updates_author);
+            }
+            for args in [
+                &["tag", "--", "--help"][..], &["tag", "--help", "other"],
+                &["tag", "--help=true"], &["tag", "--config=x", "--help"],
+                &["tag", "--no-pager", "-h"], &["tag", "-qh"], &["tag", "", "-h"],
+            ] {
+                let argv = args.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>();
+                assert!(policy.validate_with_help(&argv, inspect, |_| panic!("checked {args:?}")).is_err(),
+                    "accepted {args:?}");
             }
         }
     }

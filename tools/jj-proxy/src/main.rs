@@ -113,6 +113,9 @@ fn prepare_jj_config_deadline(repo: &str, scope: &str, jj: &Path, trusted_config
     // SAFETY: setsid is async-signal-safe and captures no shared state.
     unsafe { command.pre_exec(|| setsid().map(|_| ()).map_err(|error| io::Error::from_raw_os_error(error as i32))); }
     let (status, _, stderr) = run_bounded(&mut command, deadline).wrap_err("cannot initialize per-repository Jujutsu config")?;
+    if status == 124 {
+        return Err(io::Error::new(io::ErrorKind::TimedOut, "per-repository Jujutsu config deadline exceeded").into());
+    }
     if status != 0 {
         bail!("cannot initialize per-repository Jujutsu config: jj exited with {status}: {}", String::from_utf8_lossy(&stderr[..stderr.len().min(8192)]).trim());
     }
@@ -468,11 +471,52 @@ fn execute_with_runtime(
         Ok(selection) => selection,
         Err(error) => return failure(error.to_string()),
     };
+    let configure_jj_command = |mut command: Command, inspect| {
+        if repository_selector.is_some() || request.agent_split.is_some() {
+            command.arg("--repository").arg(&workspace);
+        }
+        command.env_clear().envs(command_environment(user, email, temporary_directory))
+            .env("XDG_CONFIG_HOME", runtime.config_home)
+            .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        if inspect {
+            for key in ["JJ_PROXY_REPO", "JJ_PROXY_WORKSPACES"] {
+                if let Ok(value) = env::var(key) { command.env(key, value); }
+            }
+        }
+        // SAFETY: limits_and_cwd uses only async-signal-safe syscalls; cwd
+        // outlives each spawn and no proxy reader threads exist at fork.
+        unsafe { command.pre_exec(limits_and_cwd(cwd.as_raw_fd())); }
+        command
+    };
     let inspect = authority.is_none();
+    let mut inspection_prepared = false;
+    let prepare_inspection = || prepare_inspection_config_deadline(&workspace, runtime.jj,
+        runtime.config, runtime.config_home, deadline).wrap_err("cannot prepare inspection repository config");
     let decision = if request.agent_split.is_none() {
-        let validation = if inspect { command_policy.validate_inspect(&argv) } else { command_policy.validate(&argv) };
+        let validation = command_policy.validate_with_help(&argv, inspect, |path| {
+            prepare_inspection()?;
+            inspection_prepared = true;
+            // Ask JJ whether these are subcommands, without running them.
+            let mut check = configure_jj_command(runtime.inspection_command(user, email), true);
+            check.arg("help").args(path);
+            let (status, _, stderr) = run_bounded(&mut check, deadline).wrap_err("could not check jj help path")?;
+            match status {
+                0 => Ok(true),
+                // A parser rejection grants no new permission. Preserve the
+                // ordinary policy for invocations that already matched it.
+                2 => Ok(false),
+                124 => Err(io::Error::new(io::ErrorKind::TimedOut, "jj help check deadline exceeded").into()),
+                _ => {
+                    bail!("could not check jj help path: jj exited with {status}: {}",
+                        String::from_utf8_lossy(&stderr[..stderr.len().min(8192)]).trim());
+                }
+            }
+        });
         match validation {
             Ok(decision) => Some(decision),
+            Err(error) if error.downcast_ref::<io::Error>().is_some_and(|error| error.kind() == io::ErrorKind::TimedOut) => {
+                return Response { version: PROTOCOL_VERSION, exit: 124, stdout: String::new(), stderr: format!("jj proxy: {error:#}\n") };
+            }
             Err(error) => return failure(error.to_string()),
         }
     } else { None };
@@ -494,8 +538,8 @@ fn execute_with_runtime(
         || decision.is_some_and(|decision| decision.updates_author);
     if inspect {
         if request.agent_split.is_some() { return failure("agent split is not allowed in inspection mode".into()); }
-        if let Err(error) = prepare_inspection_config_deadline(&workspace, runtime.jj, runtime.config, runtime.config_home, deadline) {
-            return failure(format!("cannot prepare inspection repository config: {error}"));
+        if !inspection_prepared {
+            if let Err(error) = prepare_inspection() { return failure(format!("{error:#}")); }
         }
     }
 
@@ -535,14 +579,12 @@ fn execute_with_runtime(
         if let Some(callback) = runtime.after_author_update { callback(); }
     }
 
-    let mut command = if inspect {
+    let command = if inspect {
         runtime.inspection_command(user, email)
     } else {
         runtime.mutation_command(Some((user, email)), authority.unwrap(), linked_root.as_ref())
     };
-    if repository_selector.is_some() || request.agent_split.is_some() {
-        command.arg("--repository").arg(&workspace);
-    }
+    let mut command = configure_jj_command(command, inspect);
     if let Some(split) = &request.agent_split {
         command.args([
             "split", "--tool", "agent-split", &format!("--message={}", split.message),
@@ -551,20 +593,6 @@ fn execute_with_runtime(
     } else {
         command.args(&argv);
     }
-    command.env_clear().envs(command_environment(user, email, temporary_directory))
-        .env("XDG_CONFIG_HOME", runtime.config_home)
-        .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    if inspect {
-        for key in ["JJ_PROXY_REPO", "JJ_PROXY_WORKSPACES"] {
-            if let Ok(value) = env::var(key) { command.env(key, value); }
-        }
-    }
-    // SAFETY: the callback captures only the copied descriptor number and
-    // performs only async-signal-safe process-control syscalls (including
-    // Linux prctl for parent-death signalling). No proxy reader threads exist while `spawn` forks, and `cwd`
-    // remains alive until after `spawn` returns, so the descriptor is valid in
-    // the child. The callback does not allocate, lock, or access shared state.
-    unsafe { command.pre_exec(limits_and_cwd(cwd.as_raw_fd())); }
     if !inspect && !updates_author {
         if let Err(error) = check_peer(peer) { return failure(error.to_string()); }
     }
@@ -1078,6 +1106,65 @@ mod tests {
         Workspace { root: repo.to_str().unwrap().into(), git_dir: repo.join(".jj/repo/store/git").to_str().unwrap().into(),
             common_dir: repo.join(".jj/repo/store/git").to_str().unwrap().into(),
             jj_repo: repo.join(".jj/repo").to_str().unwrap().into(), lock: root.join(format!("{name}.lock")).to_str().unwrap().into() }
+    }
+
+    #[test]
+    fn real_jj_help_preserves_output_without_mutation_authority_or_hooks() {
+        let Some(jj) = real_jj() else { eprintln!("SKIP command help: no real JJ"); return; };
+        let root = env::temp_dir().join(format!("jj-proxy-help-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let root = fs::canonicalize(root).unwrap();
+        let project = root.join("project");
+        native(&jj, &root, &["git", "init", "--no-colocate", project.to_str().unwrap()]);
+        let workspaces = vec![test_authority(&root, "project")];
+        fs::write(&workspaces[0].lock, "").unwrap();
+        let source = File::open(&root).unwrap();
+        let config = root.join("trusted.toml");
+        fs::write(&config, include_str!("../jj.toml")).unwrap();
+        let config_home = root.join("config");
+        fs::create_dir_all(&config_home).unwrap();
+        let runtime = Runtime { source: &root, work: None, mounts: &[], jj: &jj, config: &config,
+            config_home: &config_home, after_author_update: Some(&|| panic!("help ran an author hook")) };
+        let policy = policy::Policy::load(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/policy.toml"))).unwrap();
+        let operation_log = || native(&jj, &root, &["-R", project.to_str().unwrap(), "--ignore-working-copy",
+            "op", "log", "--no-graph", "-T", "id"]);
+        let before = operation_log();
+        fs::write(project.join("unsnapshotted"), "disk edit\n").unwrap();
+        let lock = acquire_lock(Path::new(&workspaces[0].lock), Instant::now() + Duration::from_secs(1)).unwrap();
+        let run_with_deadline = |args: &[&str], mode, deadline| {
+            let request = Request { version: PROTOCOL_VERSION, mode, cwd: project.to_str().unwrap().into(),
+                argv: args.iter().map(|arg| (*arg).into()).collect(), agent_split: None,
+                user: Some("Help agent".into()), email: Some("help@example.test".into()) };
+            execute_with_runtime(&request, &policy, source.as_raw_fd(), &workspaces,
+                root.to_str().unwrap(), &runtime, deadline, None)
+        };
+        let run = |args: &[&str], mode| run_with_deadline(args, mode, Instant::now() + Duration::from_secs(5));
+        for mode in [RequestMode::Mutate, RequestMode::Inspect] {
+            for args in [&["tag", "--help"][..], &["tag", "-h"], &["tag", "delete", "--help"], &["commit", "-h"]] {
+                let expected_args = [["--no-pager", "--color=never"].as_slice(), args].concat();
+                let response = run(args, mode);
+                assert_eq!(0, response.exit, "{args:?}: {}", response.stderr);
+                assert_eq!(native(&jj, &root, &expected_args), response.stdout, "{args:?}");
+            }
+            let response = run(&["tag", "delete", "not-a-subcommand", "--help"], mode);
+            assert_eq!(2, response.exit);
+            assert!(response.stderr.contains("command is not allowed"), "{}", response.stderr);
+            let response = run(&["tag", "delete", "a-tag"], mode);
+            assert_eq!(2, response.exit);
+            assert!(response.stderr.contains("command is not allowed"), "{}", response.stderr);
+        }
+        // A failed command-path check doesn't revoke an existing permission.
+        let args = ["log", "src", "--help"];
+        let response = run(&args, RequestMode::Inspect);
+        assert_eq!(0, response.exit, "{}", response.stderr);
+        let expected_args = [["--no-pager", "--color=never"].as_slice(), &args].concat();
+        assert_eq!(native(&jj, &root, &expected_args), response.stdout);
+        let response = run_with_deadline(&["commit", "-h"], RequestMode::Mutate, Instant::now());
+        assert_eq!(124, response.exit, "{}", response.stderr);
+        assert!(response.stderr.contains("deadline exceeded"), "{}", response.stderr);
+        assert_eq!(before, operation_log(), "help changed repository operations");
+        drop(lock);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

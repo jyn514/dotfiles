@@ -213,6 +213,11 @@ Each key is a nonempty command prefix, split on whitespace into whole argv token
 The list must be nonempty and each entry must be one nonempty token.
 For example, `"git remote" = { subcmds = ["list"] }` is equivalent to `"git remote list" = true`.
 Both allow `git remote list --help`, but neither allows `git remote add` or `git remote listing`.
+
+A command and its subcommands followed by `-h` or `--help` (for example, `jj tag --help` or `jj git remote add -h`) also work without permission to run that command.
+The proxy asks JJ to check the subcommands, then passes the original flag through in inspection mode without taking the mutation lock or running author hooks.
+This help exception accepts no operands or extra options other than the separately checked repository selector.
+
 `updates_author` defaults to `false` and applies to every path in the rule.
 Mutation entries take precedence over inherited inspection entries; within each section, the longest matching prefix selects the rule's metadata.
 Unknown fields are rejected; there are no `prefix`, `kind`, or `approved_remote` fields.
