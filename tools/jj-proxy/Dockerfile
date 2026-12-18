@@ -77,6 +77,7 @@ COPY --from=editor /trusted/bin /trusted/bin
 COPY --from=editor /lib /lib
 COPY --from=editor /usr/lib /usr/lib
 COPY --from=verified /jj-proxy /trusted/bin/jj-proxy
+COPY --from=verified /jj-proxy /trusted/bin/github-credential
 COPY --from=verified /jj-proxy /trusted/bin/sandbox-proxy-forward
 COPY --from=jj /jj-bin /trusted/bin/jj
 COPY --from=jj /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt

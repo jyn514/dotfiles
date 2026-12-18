@@ -231,7 +231,7 @@ fn trusted_environment(temporary_directory: &str) -> Vec<(&str, &str)> {
         ("GIT_CONFIG_COUNT", "2"), ("GIT_CONFIG_KEY_0", "core.excludesFile"),
         ("GIT_CONFIG_VALUE_0", "/trusted/gitignore"),
         ("GIT_CONFIG_KEY_1", "credential.https://github.com.helper"),
-        ("GIT_CONFIG_VALUE_1", "!/trusted/bin/jj-proxy github-credential"),
+        ("GIT_CONFIG_VALUE_1", "/trusted/bin/github-credential"),
         ("RUST_BACKTRACE", "1"),
     ]
 }
@@ -790,6 +790,8 @@ fn main() {
         inspect_jj(&args[1..])
     } else if args.first().map(String::as_str) == Some("mutate-jj") {
         mutate_jj(&args[1..])
+    } else if executable.ends_with("github-credential") {
+        github_credential(&args)
     } else if args.first().map(String::as_str) == Some("github-credential") {
         github_credential(&args[1..])
     } else {
@@ -989,7 +991,7 @@ mod tests {
             environment.get("GIT_CONFIG_KEY_1"),
         );
         assert_eq!(
-            Some(&"!/trusted/bin/jj-proxy github-credential"),
+            Some(&"/trusted/bin/github-credential"),
             environment.get("GIT_CONFIG_VALUE_1"),
         );
 
