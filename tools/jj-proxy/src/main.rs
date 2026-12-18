@@ -192,6 +192,7 @@ fn jj_command() -> Command {
     Runtime::trusted().command(None)
 }
 
+#[cfg(test)]
 fn agent_jj_command(user: &str, email: &str) -> Command {
     Runtime::trusted().command(Some((user, email)))
 }
@@ -240,12 +241,13 @@ fn trusted_environment(temporary_directory: &str) -> Vec<(&str, &str)> {
 }
 
 fn command_environment<'a>(
-    user: &'a str,
-    email: &'a str,
+    identity: Option<(&'a str, &'a str)>,
     temporary_directory: &'a str,
 ) -> Vec<(&'a str, &'a str)> {
     let mut environment = trusted_environment(temporary_directory);
-    environment.extend([("JJ_USER", user), ("JJ_EMAIL", email)]);
+    if let Some((user, email)) = identity {
+        environment.extend([("JJ_USER", user), ("JJ_EMAIL", email)]);
+    }
     environment
 }
 
@@ -379,17 +381,17 @@ impl Runtime<'_> {
         command
     }
 
-    fn inspection_command(&self, user: &str, email: &str) -> Command {
+    fn inspection_command(&self, identity: Option<(&str, &str)>) -> Command {
         // As with mutation_command, native orchestration tests use real JJ
         // directly; container tests cover self-exec and Landlock enforcement.
         #[cfg(test)]
         if self.source != Path::new(SOURCE_ROOT) {
-            let mut command = self.command(Some((user, email)));
+            let mut command = self.command(identity);
             command.arg("--ignore-working-copy");
             return command;
         }
         let mut command = Command::new(TRUSTED_PROXY);
-        command.args(["inspect-jj", user, email]);
+        command.arg("inspect-jj").arg(serde_json::to_string(&identity).expect("identity serializes"));
         command
     }
 
@@ -425,13 +427,13 @@ fn execute_with_runtime(
     let valid_identity = |value: &str, limit: usize| {
         !value.is_empty() && value.len() <= limit && !value.chars().any(char::is_control)
     };
-    let (user, email) = match (&request.user, &request.email) {
+    let identity = match (&request.user, &request.email) {
         (Some(user), Some(email))
             if valid_identity(user, 128) && valid_identity(email, 254) =>
         {
-            (user.as_str(), email.as_str())
+            Some((user.as_str(), email.as_str()))
         }
-        (None, None) => ("Codex", "breq@jyn.dev"),
+        (None, None) => None,
         _ => return failure("invalid agent identity".into()),
     };
     if matches!(request.mode, RequestMode::Inspect) && request.agent_split.is_some() {
@@ -475,7 +477,7 @@ fn execute_with_runtime(
         if repository_selector.is_some() || request.agent_split.is_some() {
             command.arg("--repository").arg(&workspace);
         }
-        command.env_clear().envs(command_environment(user, email, temporary_directory))
+        command.env_clear().envs(command_environment(identity, temporary_directory))
             .env("XDG_CONFIG_HOME", runtime.config_home)
             .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
         if inspect {
@@ -497,7 +499,7 @@ fn execute_with_runtime(
             prepare_inspection()?;
             inspection_prepared = true;
             // Ask JJ whether these are subcommands, without running them.
-            let mut check = configure_jj_command(runtime.inspection_command(user, email), true);
+            let mut check = configure_jj_command(runtime.inspection_command(identity), true);
             check.arg("help").args(path);
             let (status, _, stderr) = run_bounded(&mut check, deadline).wrap_err("could not check jj help path")?;
             match status {
@@ -560,14 +562,14 @@ fn execute_with_runtime(
     }
     if !inspect && updates_author {
         if let Err(error) = check_peer(peer) { return failure(error.to_string()); }
-        let mut update = runtime.mutation_command(Some((user, email)), authority.unwrap(), linked_root.as_ref());
+        let mut update = runtime.mutation_command(identity, authority.unwrap(), linked_root.as_ref());
         update.args(["metaedit", "--update-author", "-r", "@", "--quiet"]);
         update.arg("--repository").arg(&workspace);
-        update.env_clear().envs(command_environment(user, email, temporary_directory))
+        update.env_clear().envs(command_environment(identity, temporary_directory))
             .env("XDG_CONFIG_HOME", runtime.config_home)
             .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-        // Match the local wrapper's best-effort update: failure must not block the
-        // requested command, but successful commits must not inherit jyn's author.
+        // JJ preserves the existing author on commit. Update it to match the
+        // requested identity or trusted default, even if @ had a different author.
         unsafe { update.pre_exec(limits_and_cwd(cwd.as_raw_fd())); }
         if let Err(error) = check_peer(peer) { return failure(error.to_string()); }
         match run_bounded(&mut update, deadline) {
@@ -580,9 +582,9 @@ fn execute_with_runtime(
     }
 
     let command = if inspect {
-        runtime.inspection_command(user, email)
+        runtime.inspection_command(identity)
     } else {
-        runtime.mutation_command(Some((user, email)), authority.unwrap(), linked_root.as_ref())
+        runtime.mutation_command(identity, authority.unwrap(), linked_root.as_ref())
     };
     let mut command = configure_jj_command(command, inspect);
     if let Some(split) = &request.agent_split {
@@ -734,13 +736,14 @@ fn forward() -> Result<i32> {
 }
 
 fn inspect_jj(args: &[String]) -> Result<i32> {
-    if args.len() < 3 {
+    if args.len() < 2 {
         bail!("invalid inspection invocation");
     }
+    let identity: Option<(String, String)> = serde_json::from_str(&args[0])?;
     let workspaces = workspaces::load()?;
     execution_policy::install_workspaces(&workspaces, false)?;
-    let mut command = agent_jj_command(&args[0], &args[1]);
-    command.arg("--ignore-working-copy").args(&args[2..]);
+    let mut command = Runtime::trusted().command(identity.as_ref().map(|(user, email)| (user.as_str(), email.as_str())));
+    command.arg("--ignore-working-copy").args(&args[1..]);
     Err(command.exec().into())
 }
 
@@ -1007,7 +1010,7 @@ mod tests {
     #[test]
     fn jj_uses_the_private_proxy_volume_for_temporary_files() {
         let environment: std::collections::HashMap<_, _> =
-            command_environment("agent", "agent@example.test", TEMP_HOME)
+            command_environment(Some(("agent", "agent@example.test")), TEMP_HOME)
                 .into_iter()
                 .collect();
         assert_eq!(Some(&TEMP_HOME), environment.get("TMPDIR"));
@@ -1106,6 +1109,55 @@ mod tests {
         Workspace { root: repo.to_str().unwrap().into(), git_dir: repo.join(".jj/repo/store/git").to_str().unwrap().into(),
             common_dir: repo.join(".jj/repo/store/git").to_str().unwrap().into(),
             jj_repo: repo.join(".jj/repo").to_str().unwrap().into(), lock: root.join(format!("{name}.lock")).to_str().unwrap().into() }
+    }
+
+    #[test]
+    fn real_jj_commit_uses_trusted_identity_without_a_request_override() {
+        let Some(jj) = real_jj() else { eprintln!("SKIP commit identity: no real JJ"); return; };
+        let root = env::temp_dir().join(format!("jj-proxy-default-identity-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let root = fs::canonicalize(root).unwrap();
+        let project = root.join("project");
+        let config_home = root.join("config");
+        fs::create_dir_all(config_home.join("jj")).unwrap();
+        fs::write(config_home.join("jj/config.toml"),
+            "[user]\nname = 'Previous author'\nemail = 'previous@example.test'\n").unwrap();
+        native(&jj, &root, &["git", "init", "--no-colocate", project.to_str().unwrap()]);
+        let authority = test_authority(&root, "project");
+        fs::write(&authority.lock, "").unwrap();
+        let source = File::open(&root).unwrap();
+        let config = root.join("trusted.toml");
+        fs::write(&config, "[user]\nname = 'Trusted default'\nemail = 'trusted@example.test'\n").unwrap();
+        let runtime = Runtime { source: &root, work: None, mounts: &[], jj: &jj, config: &config,
+            config_home: &config_home, after_author_update: None };
+        let policy = policy::Policy::load(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/policy.toml"))).unwrap();
+        let signatures = |revision| native(&jj, &root, &["-R", project.to_str().unwrap(), "--ignore-working-copy",
+            "log", "--no-graph", "-r", revision, "-T",
+            r#"author.name() ++ " <" ++ author.email() ++ ">\n" ++ committer.name() ++ " <" ++ committer.email() ++ ">""#]);
+        assert_eq!("Previous author <previous@example.test>\nPrevious author <previous@example.test>", signatures("@"));
+        for (request_identity, expected) in [
+            (None, "Trusted default <trusted@example.test>"),
+            (Some(("Pi test-model", "model@example.test")), "Pi test-model <model@example.test>"),
+        ] {
+            fs::write(project.join("tracked"), expected).unwrap();
+            let run = |mode, args: &[&str]| {
+                let request = Request { version: PROTOCOL_VERSION, mode, cwd: project.to_str().unwrap().into(),
+                    argv: args.iter().map(|arg| (*arg).into()).collect(), agent_split: None,
+                    user: request_identity.map(|(user, _)| user.into()), email: request_identity.map(|(_, email)| email.into()) };
+                execute_with_runtime(&request, &policy, source.as_raw_fd(), std::slice::from_ref(&authority),
+                    root.to_str().unwrap(), &runtime, Instant::now() + Duration::from_secs(5), None)
+            };
+            let response = run(RequestMode::Mutate, &["commit", "-m", expected]);
+            assert_eq!(0, response.exit, "{}", response.stderr);
+            assert_eq!(format!("{expected}\n{expected}"), signatures("@-"));
+            let name = run(RequestMode::Inspect, &["config", "get", "user.name"]);
+            let email = run(RequestMode::Inspect, &["config", "get", "user.email"]);
+            assert_eq!(0, name.exit, "{}", name.stderr);
+            assert_eq!(0, email.exit, "{}", email.stderr);
+            assert_eq!(expected, format!("{} <{}>", name.stdout.trim(), email.stdout.trim()));
+            assert_eq!("Trusted default <trusted@example.test>\nTrusted default <trusted@example.test>", signatures("@"));
+        }
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

@@ -45,7 +45,9 @@ The launcher derives these entries from the active workspace and its own `DOTFIL
 Dotfiles normally maps to `/home/codex/src/dotfiles`, but the launcher retains an active mapping or allocates a collision-free path when needed.
 A manually started proxy without the validated mounts and authority is not protected.
 
-The agent-side `jj` wrapper discovers the mounted proxy socket if `SANDBOX_PROXY_DIR` is absent; `JJ_PROXY_REPO` defaults to `/home/codex/src/work`. `JJ_USER` and `JJ_EMAIL` may set a validated identity.
+The agent-side `jj` wrapper discovers the mounted proxy socket if `SANDBOX_PROXY_DIR` is absent; `JJ_PROXY_REPO` defaults to `/home/codex/src/work`.
+The client may send a validated `JJ_USER` and `JJ_EMAIL` pair to override the proxy's [trusted JJ identity](jj.toml).
+When the host repository sets `agent.identity = "default"`, the sandbox wrapper omits that pair and the proxy uses its trusted identity for the author and committer.
 Protocol version 3 always carries a physical absolute invocation cwd under `/home/codex/src` or `/work`; cwd addressing does not grant write permission.
 The server grants mutation access to workspaces whose resolved JJ backing repository has the same filesystem identity as a trusted startup repository.
 When startup roots share a backing repository, selecting either root uses its own authority entry regardless of entry order.
