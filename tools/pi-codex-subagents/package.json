@@ -52,6 +52,7 @@
     "link.ts",
     "suspension.ts",
     "restart-control.ts",
+    "runtime-directory.ts",
     "peek.ts",
     "README.md",
     "LICENSE"

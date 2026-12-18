@@ -26,6 +26,7 @@ import { parseStreamingJson, type AssistantMessage } from "@earendil-works/pi-ai
 import { WaitTimeout } from "./wait.js";
 
 import { PACKAGE_BASENAME, SUBAGENT_DIR, ensureChildPromptFile, readChildPrompt } from "./child-prompt.js";
+import { isPrivateRuntimeDirectory, subagentRuntimeDirectory } from "./runtime-directory.js";
 export { PACKAGE_BASENAME, SUBAGENT_DIR } from "./child-prompt.js";
 
 // Pi's CLI owns the factories, but does not publicly export their names.
@@ -33,9 +34,10 @@ export { PACKAGE_BASENAME, SUBAGENT_DIR } from "./child-prompt.js";
 export const CHILD_BUILTIN_EXTENSION_NAMES = ["llama.cpp", "codemode", "tool-search", "mcp"] as const;
 const CONFIG_PATH = path.join(SUBAGENT_DIR, "config.json");
 const AGENTS_DIR = path.join(SUBAGENT_DIR, "agents");
-const TEMP_ROOT = path.join(process.env.PI_SUBAGENT_TEMP_DIR || os.tmpdir(), PACKAGE_BASENAME, os.userInfo().username);
-const LEGACY_RUNS_DIR = path.join(TEMP_ROOT, "runs");
-const SOCKET_DIR = path.join(TEMP_ROOT, "sockets");
+const runtimeDirectory = subagentRuntimeDirectory(PACKAGE_BASENAME);
+const LEGACY_RUNS_DIR = path.join(runtimeDirectory.legacyRoot, "runs");
+const LEGACY_SOCKET_DIR = path.join(runtimeDirectory.legacyRoot, "sockets");
+const SOCKET_DIR = runtimeDirectory.socketDirectory;
 
 export const DEFAULT_STARTUP_TIMEOUT_MS = 15_000;
 export const DEFAULT_RETENTION_DAYS = 7;
@@ -396,7 +398,12 @@ function ensureBaseDirs(): void {
   fs.mkdirSync(AGENTS_DIR, { recursive: true });
   ensureChildPromptFile();
   ensurePrivateDir(getRunsDir(), !loadSubagentConfig().storageDir);
-  ensurePrivateDir(SOCKET_DIR, true);
+  ensureSocketDirectory();
+}
+
+function ensureSocketDirectory(): void {
+  if (runtimeDirectory.ensure) runtimeDirectory.ensure();
+  else ensurePrivateDir(SOCKET_DIR, true);
 }
 
 const SCOPE_DIR_PATTERN = /^[0-9a-f]{24}$/;
@@ -876,7 +883,16 @@ function isActive(agentId: string, kind: "active" | "peek"): boolean {
 }
 
 function isRunActive(agentId: string): boolean {
-  return isActive(agentId, "active") || isActive(agentId, "peek");
+  if (isActive(agentId, "active") || isActive(agentId, "peek")) return true;
+  // An older parent can still be using its original socket directory. Protect
+  // its runs from reconciliation and pruning, without cleaning up its markers.
+  if (SOCKET_DIR === LEGACY_SOCKET_DIR || !isPrivateRuntimeDirectory(LEGACY_SOCKET_DIR)) return false;
+  return ["active", "peek"].some(kind => {
+    try {
+      const marker = JSON.parse(fs.readFileSync(path.join(LEGACY_SOCKET_DIR, `${agentId}.${kind}.json`), "utf8"));
+      return Number.isSafeInteger(marker.pid) && marker.pid > 0 && processAlive(marker.pid);
+    } catch { return false; }
+  });
 }
 
 export function isPeekActive(agentId: string): boolean {
@@ -1010,7 +1026,7 @@ class EventBroadcaster {
 
   start(): void {
     try {
-      ensurePrivateDir(SOCKET_DIR, true);
+      ensureSocketDirectory();
       markActive(this.agentId, "active", this.marker);
     } catch (error) {
       clearActive(this.agentId, "active");

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -74,6 +74,31 @@ sourceTest("external restart control durably pauses, shuts down, reopens, and un
     }
   } finally {
     if (first.child.exitCode === null) await first.close();
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}, 20_000);
+
+sourceTest("an inaccessible legacy temp directory does not block the restart controller", async () => {
+  const cwd = mkdtempSync(join(process.env.PI_TEST_OWNED_ROOT!, "restart-control-runtime-"));
+  const old = join(cwd, "pi-codex-subagents");
+  mkdirSync(old);
+  chmodSync(old, 0o000);
+  const manager = SessionManager.create(cwd, join(cwd, "sessions"));
+  const sessionFile = manager.getSessionFile()!;
+  mkdirSync(join(cwd, "sessions"), { recursive: true });
+  writeFileSync(sessionFile, `${JSON.stringify(manager.getHeader())}\n`);
+  const path = join(cwd, "control.sock");
+  const pi = sourceRpc(cwd, sessionFile, false, [productionIndex], {
+    CODEX_SANDBOX_PI_CONTROL: path, PI_SUBAGENT_TEMP_DIR: "", XDG_RUNTIME_DIR: "", TMPDIR: cwd,
+  });
+  try {
+    await pi.request({ type: "get_state" });
+    await until(() => existsSync(path), "restart controller listens despite the legacy directory");
+    expect((await control(path, "pause")).ok).toBe(true);
+    expect(statSync(old).mode & 0o777).toBe(0o000);
+  } finally {
+    await pi.close();
+    chmodSync(old, 0o700);
     rmSync(cwd, { recursive: true, force: true });
   }
 }, 20_000);

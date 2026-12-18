@@ -228,7 +228,9 @@ Optional configuration lives at:
 }
 ```
 
-`storageDir` accepts an absolute path, `~/...`, or a path relative to the package configuration directory. By default runs are stored in `~/.pi/agent/pi-codex-subagents/runs`. `retentionDays` defaults to `7`; expired runs and oversized tool outputs are removed when the extension loads. Set it to `0` to disable automatic cleanup. Runtime sockets remain in the operating system temporary directory and are removed when agents stop.
+`storageDir` accepts an absolute path, `~/...`, or a path relative to the package configuration directory. By default runs are stored in `~/.pi/agent/pi-codex-subagents/runs`. `retentionDays` defaults to `7`; expired runs and oversized tool outputs are removed when the extension loads. Set it to `0` to disable automatic cleanup.
+On Unix, new processes put runtime sockets under a private `XDG_RUNTIME_DIR` owned by the current user, or in a private `pi-codex-subagents-<uid>` directory under the system temporary directory.
+`PI_SUBAGENT_TEMP_DIR` still overrides the socket base. Start a new Pi process to select a new location; existing workers and saved runs stay where they are.
 
 `modelResponseTimeoutMs` limits one model response, from assistant message start to completion, and defaults to 10 minutes. It does not limit tool execution or the agent's total runtime. A response that keeps streaming forever is failed and its child process is terminated so waiters cannot block indefinitely. Set it to `0` to disable this guard.
 
