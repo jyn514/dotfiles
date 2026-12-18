@@ -16,6 +16,17 @@ Preserve the original failure if best-effort cleanup also fails, while reporting
 When suppressing a failure or using an exceptional mechanism, make the reason and preserved contract discoverable beside the choice.
 A comment cannot justify an unnecessarily broad catch or a clamp that hides invalid input.
 
+### Check where the operation can fail
+
+Before choosing what to catch, trace what the caller can observe before, during, and after the operation.
+A subprocess can fail to start, time out, exit unsuccessfully, or exit successfully with unusable output.
+Check the runner's contract for how it reports each outcome, and decide which outcomes allow fallback before choosing the exception types.
+Keep failures in later steps separate.
+
+For example, startup can warn and continue if an optional credential reader times out without returning a token.
+A mismatched credential helper is different: the launcher stops because it cannot trust the staging path.
+If the timed-out operation was a write, it may have succeeded without returning an acknowledgment; [check the resulting state before retrying](#partial-failure-and-recovery).
+
 ### Callbacks without an error return
 
 When a callback cannot return an error, trace how a provider failure reaches the caller and how the active invocation stops.
