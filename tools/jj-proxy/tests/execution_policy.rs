@@ -33,6 +33,11 @@ fn trusted_git_can_read_randomness_without_write_access() {
 }
 
 #[test]
+fn trusted_git_can_read_but_not_write_the_github_credential() {
+    assert_success(run_fixture("credential"));
+}
+
+#[test]
 fn inspection_policy_cannot_write_repository_or_metadata() {
     assert_success(run_fixture("inspect"));
 }
@@ -49,7 +54,8 @@ fn authority_grants_both_roots_but_inspection_removes_all_writes() {
         let trusted_bin = trusted.join("bin");
         let config = root.join("config");
         let socket = root.join("socket");
-        for path in [&source, &trusted_bin, &config, &socket] { fs::create_dir_all(path).unwrap(); }
+        let secrets = root.join("secrets");
+        for path in [&source, &trusted_bin, &config, &socket, &secrets] { fs::create_dir_all(path).unwrap(); }
         let mut workspaces = Vec::new();
         for name in ["active", "relocated"] {
             let repo = source.join(name);
@@ -65,7 +71,8 @@ fn authority_grants_both_roots_but_inspection_removes_all_writes() {
         }
         fs::create_dir(source.join("unlisted")).unwrap();
         execution_policy::install_workspaces_with_paths(&workspaces, &PolicyPaths {
-            source: &source, work: None, trusted: &trusted, trusted_bin: &trusted_bin, config: &config, socket: &socket,
+            source: &source, work: None, trusted: &trusted, trusted_bin: &trusted_bin,
+            config: &config, socket: &socket, secrets: &secrets,
         }, mode == "mutate").unwrap();
         for workspace in &workspaces {
             for path in [Path::new(&workspace.root).join("ordinary"), Path::new(&workspace.git_dir).join("metadata"),
@@ -104,9 +111,11 @@ fn linked_scope_survives_pointer_metadata_and_root_swaps() {
         let trusted_bin = trusted.join("bin");
         let config = root.join("config");
         let socket = root.join("socket");
-        for path in [&source, &work, &trusted_bin, &config, &socket] { fs::create_dir_all(path).unwrap(); }
+        let secrets = root.join("secrets");
+        for path in [&source, &work, &trusted_bin, &config, &socket, &secrets] { fs::create_dir_all(path).unwrap(); }
         let paths = PolicyPaths {
-            source: &source, work: Some(&work), trusted: &trusted, trusted_bin: &trusted_bin, config: &config, socket: &socket,
+            source: &source, work: Some(&work), trusted: &trusted, trusted_bin: &trusted_bin,
+            config: &config, socket: &socket, secrets: &secrets,
         };
         let mut workspaces = Vec::new();
         for name in ["selected", "independent"] {

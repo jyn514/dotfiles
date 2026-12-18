@@ -20,6 +20,7 @@ pub struct PolicyPaths<'a> {
     pub trusted_bin: &'a Path,
     pub config: &'a Path,
     pub socket: &'a Path,
+    pub secrets: &'a Path,
 }
 
 #[cfg(target_os = "linux")]
@@ -32,6 +33,7 @@ pub fn install(repo: &str) -> Result<()> {
             trusted_bin: Path::new("/trusted/bin"),
             config: Path::new("/tmp/jj-config"),
             socket: Path::new("/run/sandbox-proxy"),
+            secrets: Path::new("/run/secrets"),
         },
     )
 }
@@ -51,6 +53,7 @@ pub fn install_inspect(repo: &str) -> Result<()> {
             trusted_bin: Path::new("/trusted/bin"),
             config: Path::new("/tmp/jj-config"),
             socket: Path::new("/run/sandbox-proxy"),
+            secrets: Path::new("/run/secrets"),
         },
     )
 }
@@ -96,6 +99,8 @@ fn install_scoped_with_paths(repo: &str, paths: &PolicyPaths<'_>, writable: bool
         PathFd::new(paths.config).wrap_err("cannot open secure config directory")?;
     let socket =
         PathFd::new(paths.socket).wrap_err("cannot open proxy socket directory")?;
+    let secrets =
+        PathFd::new(paths.secrets).wrap_err("cannot open credential directory")?;
     let system_config =
         PathFd::new("/etc").wrap_err("cannot open system configuration directory")?;
     let system_lib = PathFd::new("/lib").wrap_err("cannot open system library directory")?;
@@ -124,6 +129,8 @@ fn install_scoped_with_paths(repo: &str, paths: &PolicyPaths<'_>, writable: bool
         .wrap_err("cannot add configuration access rule")?
         .add_rule(PathBeneath::new(socket, read_access | write_access))
         .wrap_err("cannot add proxy socket write rule")?
+        .add_rule(PathBeneath::new(secrets, read_access))
+        .wrap_err("cannot add credential read rule")?
         .add_rule(PathBeneath::new(system_config, read_access))
         .wrap_err("cannot add system configuration read rule")?
         .add_rule(PathBeneath::new(
@@ -214,6 +221,7 @@ pub fn install_workspaces(workspaces: &[crate::workspaces::Workspace], writable:
         source: Path::new("/home/codex/src"), work: Some(Path::new(WORK_ROOT)), trusted: Path::new("/trusted"),
         trusted_bin: Path::new("/trusted/bin"), config: Path::new("/tmp/jj-config"),
         socket: Path::new("/run/sandbox-proxy"),
+        secrets: Path::new("/run/secrets"),
     }, writable)
 }
 #[cfg(target_os = "linux")]

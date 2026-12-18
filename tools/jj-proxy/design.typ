@@ -471,7 +471,8 @@ Jujutsu resolves remote selections and uses its normal defaults when none are su
 The proxy does not maintain a remote-name allowlist or validate remote URLs or transports.
 Requests cannot add remotes, change remote URLs, or override configuration to select helpers, hooks, or SSH commands.
 Git push is never accepted.
-Network access and credentials, if later required for fetch, are separate explicit capabilities rather than consequences of allowing a Git subcommand.
+The launcher mounts its staged GitHub token read-only at `/run/secrets/github-token`.
+The scrubbed Git environment selects the proxy's fixed credential helper only for `https://github.com`; the helper answers Git's `get` operation and reads no other credential source.
 
 Pinning the Jujutsu version makes the accepted grammar stable; upgrading
 Jujutsu requires reviewing new commands and options before changing the pin.

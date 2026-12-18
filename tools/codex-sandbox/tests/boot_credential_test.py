@@ -97,6 +97,19 @@ class BootCredentialTest(unittest.TestCase):
             self.assertEqual(credentials.retrieve_host_token(), b'read-only-token')
         run.assert_not_called()
 
+    def test_linux_retrieval_resolves_1password_reference_from_host_file(self):
+        token_file = self.root / 'github-token'
+        token_file.write_bytes(b'op://Private/another sandbox token/token\n')
+        token_file.chmod(0o600)
+        with patch.object(credentials.sys, 'platform', 'linux'), patch.object(
+                credentials, 'LINUX_GITHUB_TOKEN', token_file), patch.object(
+                credentials.subprocess, 'run') as run:
+            run.return_value = Mock(returncode=0, stdout=b'resolved-token\n')
+            self.assertEqual(credentials.retrieve_host_token(), b'resolved-token')
+        run.assert_called_once_with(
+            ['op', 'read', 'op://Private/another sandbox token/token'],
+            capture_output=True, timeout=30)
+
     def test_linux_retrieval_rejects_unsafe_host_file(self):
         token_file = self.root / 'github-token'
         token_file.write_bytes(b'read-only-token')

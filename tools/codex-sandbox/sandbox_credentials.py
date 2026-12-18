@@ -33,6 +33,17 @@ def credential_path(value, generation, request=None):
     return value
 
 
+def read_1password_token(reference):
+    # Capture and discard all diagnostics: an unexpected CLI failure must
+    # never turn secret output into a launcher error or terminal log.
+    result = subprocess.run(["op", "read", reference], capture_output=True, timeout=30)
+    if result.returncode:
+        raise ValueError("could not retrieve the sandbox GitHub token from 1Password")
+    token = result.stdout.removesuffix(b"\n")
+    validate_token(token)
+    return token
+
+
 def retrieve_host_token():
     if sys.platform == "darwin":
         try:
@@ -55,17 +66,15 @@ def retrieve_host_token():
                     raise ValueError("sandbox GitHub token file is too large")
             finally:
                 os.close(descriptor)
+            if token.startswith(b"op://"):
+                try:
+                    reference = token.decode("utf-8")
+                except UnicodeDecodeError as error:
+                    raise ValueError("sandbox GitHub token reference is not valid UTF-8") from error
+                return read_1password_token(reference)
             validate_token(token)
             return token
-        # Capture and discard all diagnostics: an unexpected CLI failure must
-        # never turn secret output into a launcher error or terminal log.
-        result = subprocess.run(["op", "read", ONEPASSWORD_GITHUB_TOKEN],
-                                capture_output=True, timeout=30)
-        if result.returncode:
-            raise ValueError("could not retrieve the sandbox GitHub token from 1Password")
-        token = result.stdout.removesuffix(b"\n")
-        validate_token(token)
-        return token
+        return read_1password_token(ONEPASSWORD_GITHUB_TOKEN)
     return None
 
 

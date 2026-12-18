@@ -38,6 +38,7 @@ fn socket_path() -> String {
 }
 const CONFIG_HOME: &str = "/tmp/jj-config";
 const TEMP_HOME: &str = "/run/sandbox-proxy/jj-tmp";
+const GITHUB_TOKEN: &str = "/run/secrets/github-token";
 const MAX_REQUEST: usize = 1 << 20;
 const MAX_OUTPUT: usize = 8 << 20;
 const TIMEOUT: Duration = Duration::from_secs(120);
@@ -227,8 +228,10 @@ fn trusted_environment(temporary_directory: &str) -> Vec<(&str, &str)> {
         ("PAGER", "false"), ("GIT_PAGER", "false"), ("EDITOR", "false"),
         ("VISUAL", "false"), ("GIT_CONFIG_NOSYSTEM", "1"),
         ("GIT_CONFIG_GLOBAL", "/dev/null"), ("GIT_TERMINAL_PROMPT", "0"),
-        ("GIT_CONFIG_COUNT", "1"), ("GIT_CONFIG_KEY_0", "core.excludesFile"),
+        ("GIT_CONFIG_COUNT", "2"), ("GIT_CONFIG_KEY_0", "core.excludesFile"),
         ("GIT_CONFIG_VALUE_0", "/trusted/gitignore"),
+        ("GIT_CONFIG_KEY_1", "credential.https://github.com.helper"),
+        ("GIT_CONFIG_VALUE_1", "!/trusted/bin/jj-proxy github-credential"),
         ("RUST_BACKTRACE", "1"),
     ]
 }
@@ -724,12 +727,51 @@ fn mutate_jj(args: &[String]) -> Result<i32> {
     execution_policy::install_linked_workspace_with_paths(&authority, &root, &execution_policy::PolicyPaths {
         source: Path::new(SOURCE_ROOT), work: Some(Path::new(WORK_ROOT)), trusted: Path::new("/trusted"), trusted_bin: Path::new("/trusted/bin"),
         config: Path::new(CONFIG_HOME), socket: Path::new("/run/sandbox-proxy"),
+        secrets: Path::new("/run/secrets"),
     })?;
     // Do not leak the workspace capability to JJ or its helpers.
     drop(root);
     let mut command = Runtime::trusted().command(identity.as_ref().map(|(user, email)| (user.as_str(), email.as_str())));
     command.args(&args[3..]);
     Err(command.exec().into())
+}
+
+fn github_credential_response(input: &str, token: &str) -> Result<Option<String>> {
+    let mut protocol = None;
+    let mut host = None;
+    for line in input.lines().take_while(|line| !line.is_empty()) {
+        let (key, value) = line.split_once('=').ok_or_else(|| eyre!("invalid Git credential request"))?;
+        match key {
+            "protocol" => protocol = Some(value),
+            "host" => host = Some(value),
+            _ => {}
+        }
+    }
+    if protocol != Some("https") || host != Some("github.com") {
+        return Ok(None);
+    }
+    if token.is_empty() || token.bytes().any(|byte| matches!(byte, 0 | b'\n' | b'\r')) {
+        bail!("invalid GitHub credential");
+    }
+    Ok(Some(format!("username=x-access-token\npassword={token}\n")))
+}
+
+fn github_credential(args: &[String]) -> Result<i32> {
+    if args != ["get"] {
+        return Ok(0);
+    }
+    let mut input = String::new();
+    io::stdin().take(4097).read_to_string(&mut input)
+        .wrap_err("cannot read Git credential request")?;
+    if input.len() > 4096 {
+        bail!("Git credential request is too large");
+    }
+    let token = fs::read_to_string(GITHUB_TOKEN)
+        .wrap_err("cannot read staged GitHub credential")?;
+    if let Some(response) = github_credential_response(&input, &token)? {
+        print!("{response}");
+    }
+    Ok(0)
 }
 
 fn main() {
@@ -748,6 +790,8 @@ fn main() {
         inspect_jj(&args[1..])
     } else if args.first().map(String::as_str) == Some("mutate-jj") {
         mutate_jj(&args[1..])
+    } else if args.first().map(String::as_str) == Some("github-credential") {
+        github_credential(&args[1..])
     } else {
         client(std::mem::take(&mut args))
     };
@@ -939,11 +983,36 @@ mod tests {
         assert_eq!(Some(&TEMP_HOME), environment.get("TMPDIR"));
         assert!(!environment.contains_key("JJ_CONFIG"));
         assert_eq!(Some(&"agent"), environment.get("JJ_USER"));
+        assert_eq!(Some(&"2"), environment.get("GIT_CONFIG_COUNT"));
+        assert_eq!(
+            Some(&"credential.https://github.com.helper"),
+            environment.get("GIT_CONFIG_KEY_1"),
+        );
+        assert_eq!(
+            Some(&"!/trusted/bin/jj-proxy github-credential"),
+            environment.get("GIT_CONFIG_VALUE_1"),
+        );
 
         let trusted: std::collections::HashMap<_, _> =
             trusted_environment(TEMP_HOME).into_iter().collect();
         assert!(!trusted.contains_key("JJ_USER"));
         assert!(!trusted.contains_key("JJ_EMAIL"));
+    }
+
+    #[test]
+    fn github_credential_helper_answers_only_github_https_requests() {
+        let token = "github_pat_owned_test_token";
+        assert_eq!(
+            Some(format!("username=x-access-token\npassword={token}\n")),
+            github_credential_response("protocol=https\nhost=github.com\n\n", token).unwrap(),
+        );
+        assert_eq!(
+            None,
+            github_credential_response("protocol=https\nhost=example.com\n\n", token).unwrap(),
+        );
+        assert!(github_credential_response(
+            "protocol=https\nhost=github.com\n\n", "token\nsecond-line"
+        ).is_err());
     }
 
     #[test]

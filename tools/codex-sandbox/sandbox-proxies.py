@@ -67,7 +67,8 @@ class SessionRequest:
                  state: Path | None = None, prefix: str = "", shared: bool = False,
                  helper_image: str | None = None, network: str = "",
                  agent_image: str | None = None, source_present: bool = False,
-                 zuliprc: Path | None = None) -> None:
+                 zuliprc: Path | None = None,
+                 github_credential: Path | None = None) -> None:
         self.repo = repo
         self.container_repo = container_repo
         self.uid = uid
@@ -81,6 +82,7 @@ class SessionRequest:
         self.agent_image = agent_image
         self.source_present = source_present
         self.zuliprc = zuliprc
+        self.github_credential = github_credential
 
 
 class ConfigError(Exception):
@@ -1806,6 +1808,14 @@ def start_one_proxy(
             docker_args += ["--env", f"JJ_PROXY_REPO={container_repo}",
                             "--env", "JJ_PROXY_WORKSPACES=" + workspace_environment(workspaces),
                             "--env", f"JJ_PROXY_STARTUP_TIMEOUT_SECS={JJ_STARTUP_TIMEOUT_SECONDS}"]
+            credential = getattr(args, "github_credential", None)
+            if isinstance(OUTER_RUNTIME, VMRuntime) and credential is not None:
+                docker_args += [
+                    "--mount",
+                    f"type=bind,src={credential},dst=/run/secrets/github-token,readonly",
+                ]
+            elif not isinstance(OUTER_RUNTIME, VMRuntime):
+                docker_args += ["--secret", "codex-github-token,target=github-token"]
         docker_args += proxy_git_environment_args(repo, container_repo, command)
         if name == "zulip":
             docker_args += [

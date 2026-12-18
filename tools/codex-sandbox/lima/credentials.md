@@ -4,6 +4,7 @@ On Linux, the Lima credential helper first reads the dedicated read-only token
 from `~/.config/codex-sandbox/github-token` when that file exists.
 The file must be a regular, single-link file owned by the current user with mode
 `0600`.
+When its contents start with `op://`, the helper resolves them with the 1Password CLI.
 When the file does not exist, the helper reads
 `op://Private/agent sandbox token/token` with the 1Password CLI.
 On macOS, it reads `codex-sandbox/github-token` from the login Keychain.
@@ -37,7 +38,7 @@ or shell history:
 ```sh
 install -d -m 700 ~/.config/codex-sandbox
 umask 077
-op read 'op://Private/agent sandbox token/token' >~/.config/codex-sandbox/github-token
+printf '%s\n' 'op://Private/agent sandbox token/token' >~/.config/codex-sandbox/github-token
 ```
 
 Without that file, the `op` CLI, its desktop integration, and the named token
@@ -73,9 +74,11 @@ python3 tools/codex-sandbox/sandbox_credentials.py invalidate
 Invalidation removes the staged file; it does not revoke tokens already
 received by running containers.
 
-The Lima launcher mounts the staged file read-only. Its trusted entrypoint
-uses the agent's existing container-local sudo permission to read that file,
-exports `GH_TOKEN`, and executes Pi as the original non-root user. The token stays
+The Lima launcher mounts the staged file read-only into the agent and JJ proxy containers.
+The agent's trusted entrypoint uses its existing container-local sudo permission to read that file,
+exports `GH_TOKEN`, and executes Pi as the original non-root user.
+The JJ proxy exposes it only through its fixed GitHub HTTPS credential helper.
+The token stays
 out of persistent containerd environment metadata; reusable Codex/Zulip
 credentials remain separate. There are no
 per-agent credential copies or additional credential cleanup operations. This

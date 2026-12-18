@@ -12,12 +12,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let trusted_bin = trusted.join("bin");
     let config = root.join("jj-config");
     let socket = root.join("sandbox-proxy");
+    let secrets = root.join("secrets");
     fs::create_dir_all(&git)?;
     fs::create_dir_all(&jj_repo)?;
     fs::create_dir_all(&trusted_bin)?;
     fs::create_dir_all(&config)?;
     fs::write(config.join("existing-repository"), "prepared")?;
     fs::create_dir_all(&socket)?;
+    fs::create_dir_all(&secrets)?;
+    fs::write(secrets.join("github-token"), "owned-test-token")?;
 
     let working_file = repo.join("working-file");
     fs::write(&working_file, "old")?;
@@ -31,6 +34,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         trusted_bin: &trusted_bin,
         config: &config,
         socket: &socket,
+        secrets: &secrets,
     };
     let repo_name = repo.to_str().ok_or("non-UTF-8 repository path")?;
     if env::args().nth(1).as_deref() == Some("inspect") {
@@ -52,6 +56,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Err(error) if error.kind() == ErrorKind::PermissionDenied => {}
                 Err(error) => return Err(error.into()),
                 Ok(_) => return Err("policy allowed writing to the random device".into()),
+            }
+        }
+        Some("credential") => {
+            if fs::read_to_string(secrets.join("github-token"))? != "owned-test-token" {
+                return Err("policy could not read the GitHub credential".into());
+            }
+            match fs::write(secrets.join("github-token"), "changed") {
+                Err(error) if error.kind() == ErrorKind::PermissionDenied => {}
+                Err(error) => return Err(error.into()),
+                Ok(()) => return Err("policy allowed writing the GitHub credential".into()),
             }
         }
         Some("outside") => match fs::write(root.join("outside-repository"), "no") {
@@ -77,7 +91,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Ok(()) => return Err("inspection policy allowed configuration writes".into()),
             }
         }
-        _ => return Err("expected worktree, outside, random, or inspect mode".into()),
+        _ => return Err("expected worktree, outside, random, credential, or inspect mode".into()),
     }
     Ok(())
 }

@@ -2432,11 +2432,14 @@ class ManifestTest(unittest.TestCase):
 
         run_argv = next(call.args for call in run.call_args_list if call.args[0] == "run")
         self.assertEqual("0:0", run_argv[run_argv.index("--user") + 1])
+        self.assertIn(("--secret", "codex-github-token,target=github-token"),
+                      tuple(zip(run_argv, run_argv[1:])))
 
     def test_lima_docker_proxy_uses_rootless_container_root(self) -> None:
         args = SimpleNamespace(prefix="test", state=str(self.repo / "state"), network="sandbox", repo=str(self.repo),
                                container_repo=str(self.container_repo), zuliprc=None,
-                               workspaces=self.workspace_authority_file())
+                               workspaces=self.workspace_authority_file(),
+                               github_credential=Path("/run/user/1000/github-token-request"))
         command = self.command(argv=["jj-proxy", "serve"])
         image = "sha256:" + "0" * 64
         completed = subprocess.CompletedProcess
@@ -2465,6 +2468,11 @@ class ManifestTest(unittest.TestCase):
 
         run_argv = next(call.args for call in run.call_args_list if call.args[0] == "run")
         self.assertEqual("0:0", run_argv[run_argv.index("--user") + 1])
+        self.assertIn(
+            ("--mount", "type=bind,src=/run/user/1000/github-token-request,"
+             "dst=/run/secrets/github-token,readonly"),
+            tuple(zip(run_argv, run_argv[1:])),
+        )
         self.assertEqual({"uid": 0, "gid": 0, "network": "none"},
                          state["proxies"][0]["identity-parameters"])
 

@@ -690,7 +690,8 @@ def attach_proxies(state: State, images: dict[str, str] | None = None) -> list[s
     try:
         with service_timing("proxies", "command-attach"):
             session.attach(prefix=state.proxy_prefix, network=SANDBOX_NETWORK,
-                           agent_image=state.image, helper_image=state.sidecar_image, images=images)
+                           agent_image=state.image, helper_image=state.sidecar_image,
+                           github_credential=getattr(state, "github_credential", None), images=images)
         with service_timing("proxies", "publication"):
             session.publish()
             result = session.agent_arguments()

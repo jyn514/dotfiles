@@ -85,7 +85,10 @@ jj init /tmp/replay
 jj -R /tmp/replay commit -m 'Record local work'
 ```
 
-The image installs `config/jj.toml` as native global configuration. The router reads its array aliases as data, so `init` and `clone` use the same definitions as native JJ. Native tools and credentials remain guest-only; this configuration is not the trusted proxy's `jj.toml`.
+The image installs `config/jj.toml` as native global configuration. The router reads its array aliases as data, so `init` and `clone` use the same definitions as native JJ. Native tools and their configuration remain guest-only; this configuration is not the trusted proxy's `jj.toml`.
+
+For protected repositories, the launcher also mounts the staged GitHub token into the trusted proxy.
+Its fixed credential helper answers only HTTPS requests for `github.com`, so the approved `jj git fetch` path can read private remotes while Git push remains rejected.
 
 The JJ wrapper requires Python, including standalone host copies.
 `JJ_ROUTE_HELPER` identifies the packaged read-only router.

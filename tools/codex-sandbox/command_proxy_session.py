@@ -156,14 +156,16 @@ class CommandProxySession:
             return accepted
 
     def attach(self, *, prefix: str, network: str, agent_image: str,
-               helper_image: str, images: dict[str, str] | None = None) -> None:
+               helper_image: str, github_credential: Path | None = None,
+               images: dict[str, str] | None = None) -> None:
         """Attach settled images; retain journal authority even if startup fails."""
         with self._errors():
             if images is not None:
                 self._images = images
             self._state, self._policy, self._reused = self._backend.attach_session(
                 self._request(prefix=prefix, network=network, agent_image=agent_image,
-                              helper_image=helper_image or None), self.policy, self._images)
+                              helper_image=helper_image or None,
+                              github_credential=github_credential), self.policy, self._images)
 
     def publish(self) -> None:
         """Validate/replace fresh authority before coordination is released."""
