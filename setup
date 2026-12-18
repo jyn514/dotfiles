@@ -476,6 +476,7 @@ setup_install_local () {
 	install_mise || return
 	install_pi || return
 	install_platform_bundles || return
+	python3 libexec/setup/setup_agentsview.py || return
 
 	if [ -n "${IS_MACOS:-}" ]; then
 		install_macos_local || return

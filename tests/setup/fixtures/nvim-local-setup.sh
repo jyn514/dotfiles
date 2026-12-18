@@ -7,7 +7,7 @@ exists() { [ "$1" = nvim ]; }
 
 python3() {
 	case "$1" in
-		libexec/setup/glide.py) return 0;;
+		libexec/setup/glide.py|libexec/setup/setup_agentsview.py) return 0;;
 		libexec/setup/install_bootstrap.py)
 			[ "$2" = clone ] && [ "$3" = lazy.nvim ] || return 90
 			printf '%s\n' "$4" >> "$NVIM_SETUP_CLONES"

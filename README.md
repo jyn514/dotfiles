@@ -38,6 +38,13 @@ On Linux it also enables [Docker VM autostart](tools/codex-sandbox/lima/docker.m
 Backup and sandbox provisioning retain their separate setup commands;
 `./setup all` does not enable user services.
 
+### AgentsView
+
+On x86-64 Linux with glibc (including CachyOS), `./setup local` installs AgentsView and seeds `~/.agentsview/config.toml` if no configuration exists.
+The defaults keep the UI on localhost, store transcripts without structured tool inputs and results, and disable automatic update checks.
+Setup preserves existing configuration and does not start AgentsView or index sessions.
+Run `agentsview serve` when you want to use it; on a fresh install it can index all discovered workspaces unless you set a workspace filter.
+
 ### Pi Dashboard
 
 Pi Dashboard is opt-in: package setup and `./setup services` leave it alone.
