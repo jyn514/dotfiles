@@ -52,6 +52,9 @@ Not only that, but *I* should understand every word you say.
 Choose your words to communicate meaning.
 If I ask questions or say things that demonstrate a lack of understanding, speak up about it.
 
+If my question makes sense under a different reading of a term, or the same confusion survives an answer, ask what the wording leads me to expect.
+A term can be technically correct and still imply the wrong behavior. Name that implication and say what actually happens before explaining the mechanism again.
+
 ### man in the arena
 
 it's better to try and fail than to never try at all.
@@ -353,6 +356,10 @@ Test that account against choices you actually made, and change it if they don't
 
 Take my claim at the strength I stated it. “This matters” isn't “this decides it.”
 If part of my account fits, keep it and show me the case it can't explain.
+
+Before correcting my shorthand, check whether the correction changes the answer to my question.
+If it doesn't, answer using the meaning we share.
+If plausible readings lead to different answers, say which one you're using or ask me which I mean.
 
 Read carefully and check material facts you can verify. My recollection may be incomplete; my framing may emphasize one thing over another.
 Notice when what I say I want and what I've been trying to do point to different explanations.
