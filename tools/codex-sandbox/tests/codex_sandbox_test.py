@@ -998,7 +998,7 @@ class BackgroundRelayTest(unittest.TestCase):
         self.assertEqual(1, len(calls))
         self.assertEqual(["bun", "/opt/agent-tools/bin/tool-worker.mjs"], calls[0][-2:])
 
-    def test_lima_startup_warns_and_launches_without_an_unavailable_1password_token(self):
+    def test_lima_startup_warns_for_lookup_failures_but_rejects_unsafe_staging(self):
         from sandbox_credentials import read_1password_token
         from sandbox_runtime import VMRuntime
 
@@ -1011,14 +1011,15 @@ class BackgroundRelayTest(unittest.TestCase):
             "validate_repository", "load_repository_policy", "stage_skills", "preflight_lima",
             "register_tmux_pane", "ensure_network", "prepare_gateway", "attach_proxies", "start_tic",
         )}
+        runtime = mock.Mock(spec=VMRuntime)
         replacements.update(
-            OUTER_RUNTIME=mock.Mock(spec=VMRuntime),
+            OUTER_RUNTIME=runtime,
             acquire_lock=lambda value: session_for(value, shared=False),
             prepare_declared_images=mock.Mock(return_value=None),
             resolve_model_image=mock.Mock(return_value="agent-image"),
-            boot_credential=lambda _runtime: read_1password_token("op://vault/item/token"),
             run_agent=agent,
         )
+        lookup_only = dict(replacements, boot_credential=lambda _: read_1password_token("op://vault/item/token"))
         for error, reason in (
                 (None, "could not retrieve the sandbox GitHub token from 1Password"),
                 (FileNotFoundError("op"), "1Password CLI (op) not found"),
@@ -1026,7 +1027,7 @@ class BackgroundRelayTest(unittest.TestCase):
                 (subprocess.TimeoutExpired(["op", "read", "private reference"], 30,
                                            output=b"secret", stderr=b"secret"),
                  "1Password lookup for the sandbox GitHub token timed out")):
-            with self.subTest(reason=reason), mock.patch.dict(execute.__globals__, replacements), \
+            with self.subTest(reason=reason), mock.patch.dict(execute.__globals__, lookup_only), \
                     mock.patch("subprocess.run", return_value=op_failure, side_effect=error), \
                     contextlib.redirect_stderr(io.StringIO()) as stderr:
                 agent.reset_mock()
@@ -1035,6 +1036,13 @@ class BackgroundRelayTest(unittest.TestCase):
                 self.assertIsNone(state.github_credential)
                 self.assertEqual(f"warning: {reason}; continuing without GitHub credentials\n",
                                  stderr.getvalue())
+
+        agent.reset_mock()
+        runtime.record = {"files": {"boot-credential.py": "0" * 64}}
+        with mock.patch.dict(execute.__globals__, replacements):
+            with self.assertRaisesRegex(ValueError, "installed Lima credential helper does not match"):
+                execute(state)
+        agent.assert_not_called()
 
     def test_fresh_session_reports_image_and_proxy_preparation(self) -> None:
         execute = runpy.run_path(str(LAUNCHER))["execute"]
