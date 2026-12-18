@@ -444,6 +444,9 @@ Pass the repository root; symlink aliases resolve to the same path.
 No matching sessions is an error, not a fallback to restarting all.
 After validating every selected session, restart prepares each selected repository's images before pausing or stopping Pi.
 An image preparation failure leaves the existing sessions running.
+Use `codex-sandbox restart --repo "$PWD" --reuse-agent-image` to rebuild proxy and helper images as needed while keeping the active sandbox's agent image.
+Proxy builders run before Pi stops. If a builder fails or the agent image is missing or incompatible with host Pi, no panes are stopped.
+Use plain `restart` to update anything baked into the agent image, including its Pi worker and JJ binary.
 Current attachments durably pause parent and subagent work before shutdown and automatically unpause after their replacement Pi is ready.
 If any pause fails, the command unpauses attachments already paused by that attempt and stops no panes.
 Failures after shutdown retain the paused session and pane registration so rerunning the command can finish recovery.

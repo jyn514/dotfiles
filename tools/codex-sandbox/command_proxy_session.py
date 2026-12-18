@@ -9,7 +9,9 @@ The standalone sandbox-proxies CLI remains the routing/recovery entrypoint.
 from __future__ import annotations
 
 from contextlib import contextmanager
+import hashlib
 import importlib.util
+import json
 import os
 from pathlib import Path
 import secrets
@@ -186,6 +188,68 @@ class CommandProxySession:
         """Prepare legacy proxy images for /cd without attachment or publication."""
         with self._errors():
             return self._backend.resolve_images(self.repository, self.policy)
+
+    def _restart_binding(self) -> str:
+        # Snapshot mounts omit unused access modes; joined policy includes them.
+        # Use the same parse/serialize path as session publication for both.
+        policy = self._backend.load_accepted_manifest(data=self.policy)
+        value = [self._backend.repository_identity(self.repository), str(self.container_repository),
+                 self._backend.runtime_identity(self.runtime), self.uid, self.gid, self._workspaces,
+                 self._source_present, self._backend.serializable_manifest(policy)]
+        return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+    def capture_restart_agent_image(self) -> str:
+        """Read the accepted agent image without requiring healthy proxy processes."""
+        with self._errors():
+            lock = SessionLock(self.directory)
+            try:
+                if not lock.shared:
+                    raise SessionError("no active sandbox image selection to reuse")
+                request = self._backend.SessionRequest(
+                    self.repository, str(self.container_repository), uid=self.uid, gid=self.gid,
+                    workspaces=self._workspaces)
+                _, accepted = self._backend.accepted_session(
+                    request, self.repository, self._backend._read_session(self.directory / "session.json"),
+                    check_images=False, check_live=False)
+            finally:
+                lock.close()
+            return accepted["images"]["agent"]
+
+    def restart_image_selection(self, *, agent: str, helper: str | None,
+                                proxies: dict[str, str]) -> dict[str, Any]:
+        """Bind the retained agent and newly resolved proxies to current launch authority."""
+        with self._errors():
+            return {"binding": self._restart_binding(),
+                    "images": {"agent": agent, "helper": helper, "proxies": proxies}}
+
+    def check_restart_binding(self, selection: dict[str, Any]) -> None:
+        with self._errors():
+            if (not isinstance(selection, dict) or set(selection) != {"binding", "images"}
+                    or selection["binding"] != self._restart_binding()):
+                raise SessionError("sandbox policy or runtime changed since proxy preparation; retry restart")
+
+    def verify_restart_images(self, selection: dict[str, Any]) -> dict[str, Any]:
+        """Check a restart's image selection against the current launch authority."""
+        self.check_restart_binding(selection)
+        with self._errors():
+            images = selection["images"]
+            if (not isinstance(images, dict) or set(images) != {"agent", "helper", "proxies"}
+                    or not isinstance(images["proxies"], dict)
+                    or set(images["proxies"]) != set(self.policy["commands"])):
+                raise SessionError("restart images do not match sandbox policy")
+            if self.capabilities and images["helper"] is None:
+                raise SessionError("restart did not prepare the required helper image")
+            references = [images["agent"], *images["proxies"].values()]
+            if images["helper"] is not None:
+                references.append(images["helper"])
+            for image in references:
+                if not isinstance(image, str) or not image:
+                    raise SessionError("restart contains an invalid image reference")
+                try:
+                    self.runtime.verify_builder_image(image)
+                except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as error:
+                    raise SessionError(f"cannot reuse sandbox image {image}: {error}") from error
+            return images
 
     def reset(self, *, wait: bool = False) -> None:
         with self._errors():

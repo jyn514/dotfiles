@@ -77,6 +77,8 @@ PI_SESSION_DIRS = ("sessions", "pi-codex-subagents/runs")
 USER_CACHE_PATH = Path("/home/codex/.cache")
 USER_CACHE_VOLUME = "codex-user-cache-v1"
 USER_CACHE_OWNER = "codex-user-cache:v1"
+RESTART_IMAGES_OPTION = "@codex_sandbox_restart_images"
+RESTART_IMAGES_TOKEN = "CODEX_SANDBOX_RESTART_IMAGES_TOKEN"
 
 
 STAGED_CONFIG = {
@@ -139,6 +141,7 @@ class State:
     zuliprc: Path | None = None
     image: str = ""
     sidecar_image: str = ""
+    restart_images_token: str | None = None
     command_session: CommandProxySession | None = None
     skills_tmp: Path | None = None
     skills_source: Path | None = None
@@ -422,6 +425,18 @@ def register_tmux_pane(state: State) -> None:
     pane = os.environ.get("TMUX_PANE")
     if pane is None:
         return
+    restart_token = getattr(state, "restart_images_token", None)
+    if restart_token is not None:
+        # Keep the saved session and image selection until the SDK publishes
+        # its new control address. A failed startup can retry this generation.
+        registration = run([
+            "tmux", "show-option", "-pqv", "-t", pane, "@codex_sandbox_restart",
+        ], capture=True).stdout.strip()
+        if not registration or decode_tmux_registration(registration).get("token") != restart_token:
+            raise LauncherError("tmux pane restart registration changed during startup")
+        state.tmux_pane = pane
+        state.tmux_registration = registration
+        return
     # The SDK publishes the selected file after startup and on session switches.
     # CLI arguments (including --resume) cannot identify the current session.
     registration = base64.urlsafe_b64encode(json.dumps({
@@ -444,6 +459,8 @@ def register_tmux_pane(state: State) -> None:
 def unregister_tmux_pane(state: State) -> None:
     if state.tmux_pane is None or state.tmux_registration is None:
         return
+    if getattr(state, "restart_images_token", None) is not None and not state.completed_successfully:
+        return
     current = run([
         "tmux", "show-option", "-p", "-v", "-t", state.tmux_pane,
         "@codex_sandbox_restart",
@@ -464,6 +481,9 @@ def unregister_tmux_pane(state: State) -> None:
             "tmux", "set-option", "-p", "-u", "-t", state.tmux_pane,
             "@codex_sandbox_command",
         ], check=False, quiet=True)
+        if getattr(state, "restart_images_token", None) is not None:
+            run(["tmux", "set-option", "-p", "-u", "-t", state.tmux_pane,
+                 RESTART_IMAGES_OPTION], check=False, quiet=True)
 
 
 def container_repository_path(home: Path, repository: Path) -> Path:
@@ -671,7 +691,7 @@ def acquire_lock(state: State) -> None:
     command_session(state).acquire()
 
 
-def load_accepted_session(state: State) -> None:
+def load_accepted_session(state: State) -> dict:
     session = command_session(state)
     try:
         accepted = session.join()
@@ -683,6 +703,7 @@ def load_accepted_session(state: State) -> None:
     state.sidecar_image = accepted["images"]["helper"] or ""
     if "nested-containers" in state.capabilities:
         load_agent_docker(state)
+    return accepted["images"]
 
 
 def attach_proxies(state: State, images: dict[str, str] | None = None) -> list[str]:
@@ -1872,11 +1893,11 @@ def resolve_model_image(state: State, phase=None) -> str:
     return phase("model image resolution", lambda: resolve_agent(OUTER_RUNTIME, state.uid, state.gid, base_image))
 
 
-def prepare_declared_images(state: State, manifest: dict, sidecar_selected: bool):
+def prepare_declared_images(state: State, manifest: dict, sidecar_selected: bool, *, include_base: bool = True):
     if OUTER_RUNTIME.provider != 'lima-docker' and not manifest.get('images'):
         return None
     return prepare_launch_images(
-        OUTER_RUNTIME, state.repository, manifest['commands'], include_base=True,
+        OUTER_RUNTIME, state.repository, manifest['commands'], include_base=include_base,
         auth_builder=(([str(DOTFILES / 'tools/codex-sandbox/auth-proxy/image')], DOTFILES)
                       if sidecar_selected else None),
         image_policy=manifest.get('images'))
@@ -1889,7 +1910,8 @@ def prepare_cd_tic(state: State, *, sidecar_selected: bool) -> None:
     # builds before its final record permits the old Pi to close.
     # Reuse the normal source-key cache; no broker, relay, or session is started.
     try:
-        state.workspaces = discover_launch_workspaces(state.home, state.repository)
+        if not getattr(state, "workspaces", None):
+            state.workspaces = discover_launch_workspaces(state.home, state.repository)
     except WorkspaceError as error:
         raise LauncherError(str(error)) from error
     state.skills_source = (state.home / '.agents/skills').resolve(strict=True)
@@ -1932,6 +1954,15 @@ def prepare_cd_images(state: State) -> None:
     prepare_cd_tic(state, sidecar_selected=sidecar_selected)
 
 
+def checked_restart_images(state: State, selection: dict) -> dict:
+    try:
+        images = command_session(state).verify_restart_images(selection)
+    except SessionError as error:
+        raise LauncherError(str(error)) from error
+    check_agent_pi_revision(OUTER_RUNTIME, images["agent"])
+    return images
+
+
 def execute(state: State) -> int:
     started = time.monotonic()
     timings: list[tuple[str, float]] = []
@@ -1949,16 +1980,32 @@ def execute(state: State) -> int:
     if hasattr(state, "codex_arguments") and hasattr(state, "host_working_directory"):
         phase("host session selection", lambda: prepare_host_session(state))
     phase("proxy lock", lambda: acquire_lock(state))
+    reused_images = None
+    selection = None
+    if getattr(state, "restart_images_token", None) is not None:
+        selection = restart_image_record(os.environ.get("TMUX_PANE"), state.restart_images_token)
+        phase("repository policy", lambda: load_repository_policy(state))
+        reused_images = phase("restart image validation", lambda: checked_restart_images(state, selection))
     if command_session(state).shared:
-        phase("accepted session discovery", lambda: load_accepted_session(state))
+        joined_images = phase("accepted session discovery", lambda: load_accepted_session(state))
+        if reused_images is not None:
+            if joined_images != reused_images:
+                raise LauncherError("another sandbox started with a different image selection")
+            try:
+                command_session(state).check_restart_binding(selection)
+            except SessionError as error:
+                raise LauncherError(str(error)) from error
         launcher_notice(
             "Reusing accepted sandbox image and proxies; repository image changes "
             "apply after all attached sessions exit.")
     else:
-        phase("repository policy", lambda: load_repository_policy(state))
-        launcher_notice(
-            "Checking sandbox images and preparing services from current repository policy; "
-            "cached resources are reused when valid; builds run only when needed.")
+        if reused_images is None:
+            phase("repository policy", lambda: load_repository_policy(state))
+            launcher_notice(
+                "Checking sandbox images and preparing services from current repository policy; "
+                "cached resources are reused when valid; builds run only when needed.")
+        else:
+            launcher_notice("Reusing the previous agent image and starting the prepared proxies.")
         manifest = command_session(state).policy
         phase("policy binding", lambda: bind_repository_policy(state))
     phase("relay recovery", lambda: recover_relays(OUTER_RUNTIME, state.home)
@@ -1973,7 +2020,8 @@ def execute(state: State) -> int:
         phase("workspace work volumes", lambda: prepare_workspace_work_volumes(state))
         phase("user cache volume", lambda: prepare_user_cache_volume(state))
         phase("workspace mounts", lambda: agent_repository_mounts(state))
-    phase("tmux registration", lambda: register_tmux_pane(state))
+    if reused_images is None:
+        phase("tmux registration", lambda: register_tmux_pane(state))
     sidecar_selected = bool(
         getattr(state, "capabilities", {"nested-containers"}) - {'tic'}
     )
@@ -1981,7 +2029,10 @@ def execute(state: State) -> int:
         return resolve_model_image(state, phase)
 
     prepared = None
-    if not command_session(state).shared:
+    if reused_images is not None:
+        state.image = reused_images["agent"]
+        state.sidecar_image = reused_images["helper"] or ""
+    elif not command_session(state).shared:
         # Preparation owns all builder groups before container workers start.
         prepared = phase('image preparation', lambda: prepare_declared_images(state, manifest, sidecar_selected))
         if prepared is not None:
@@ -1999,23 +2050,24 @@ def execute(state: State) -> int:
     # Keep these jobs owned until session exit so cleanup cannot race creation.
     services_started = time.monotonic()
     with startup_workers(state, max_workers=6) as executor:
-        model_future = (None if prepared or command_session(state).shared else executor.submit(model_image))
-        sidecar_future = (None if prepared or command_session(state).shared or not sidecar_selected else
+        images_settled = reused_images is not None or prepared is not None or command_session(state).shared
+        model_future = None if images_settled else executor.submit(model_image)
+        sidecar_future = (None if images_settled or not sidecar_selected else
                           executor.submit(phase, "sidecar image resolution", resolve_sidecar_image))
         network_future = executor.submit(phase, "network setup", ensure_network)
         gateway_future = executor.submit(
             phase, "gateway network setup", lambda: prepare_gateway(state),
         )
-        if not command_session(state).shared:
+        if reused_images is None and not command_session(state).shared:
             state.sidecar_image = prepared.auth if prepared else (
                 sidecar_future.result() if sidecar_future is not None else ""
             )
         keychain_future = (executor.submit(phase, 'Keychain relay startup', lambda: start_keychain(state))
                            if "flower-r2" in getattr(state, "capabilities", {"flower-r2"}) else None)
         network_future.result()
-        proxy_future = executor.submit(
-            phase, "proxy startup", lambda: attach_proxies(state, prepared.proxies if prepared else None),
-        )
+        proxy_images = (reused_images["proxies"] if reused_images is not None else
+                        prepared.proxies if prepared else None)
+        proxy_future = executor.submit(phase, "proxy startup", lambda: attach_proxies(state, proxy_images))
         gateway_arguments = gateway_future.result()
         if model_future is not None:
             state.image = model_future.result()
@@ -2037,6 +2089,8 @@ def execute(state: State) -> int:
             timings.append(("service orchestration", time.monotonic() - services_started))
             detail = ", ".join(f"{name}={elapsed:.2f}s" for name, elapsed in timings)
             print(f"Sandbox preparation: {time.monotonic() - started:.2f}s ({detail})", file=sys.stderr)
+        if reused_images is not None:
+            phase("tmux registration", lambda: register_tmux_pane(state))
         return run_agent(state, arguments)
 
 
@@ -2367,7 +2421,55 @@ def restart_attachment_active(registration: dict[str, object]) -> bool:
     )
 
 
-def restart_tmux_sessions(repository: Path | None = None) -> int:
+def restart_image_record(pane: str | None, token: str) -> dict:
+    if not pane or not os.environ.get("TMUX"):
+        raise LauncherError("reusing sandbox images requires a tmux restart")
+    encoded = run(["tmux", "show-option", "-pqv", "-t", pane, RESTART_IMAGES_OPTION],
+                  capture=True).stdout.strip()
+    record = decode_tmux_registration(encoded) if encoded else {}
+    if set(record) != {"token", "selection"} or record["token"] != token:
+        raise LauncherError("no image selection for this restart; restart without --reuse-agent-image")
+    return record["selection"]
+
+
+def prepare_restart_images(repository: Path, registrations: list[dict[str, object]]) -> dict:
+    global OUTER_RUNTIME
+    try:
+        OUTER_RUNTIME = image_runtime()
+        state = new_state([])
+        state.repository = repository
+        state.workspaces = assign_work_roots(discover_launch_workspaces(state.home, repository))
+        state.container_repository = state.workspaces[0].guest_root
+        load_repository_policy(state)
+        if any(not item["dead"] for item in registrations):
+            session = command_session(state)
+            agent = session.capture_restart_agent_image()
+            check_agent_pi_revision(OUTER_RUNTIME, agent)
+            # Request only proxy and helper targets. The base and agent images
+            # are deliberately outside this restart's build path.
+            helper_selected = bool(state.capabilities)
+            prepared = prepare_declared_images(state, session.policy, helper_selected, include_base=False)
+            if prepared is None:
+                helper = resolve_sidecar_image() if helper_selected else None
+                proxies = session.resolve_images()
+            else:
+                helper, proxies = prepared.auth, prepared.proxies
+            selection = session.restart_image_selection(agent=agent, helper=helper, proxies=proxies)
+            prepare_cd_tic(state, sidecar_selected=helper_selected)
+        else:
+            # A failed respawn can leave only dead panes and no session.json.
+            retained = [restart_image_record(str(item["pane"]), str(item["token"]))
+                        for item in registrations]
+            selection = retained[0]
+            if any(record != selection for record in retained[1:]):
+                raise LauncherError("dead panes disagree on restart images; restart without --reuse-agent-image")
+        checked_restart_images(state, selection)
+        return selection
+    except (SessionError, WorkspaceError, RuntimeError) as error:
+        raise LauncherError(str(error)) from error
+
+
+def restart_tmux_sessions(repository: Path | None = None, *, reuse_agent_image: bool = False) -> int:
     if "TMUX" not in os.environ:
         raise LauncherError("sandbox restart must run inside tmux")
     registrations = tmux_registrations()
@@ -2405,17 +2507,21 @@ def restart_tmux_sessions(repository: Path | None = None) -> int:
                 f"pane {pane}: session and sandbox working directories differ; "
                 "resume the session from its original directory. No sessions were stopped"
             )
-    # Build through the same side-effect-free preparation path as /cd before
-    # suspending Pi. The replacement launch revalidates and reuses these images.
     repositories = sorted({str(Path(str(item["repository"])).resolve())
                            for item in registrations})
-    try:
-        for selected_repository in repositories:
-            run([
-                str(Path(__file__).resolve()), "prepare-cd", selected_repository,
-            ], capture=True)
-    except subprocess.CalledProcessError as error:
-        raise LauncherError("Sandbox image preparation failed; no sessions were stopped") from error
+    selection = None
+    if reuse_agent_image:
+        assert repository is not None
+        selection = prepare_restart_images(repository, registrations)
+    else:
+        # Prepare before suspending Pi. Replacement launch revalidates the images.
+        try:
+            for selected_repository in repositories:
+                run([
+                    str(Path(__file__).resolve()), "prepare-cd", selected_repository,
+                ], capture=True)
+        except subprocess.CalledProcessError as error:
+            raise LauncherError("Sandbox image preparation failed; no sessions were stopped") from error
     resumed_controls = [registration for registration in registrations if registration["version"] == 3]
     controlled = [registration for registration in resumed_controls
                   if restart_attachment_active(registration)]
@@ -2466,6 +2572,13 @@ def restart_tmux_sessions(repository: Path | None = None) -> int:
             fields += ("control",)
         payload = {key: registration[key] for key in fields}
         encoded = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode()
+        if selection is not None:
+            # Store with the pane so the selection survives reset and a failed respawn.
+            record = base64.urlsafe_b64encode(json.dumps({
+                "token": registration["token"], "selection": selection,
+            }).encode()).decode()
+            run(["tmux", "set-option", "-p", "-t", registration["pane"],
+                 RESTART_IMAGES_OPTION, record])
         run([
             "tmux", "set-option", "-p", "-t", registration["pane"],
             "@codex_sandbox_restart", encoded,
@@ -2495,10 +2608,13 @@ def restart_tmux_sessions(repository: Path | None = None) -> int:
         # Pane death is not owner cleanup: detached owners may still hold lifetime locks.
         reset_proxies(reset_repository)
     for registration in registrations:
+        environment = [] if selection is None else [
+            "env", f"{RESTART_IMAGES_TOKEN}={registration['token']}",
+        ]
         command = (
             shlex.join(["cd", registration["cwd"]])
             + " && "
-            + shlex.join(["pi", "--session", registration["session"]])
+            + shlex.join([*environment, "pi", "--session", registration["session"]])
         )
         # The old frontend can still exit after its control socket and owner
         # locks close. Keep it retained until respawn; apply the replacement's
@@ -2692,16 +2808,29 @@ def launch(arguments: list[str]) -> int:
     if arguments[:1] in (["restart"], ["restart-all"]):
         try:
             repository = None
+            reuse_agent_image = False
             if arguments[:1] == ["restart"]:
-                if len(arguments) != 3 or arguments[1] != "--repo":
-                    raise LauncherError("usage: codex-sandbox restart --repo DIRECTORY")
-                repository = Path(arguments[2]).expanduser().resolve(strict=True)
+                usage = "usage: codex-sandbox restart --repo DIRECTORY [--reuse-agent-image]"
+                if arguments == ["restart", "--help"]:
+                    print(usage)
+                    print("  --reuse-agent-image  rebuild proxies as needed without rebuilding the agent image")
+                    return 0
+                options = arguments[1:]
+                if len(options) == 3 and options[-1] == "--reuse-agent-image":
+                    reuse_agent_image, options = True, options[:-1]
+                elif len(options) == 3 and options[0] == "--reuse-agent-image":
+                    reuse_agent_image, options = True, options[1:]
+                if len(options) != 2 or options[0] != "--repo":
+                    raise LauncherError(usage)
+                repository = Path(options[1]).expanduser().resolve(strict=True)
                 if not repository.is_dir():
                     raise LauncherError("The repository is not a directory")
             elif arguments != ["restart-all"]:
                 raise LauncherError("usage: codex-sandbox restart-all")
+            if reuse_agent_image:
+                return restart_tmux_sessions(repository, reuse_agent_image=True)
             return restart_tmux_sessions(repository)
-        except (LauncherError, OSError, subprocess.CalledProcessError) as error:
+        except (LauncherError, OSError, ValueError, subprocess.CalledProcessError) as error:
             message = f"Sandbox restart failed: {error}"
             if "TMUX" in os.environ:
                 try:
@@ -2736,6 +2865,7 @@ def launch(arguments: list[str]) -> int:
         handoff_origin = None
         while True:
             state = new_state(next_arguments)
+            state.restart_images_token = os.environ.pop(RESTART_IMAGES_TOKEN, None)
             state.handoff_origin = handoff_origin
             result = execute(state)
             state.completed_successfully = result == 0

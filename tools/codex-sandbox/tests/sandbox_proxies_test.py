@@ -1602,6 +1602,20 @@ class ManifestTest(unittest.TestCase):
         reconstruct.assert_called_once_with("lima", Path(identity["state"]))
         cleanup.assert_called_once_with(state, owner)
 
+    def test_restart_can_read_accepted_images_for_a_stopped_proxy(self) -> None:
+        proxy = self.managed_proxy("example")
+        services = {"example": sandbox_proxies._service_record("example", proxy, {"provider": "container"})}
+        metadata = self.schema4({"example": self.command()}, services=services)
+        args = SimpleNamespace(container_repo=str(self.container_repo), uid=501, gid=20)
+        with mock.patch.object(sandbox_proxies, "containers_running", return_value=False) as running, \
+                mock.patch.object(sandbox_proxies.OUTER_RUNTIME, "verify_builder_image") as verify:
+            _, accepted = sandbox_proxies.accepted_session(args, self.repo, metadata, check_live=False)
+            self.assertEqual({"example": proxy["image"]}, accepted["images"]["proxies"])
+            running.assert_not_called()
+            verify.assert_not_called()
+            with self.assertRaisesRegex(sandbox_proxies.ConfigError, "stopped proxy"):
+                sandbox_proxies.accepted_session(args, self.repo, metadata)
+
     def test_retired_codex_schema4_is_recoverable_but_never_joined(self) -> None:
         auth = self.pair_auth()
         auth["lifecycle-state"] = "published"

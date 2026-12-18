@@ -1150,6 +1150,30 @@ class BackgroundRelayTest(unittest.TestCase):
                 ):
                     execute(state)
 
+    def test_replacement_launch_uses_retained_agent_and_prepared_proxies_without_rebuilding(self) -> None:
+        execute = runpy.run_path(str(LAUNCHER))["execute"]
+        images = {"agent": "previous-agent", "helper": "new-helper",
+                  "proxies": {"example": "new-proxy"}}
+        state = SimpleNamespace(codex_arguments=[], agent_docker=None, deferred_signal=None,
+                                restart_images_token="generation")
+        session_for(state, policy={"commands": {"example": {}}}, shared=False)
+        stubs = {name: mock.Mock(return_value=[]) for name in (
+            "validate_repository", "acquire_lock", "load_repository_policy", "bind_repository_policy",
+            "stage_skills", "ensure_network", "prepare_gateway", "start_tic", "start_keychain",
+            "attach_proxies", "register_tmux_pane",
+        )}
+        for name in ("prepare_declared_images", "resolve_model_image", "resolve_sidecar_image"):
+            stubs[name] = mock.Mock(side_effect=AssertionError(f"unexpected builder: {name}"))
+        stubs.update(restart_image_record=mock.Mock(return_value={"images": images}),
+                     checked_restart_images=mock.Mock(return_value=images),
+                     run_agent=mock.Mock(return_value=0))
+        with mock.patch.dict(execute.__globals__, stubs):
+            self.assertEqual(0, execute(state))
+        stubs["load_repository_policy"].assert_called_once_with(state)
+        stubs["attach_proxies"].assert_called_once_with(state, images["proxies"])
+        self.assertEqual(images["helper"], state.sidecar_image)
+        self.assertIn(images["agent"], stubs["run_agent"].call_args.args[1])
+
     def test_signal_during_image_build_waits_before_proxy_cleanup(self) -> None:
         launcher = runpy.run_path(str(LAUNCHER))
         # Exercise the primary owner body below the early-fork frontend. This
@@ -2693,6 +2717,109 @@ class CodexSandboxTest(unittest.TestCase):
                 launcher["restart_tmux_sessions"](self.repo)
         run.assert_not_called()
         helper.assert_not_called()
+        kill.assert_not_called()
+
+    def test_reuse_agent_image_records_the_selection_before_reset_and_skips_full_preparation(self) -> None:
+        launcher = runpy.run_path(str(LAUNCHER))
+        selected = self.restart_registration()
+        selection = {"binding": "current", "images": {"agent": "previous-agent"}}
+        records = {}
+
+        def fake_run(arguments, **_kwargs):
+            self.assertNotIn("prepare-cd", arguments)
+            if arguments[-2] == launcher["RESTART_IMAGES_OPTION"]:
+                records[arguments[4]] = arguments[-1]
+            elif arguments[:2] == ["tmux", "show-option"] and arguments[-1] == launcher["RESTART_IMAGES_OPTION"]:
+                return SimpleNamespace(stdout=records[arguments[4]])
+            elif arguments[:2] == ["tmux", "respawn-pane"]:
+                command = shlex.split(arguments[5])
+                token = command[4].removeprefix(launcher["RESTART_IMAGES_TOKEN"] + "=")
+                self.assertEqual(selection, launcher["restart_image_record"](selected["pane"], token))
+                self.assertEqual(["pi", "--session", selected["session"]], command[5:])
+            return SimpleNamespace(stdout="off\n")
+
+        def reset(repository):
+            self.assertEqual(str(self.repo), repository)
+            self.assertIn(selected["pane"], records)
+
+        preflight = mock.Mock(return_value=selection)
+        with mock.patch.dict(os.environ, {"TMUX": "/tmp/tmux"}), mock.patch.dict(
+            launcher["main"].__globals__, {
+                "tmux_registrations": mock.Mock(side_effect=[[selected], []]), "run": fake_run,
+                "prepare_restart_images": preflight, "reset_proxies": reset,
+            },
+        ), mock.patch.object(os, "kill") as kill:
+            result = launcher["main"](["restart", "--repo", str(self.repo), "--reuse-agent-image"])
+        self.assertEqual(0, result)
+        preflight.assert_called_once_with(self.repo, [selected])
+        kill.assert_called_once_with(12345, signal.SIGTERM)
+
+    def test_reuse_agent_image_prepares_only_proxy_and_helper_images(self) -> None:
+        launcher = runpy.run_path(str(LAUNCHER))
+        selected = self.restart_registration()
+        proxies = {"example": "new-proxy"}
+        manifest = {"commands": {"example": {"image-target": "example"}},
+                    "images": {"base": "base"}}
+        selection = {"images": {"agent": "previous-agent", "helper": "new-helper", "proxies": proxies}}
+        state = SimpleNamespace(home=self.home, capabilities={"nested-containers"})
+        workspace = SimpleNamespace(guest_root=Path("/home/codex/src/repo"))
+        session = mock.Mock(policy=manifest)
+        session.capture_restart_agent_image.return_value = "previous-agent"
+        session.restart_image_selection.return_value = selection
+        runtime = SimpleNamespace(provider="lima-docker")
+        builders = mock.Mock(return_value=SimpleNamespace(auth="new-helper", proxies=proxies))
+        with mock.patch.dict(launcher["main"].__globals__, {
+            "new_state": mock.Mock(return_value=state), "image_runtime": mock.Mock(return_value=runtime),
+            "load_repository_policy": mock.Mock(), "check_agent_pi_revision": mock.Mock(),
+            "discover_launch_workspaces": mock.Mock(return_value=[workspace]),
+            "assign_work_roots": lambda workspaces: workspaces,
+            "command_session": mock.Mock(return_value=session), "prepare_launch_images": builders,
+            "prepare_cd_tic": mock.Mock(), "checked_restart_images": mock.Mock(),
+            "resolve_agent": mock.Mock(side_effect=AssertionError("agent builder ran")),
+        }):
+            self.assertEqual(selection, launcher["prepare_restart_images"](self.repo, [selected]))
+        builders.assert_called_once()
+        self.assertEqual((runtime, self.repo, manifest["commands"]), builders.call_args.args)
+        self.assertIs(False, builders.call_args.kwargs["include_base"])
+        self.assertIsNotNone(builders.call_args.kwargs["auth_builder"])
+        session.restart_image_selection.assert_called_once_with(
+            agent="previous-agent", helper="new-helper", proxies=proxies)
+
+    def test_reuse_agent_image_can_retry_after_reset_from_a_dead_pane(self) -> None:
+        launcher = runpy.run_path(str(LAUNCHER))
+        selected = self.restart_registration(dead=True)
+        selection = {"binding": "current", "images": {"agent": "previous-agent"}}
+        record = mock.Mock(return_value=selection)
+        checked = mock.Mock()
+        workspace = SimpleNamespace(guest_root=Path("/home/codex/src/repo"))
+        with mock.patch.dict(launcher["main"].__globals__, {
+            "image_runtime": mock.Mock(), "load_repository_policy": mock.Mock(),
+            "discover_launch_workspaces": mock.Mock(return_value=[workspace]),
+            "assign_work_roots": lambda workspaces: workspaces,
+            "restart_image_record": record, "checked_restart_images": checked,
+            "command_session": mock.Mock(side_effect=AssertionError("no active session after reset")),
+        }):
+            self.assertEqual(selection, launcher["prepare_restart_images"](self.repo, [selected]))
+        record.assert_called_once_with(selected["pane"], selected["token"])
+        checked.assert_called_once()
+        self.assertEqual(selection, checked.call_args.args[1])
+
+    def test_reuse_agent_image_preflight_failure_leaves_the_running_pane_alone(self) -> None:
+        launcher = runpy.run_path(str(LAUNCHER))
+        run = mock.Mock()
+        reset = mock.Mock()
+        with mock.patch.dict(os.environ, {"TMUX": "/tmp/tmux"}), mock.patch.dict(
+            launcher["main"].__globals__, {
+                "tmux_registrations": mock.Mock(return_value=[self.restart_registration()]),
+                "prepare_restart_images": mock.Mock(side_effect=launcher["LauncherError"]("image is missing")),
+                "reset_proxies": reset, "run": run,
+            },
+        ), mock.patch.object(os, "kill") as kill, contextlib.redirect_stderr(io.StringIO()) as stderr:
+            self.assertEqual(1, launcher["main"](["restart", "--reuse-agent-image", "--repo", str(self.repo)]))
+        self.assertIn("image is missing", stderr.getvalue())
+        self.assertEqual("display-message", run.call_args.args[0][1])
+        run.assert_called_once()
+        reset.assert_not_called()
         kill.assert_not_called()
 
     def test_restart_cli_is_administrative_and_resolves_repository_alias(self) -> None:

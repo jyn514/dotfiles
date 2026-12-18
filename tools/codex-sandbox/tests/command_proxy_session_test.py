@@ -150,6 +150,43 @@ class CommandProxySessionTest(unittest.TestCase):
                 with self.assertRaisesRegex(owner.SessionError, 'image-command for broken'):
                     session.resolve_images()
 
+    def test_restart_image_selection_ignores_build_inputs_but_checks_policy_and_image_presence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = self.repository(directory)
+            session = self.session(repo)
+            session._directory = Path(directory)
+            jj_builder = Path(directory) / "jj-image"
+            jj_builder.touch(mode=0o700)
+            snapshot = session.snapshot(jj_image_command=jj_builder, zulip_image_command=Path("/zulip"),
+                                        zuliprc=Path(directory) / "missing-zuliprc")
+            normalized = session._backend.load_accepted_manifest(data=snapshot)
+            images = {"agent": "previous-agent", "helper": "new-helper", "proxies": {"jj": "new-jj"}}
+            accepted = {"manifest": normalized, "source-present": False,
+                        "images": {**images, "helper": "previous-helper"}}
+            image_check = mock.Mock()
+            with mock.patch.object(owner, "SessionLock") as lock, \
+                    mock.patch.object(session._backend, "_read_session", return_value={}), \
+                    mock.patch.object(session._backend, "accepted_session", return_value=({}, accepted)) as read, \
+                    mock.patch.object(session.runtime, "verify_builder_image", image_check):
+                lock.return_value.shared = True
+                agent = session.capture_restart_agent_image()
+                selection = session.restart_image_selection(agent=agent, helper=images["helper"],
+                                                            proxies=images["proxies"])
+                lock.return_value.close.assert_called_once()
+                self.assertEqual({"check_images": False, "check_live": False}, read.call_args.kwargs)
+                (repo / "Dockerfile").write_text("FROM changed-build-input\n")
+                self.assertEqual(images, session.verify_restart_images(selection))
+                session._policy = normalized
+                session.check_restart_binding(selection)
+                self.assertEqual([mock.call("previous-agent"), mock.call("new-jj"), mock.call("new-helper")],
+                                 image_check.call_args_list)
+                image_check.side_effect = ValueError("image not found")
+                with self.assertRaisesRegex(owner.SessionError, "cannot reuse sandbox image previous-agent"):
+                    session.verify_restart_images(selection)
+                session._policy = {**session.policy, "capabilities": {}}
+                with self.assertRaisesRegex(owner.SessionError, "sandbox policy or runtime changed"):
+                    session.verify_restart_images(selection)
+
     def test_reset_uses_private_runtime_and_never_dispatches_cli(self):
         session = self.session(Path('/example'))
         module = session._backend

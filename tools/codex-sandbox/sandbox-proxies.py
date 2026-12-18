@@ -1116,7 +1116,8 @@ def _accepted_schema4(metadata: Any, *, expected_parameters: dict[str, int]):
 
 
 def accepted_session(args: SessionRequest, repo: Path, metadata: Any, *,
-                     check_images: bool = True) -> tuple[dict[str, Any], dict[str, Any]]:
+                     check_images: bool = True,
+                     check_live: bool = True) -> tuple[dict[str, Any], dict[str, Any]]:
     # Active schema 1-3 is recovery-only. In particular, never consult current
     # repository policy or resolvers while deciding whether it may be joined.
     if not isinstance(metadata, dict) or metadata.get("version") != 4:
@@ -1177,6 +1178,10 @@ def accepted_session(args: SessionRequest, repo: Path, metadata: Any, *,
     lifecycle_schema = state.get("trusted-services")
     if lifecycle_schema not in (None, SESSION_LIFECYCLE_SCHEMA):
         raise ConfigError("active session has an unsupported trusted-service schema")
+    # Restart can read the authority even if a service is down. Its caller
+    # checks image availability separately before stopping any attachments.
+    if not check_live:
+        return state, accepted
     try:
         OUTER_RUNTIME.verify_builder_image(images["agent"])
         helper_image = None
