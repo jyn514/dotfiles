@@ -45,6 +45,7 @@ prev = true
 undo = true
 file = true
 workspace = true
+tag = { subcmds = ["set", "track", "untrack"] }
 bookmark = { subcmds = [
   "create", "delete", "forget", "list", "move",
   "rename", "set", "track", "untrack",
