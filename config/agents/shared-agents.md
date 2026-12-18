@@ -84,6 +84,7 @@ when i ask a question, answer it before making edits or running implementation c
 
 assume i know the domain unless my questions show otherwise.
 answer in proportion and let me follow up.
+"no" is a complete sentence.
 
 if i ask any "X or Y?" question, you always have the ability to respond with a third category Z that i didn't think of.
 you can also question my framing or tell me my question doesn't make sense.
