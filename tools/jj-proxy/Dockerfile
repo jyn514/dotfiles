@@ -61,14 +61,15 @@ FROM alpine:3.22 AS editor
 # Git also searches PATH for transport helpers; keep them under the existing
 # trusted executable directory rather than widening Landlock execution access.
 RUN apk add --no-cache git \
-    && mkdir -p /trusted/bin \
+    && mkdir -p /trusted/bin /image-root/bin \
     && cp /bin/busybox /trusted/bin/busybox \
     && cp /bin/busybox /trusted/bin/sh \
     && ln -s busybox /trusted/bin/cp \
     && ln -s busybox /trusted/bin/rm \
     && cp /usr/bin/git /trusted/bin/git \
     && cp /usr/libexec/git-core/git-remote-http /trusted/bin/git-remote-http \
-    && ln -s git-remote-http /trusted/bin/git-remote-https
+    && ln -s git-remote-http /trusted/bin/git-remote-https \
+    && ln -s /trusted/bin/sh /image-root/bin/sh
 
 FROM scratch AS proxy-runtime
 ENV PATH=/trusted/bin
@@ -76,6 +77,7 @@ ENV RUST_BACKTRACE=1
 COPY --from=editor /trusted/bin /trusted/bin
 COPY --from=editor /lib /lib
 COPY --from=editor /usr/lib /usr/lib
+COPY --from=editor /image-root/ /
 COPY --from=verified /jj-proxy /trusted/bin/jj-proxy
 COPY --from=verified /jj-proxy /trusted/bin/github-credential
 COPY --from=verified /jj-proxy /trusted/bin/sandbox-proxy-forward
