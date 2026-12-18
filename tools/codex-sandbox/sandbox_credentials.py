@@ -22,6 +22,10 @@ ONEPASSWORD_GITHUB_TOKEN = "op://Private/agent sandbox token/token"
 LINUX_GITHUB_TOKEN = Path.home() / ".config/codex-sandbox/github-token"
 
 
+class OnePasswordTokenUnavailable(ValueError):
+    """The 1Password CLI could not provide the optional GitHub token."""
+
+
 def credential_path(value, generation, request=None):
     # The same guest owns UID, boot identity, and the installed cache helper.
     # Accept only its fixed cache namespace in the requested VM generation.
@@ -36,9 +40,16 @@ def credential_path(value, generation, request=None):
 def read_1password_token(reference):
     # Capture and discard all diagnostics: an unexpected CLI failure must
     # never turn secret output into a launcher error or terminal log.
-    result = subprocess.run(["op", "read", reference], capture_output=True, timeout=30)
+    try:
+        result = subprocess.run(["op", "read", reference], capture_output=True, timeout=30)
+    except FileNotFoundError:
+        raise OnePasswordTokenUnavailable("1Password CLI (op) not found") from None
+    except OSError:
+        raise OnePasswordTokenUnavailable("could not run the 1Password CLI (op)") from None
+    except subprocess.TimeoutExpired:
+        raise OnePasswordTokenUnavailable("1Password lookup for the sandbox GitHub token timed out") from None
     if result.returncode:
-        raise ValueError("could not retrieve the sandbox GitHub token from 1Password")
+        raise OnePasswordTokenUnavailable("could not retrieve the sandbox GitHub token from 1Password")
     token = result.stdout.removesuffix(b"\n")
     validate_token(token)
     return token

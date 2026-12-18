@@ -35,7 +35,7 @@ from sandbox_runtime import (
     ResourceKind, ResourceOwnerAuthority, VMRuntime, ContainerRuntime, image_runtime,
     remove_owned_resource, resource_presence, runtime_identity, verification_scope,
 )
-from sandbox_credentials import boot_credential
+from sandbox_credentials import OnePasswordTokenUnavailable, boot_credential
 from command_proxy_session import CommandProxySession, SessionError, runtime_directory as proxy_runtime_directory
 from relay_lifecycle import RelayResourcePlan
 from host_gateway import (
@@ -2017,7 +2017,11 @@ def execute(state: State) -> int:
         phase("host Pi resources", lambda: prepare_host_pi_resources(state))
     if isinstance(OUTER_RUNTIME, VMRuntime):
         phase("Lima share preflight", lambda: preflight_lima(state))
-        state.github_credential = phase("GitHub boot credential", lambda: boot_credential(OUTER_RUNTIME))
+        try:
+            state.github_credential = phase("GitHub boot credential", lambda: boot_credential(OUTER_RUNTIME))
+        except OnePasswordTokenUnavailable as error:
+            state.github_credential = None
+            print(f"warning: {error}; continuing without GitHub credentials", file=sys.stderr)
     if getattr(state, "workspaces", None):
         phase("workspace work volumes", lambda: prepare_workspace_work_volumes(state))
         phase("user cache volume", lambda: prepare_user_cache_volume(state))

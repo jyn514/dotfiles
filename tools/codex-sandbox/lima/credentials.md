@@ -8,8 +8,8 @@ When its contents start with `op://`, the helper resolves them with the 1Passwor
 When the file does not exist, the helper reads
 `op://Private/agent sandbox token/token` with the 1Password CLI.
 On macOS, it reads `codex-sandbox/github-token` from the login Keychain.
-Every sandbox launch retrieves the current credential and atomically stages it
-in a request-unique private guest tmpfs file before starting the container.
+Every sandbox launch attempts to retrieve the current credential.
+When available, the launcher atomically stages it in a request-unique private guest tmpfs file before starting the container.
 The staged file is transport, not a reusable credential cache.
 The import command remains only as a macOS migration path for an existing Podman secret.
 
@@ -41,10 +41,10 @@ umask 077
 printf '%s\n' 'op://Private/agent sandbox token/token' >~/.config/codex-sandbox/github-token
 ```
 
-Without that file, the `op` CLI, its desktop integration, and the named token
-item are required.
-Retrieval failure is fatal and never falls back to host `gh`, `GH_TOKEN`, or
-`GITHUB_TOKEN` credentials.
+If `op` cannot run, times out, or exits unsuccessfully, the launcher warns and starts without GitHub credentials.
+The explicit `prepare` command still fails if the 1Password lookup fails.
+Unsafe token files, invalid tokens, and staging errors still block startup.
+The launcher never falls back to host `gh`, `GH_TOKEN`, or `GITHUB_TOKEN` credentials.
 
 Choose **Allow**, not **Always Allow**, in the Keychain prompt. The item has no
 trusted applications; the helper rejects retrieval if an unprompted decrypt

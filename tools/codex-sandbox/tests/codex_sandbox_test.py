@@ -998,6 +998,44 @@ class BackgroundRelayTest(unittest.TestCase):
         self.assertEqual(1, len(calls))
         self.assertEqual(["bun", "/opt/agent-tools/bin/tool-worker.mjs"], calls[0][-2:])
 
+    def test_lima_startup_warns_and_launches_without_an_unavailable_1password_token(self):
+        from sandbox_credentials import read_1password_token
+        from sandbox_runtime import VMRuntime
+
+        execute = runpy.run_path(str(LAUNCHER))["execute"]
+        state = SimpleNamespace(repository=Path("/unused"), capabilities=frozenset(),
+                                deferred_signal=None)
+        op_failure = subprocess.CompletedProcess([], 1, stdout=b"secret", stderr=b"secret")
+        agent = mock.Mock(return_value=0)
+        replacements = {name: mock.Mock(return_value=[]) for name in (
+            "validate_repository", "load_repository_policy", "stage_skills", "preflight_lima",
+            "register_tmux_pane", "ensure_network", "prepare_gateway", "attach_proxies", "start_tic",
+        )}
+        replacements.update(
+            OUTER_RUNTIME=mock.Mock(spec=VMRuntime),
+            acquire_lock=lambda value: session_for(value, shared=False),
+            prepare_declared_images=mock.Mock(return_value=None),
+            resolve_model_image=mock.Mock(return_value="agent-image"),
+            boot_credential=lambda _runtime: read_1password_token("op://vault/item/token"),
+            run_agent=agent,
+        )
+        for error, reason in (
+                (None, "could not retrieve the sandbox GitHub token from 1Password"),
+                (FileNotFoundError("op"), "1Password CLI (op) not found"),
+                (PermissionError("private path"), "could not run the 1Password CLI (op)"),
+                (subprocess.TimeoutExpired(["op", "read", "private reference"], 30,
+                                           output=b"secret", stderr=b"secret"),
+                 "1Password lookup for the sandbox GitHub token timed out")):
+            with self.subTest(reason=reason), mock.patch.dict(execute.__globals__, replacements), \
+                    mock.patch("subprocess.run", return_value=op_failure, side_effect=error), \
+                    contextlib.redirect_stderr(io.StringIO()) as stderr:
+                agent.reset_mock()
+                self.assertEqual(0, execute(state))
+                agent.assert_called_once()
+                self.assertIsNone(state.github_credential)
+                self.assertEqual(f"warning: {reason}; continuing without GitHub credentials\n",
+                                 stderr.getvalue())
+
     def test_fresh_session_reports_image_and_proxy_preparation(self) -> None:
         execute = runpy.run_path(str(LAUNCHER))["execute"]
         state = SimpleNamespace(repository=Path("/unused"))
