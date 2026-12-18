@@ -82,6 +82,8 @@ jj file show --revision BASE -- path/to/file
 ```
 
 Verify the diff against that base, then apply its changes to the current destination snapshot. Preserve destination refactors and unrelated lines. If destination changes invalidate the diff's context, resolve that region manually; do not restore historical context. If both sides change the same behavior, reconcile the changes explicitly. Do not keep both blocks just because both appeared in the conflict.
+When resolving manually, build the patch against stable lines in the intended result.
+Do not copy conflict marker lines into patch context: marker lengths and order vary, and escaping them can change the text sent to the patch tool.
 
 ### A moved callback can change what a test proves
 
