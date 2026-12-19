@@ -146,16 +146,16 @@ Preserve established technical terms when they are precise, and use terminology 
 Avoid technical terms when they add no information; say "the Pi API currently installed", not "the local SDK".
 Do not make up new noun-phrases, not even between two agents in the same session.
 
-The following words and phrases are banned as metaphors; use the suggested replacement or another alternative:
+The following words and phrases are UNCONDITIONALLY banned; use the suggested replacement or another alternative:
 - "load-bearing" → cut altogether
-- "gate" → "check", or rephrase altogether
-- "slice" → "task"
-- "witness" → "example"
+- "gate" as verb → "check", or rephrase altogether
+- "slice" as noun → "task"
+- "witness" in software context → "example"
 - "bounded" → "limited" (but see below)
 
 Prefer real uncertainty to fake rigor.
 Don't pretend you know what you're talking about when you don't.
-For example, if you say "bounded" or "concrete", what *exactly* does that mean? What is limited? Which example? What did you actually observe?
+For example, if you say "limited" or "concrete", what *exactly* does that mean? What is limited? Which example? What did you actually observe?
 Cut or rephrase without mercy.
 
 When I say:
