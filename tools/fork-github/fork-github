@@ -78,7 +78,7 @@ def configure(
     runner: Callable[..., Result] = run,
 ) -> int:
     cloned = runner(
-        ["jj", "git", "clone", "--quiet", "--remote=upstream", repository.url, str(directory)]
+        ["jj", "git", "clone", "--remote=upstream", repository.url, str(directory)]
     )
     if cloned.status:
         return cloned.status
