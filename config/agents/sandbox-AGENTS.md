@@ -39,7 +39,8 @@
   Python bytecode, mypy, and Ruff use `$SANDBOX_WORK/cache` automatically.
 - User-wide tool caches under `/home/codex/.cache` persist across workspaces and sandbox sessions in the same VM.
   Treat them as disposable cache data, not as storage for configuration, credentials, or required artifacts.
-- Use host-backed `target/` only for artifacts that host tools, other agents, or jyn must inspect.
+- Keep handoffs between agents sharing the work volume in `$SANDBOX_WORK` and pass the existing artifact path to the receiving agent.
+- Use host-backed `target/` only for artifacts that host tools or jyn must inspect.
 - Record unresolved findings and follow-up work in the project's issue tracker, including missing documentation.
   Do not use `notes/` as a durable record or handoff.
 - Never leave the only evidence for a reported result in `/work/`.
