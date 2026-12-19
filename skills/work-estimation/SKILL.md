@@ -17,9 +17,12 @@ Use existing evidence and the smallest inspection that could change the estimate
 ## 1. Define what finishes and whose time counts
 
 Recover the requested outcome and current state from the conversation and owning artifacts.
+Separate what has already been settled and what is still open.
+An example can show how to test the result without defining everything the result must support.
 State material inclusions and exclusions: first working result, required verification, review and repair, integration, or deployment.
 Do not silently substitute a prototype for delivery or expand a patch into a production rollout.
-Ask only when an unresolved scope choice would materially change the estimate.
+If an open requirement changes what counts as done or would change a planning decision, ask a focused question and say what the answer changes.
+Investigate implementation unknowns yourself unless the choice needs the user's decision.
 
 Default to elapsed time for the agent doing the work with its available tools.
 Do not substitute human developer-days or multiply them by an invented agent speedup.
@@ -30,6 +33,8 @@ A calendar delivery date requires assumptions about when work can actually run.
 ## 2. Inspect the actual route
 
 Identify the nearest existing implementation, reusable mechanisms, and required verification path.
+Before estimating a new component, trace a representative operation to see which existing code already does the work.
+Distinguish reuse as-is from adaptation and new work; check real inputs, dependencies, and interfaces where the distinction changes the estimate.
 For a small task, a short trace is enough: inspect, edit, run focused checks, package or integrate if required.
 For a larger task, identify the dependent stages and work that can genuinely overlap.
 Do not add up parallel durations as though they were sequential or assume parallelism without available capacity.
@@ -39,11 +44,17 @@ Separate that uncertainty from known work rather than treating every possible co
 Do not infer duration from file count, lines changed, architectural importance, or a list of frightening edge cases.
 Those facts matter only when they change the actual work or feedback time.
 
+Before searching for comparisons or calculating a total, decide whether you know enough about the requested result and a feasible route to estimate it.
+If plausible answers imply materially different deliverables or amounts of work, give separate conditional forecasts if you can support them.
+Otherwise give only a clearly labeled estimate for the part you understand, if useful, and name the decision or evidence needed for a total.
+Do not use one wider range to cover different deliverables.
+Skip the comparison search for work you cannot yet estimate when a past duration would not resolve the missing premise.
+
 ## 3. Anchor the scale to comparable work
 
 Find a basis for the scale before choosing the number.
 Reuse relevant comparisons, known command costs, and direct knowledge of the current execution path already in context.
-When the scale is uncertain, use available history tools for a focused search and inspect promising comparisons.
+When a forecast is useful but its scale is uncertain, use available history tools for a focused search and inspect promising comparisons.
 Read promising matches rather than treating search snippets as evidence.
 For a prediction based on the inspected route rather than useful history, say which parts of its scale remain uncertain.
 A known command duration grounds that command, not automatically the whole task.
@@ -94,7 +105,6 @@ Treat this as a practical bias correction, not a universal law; revise it when p
 When the evidence supports a useful prediction, give a rounded central prediction and name the concrete condition most likely to change it.
 A narrow range can help when it changes the scheduling decision; do not widen it merely to make being wrong less likely.
 Do not claim a confidence percentage without a calibrated basis.
-When the route, feasibility, or scope is too unresolved for a useful prediction, explain the missing premise and give a conditional total or clearly labeled known-portion estimate where useful.
 
 ## 5. Answer briefly and revise against evidence
 
@@ -125,7 +135,21 @@ Do not present retrospective examples or textual skill review as evidence of pro
 
 ## Worked examples
 
-The forecasts below illustrate planning judgments with the divide-by-two correction, not measured outcomes or default budgets.
+The forecasts below illustrate planning judgments, not measured outcomes or default budgets.
+
+### A language port before the design is settled
+
+- **Request:** Estimate a Babashka-like Clojure dialect that compiles to Rattle, without Java interop.
+  Contracts are optional, and the dialect can trust the Rust library `im` for persistent collections.
+  The user names building an existing Flower site as evidence that the dialect works.
+  An earlier one-function example illustrated a way to compile code; it did not limit the language to that subset.
+- **Clarify:** Ask which checks establish broader language compatibility, and whether the Flower build may replace host-specific code while preserving site sources and output.
+  If it changes the estimate, ask whether contracts need to cover only explicitly typed functions or also ordinary dynamic Clojure values.
+- **Inspect reuse:** Flower calls SCI to evaluate templates.
+  SCI is itself Clojure library code and a target for the compiler; investigate what it needs from the new host rather than pricing a new interpreter.
+  `im` supplies persistent collections, but the port still needs Clojure equality and hashing and a way to pass values between Rattle and Rust.
+- **Forecast:** Until the compatibility boundary and the porting work are understood, do not give a total for the dialect.
+  A documented bootstrap duration can inform the one-time setup cost, but it does not estimate the language port.
 
 ### Small change with existing tests
 
