@@ -19,6 +19,8 @@ If the diff does not make the reason, failure mode, constraints, or verification
 
 Record only what a reader would otherwise have to reconstruct. Do not narrate files or repeat the subject. Do not append a routine `Verification:` section or command list. Ordinary test, lint, and formatting results belong in the review report or CI record, not the commit message.
 
+If the default diff makes a material change hard to review, include the shortest useful review command in the commit body. Run it against the intended revision, say what it hides, and tell the reviewer what to inspect in the remaining diff. For example, Git's `--color-moved=blocks` can distinguish relocated test bodies from module wiring. If the command filters out those moved lines, warn that populated modules can look empty and point reviewers to the wiring that remains.
+
 For bug fixes, describe the causal chain, not just the symptom. For tests, say what regression they would have caught. For security changes, state which authority is granted or restricted and why the boundary remains safe. Mention verification when it establishes something durable and non-obvious, such as a production reproduction, migration result, compatibility limit, or test environment that future readers might otherwise assume was covered.
 
 Anchor the explanation to the parent of the commit, or the parent of the first commit in the range you are describing.
