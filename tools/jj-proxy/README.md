@@ -180,14 +180,24 @@ jj git push --remote origin --named jyn/my-feature=CHANGE
 gh pr create --head jyn/my-feature
 ```
 
-To publish a follow-up commit, move the bookmark to that commit, then push the existing branch:
+To publish a follow-up or rewritten commit, move the bookmark to that commit, then push the existing branch:
 
 ```sh
 jj bookmark set jyn/my-feature -r CHANGE
 jj git push --remote origin --bookmark jyn/my-feature
 ```
 
-Push one branch at a time. The proxy refuses branch deletion, tags, and updates that replace remote history.
+To push multiple branches together, name each bookmark explicitly:
+
+```sh
+jj git push --remote origin --bookmark jyn/my-feature --bookmark jyn/my-followup
+```
+
+Every branch must match the approved prefix; branch deletion and tag pushes are not allowed.
+If any update violates proxy policy, the proxy refuses the whole batch before contacting the remote.
+The same `jj git push --bookmark` command can replace published history without an extra flag or setting.
+Git checks each ref against the exact lease supplied by JJ: it rejects an update if the remote tip no longer matches the expected tip.
+An authorized batch uses native JJ and Git push behavior, so Git may accept some updates even if it rejects another.
 The agent's own GitHub credential still needs Pull requests: write to open the PR.
 
 ## Safety and recovery

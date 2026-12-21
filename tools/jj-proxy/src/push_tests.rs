@@ -8,6 +8,8 @@ use std::{
 const URL: &str = "https://github.com/acme/demo.git";
 const BRANCH: &str = "dev+preview/topic";
 const REF: &str = "refs/heads/dev+preview/topic";
+const SIBLING: &str = "dev+preview/sibling";
+const SIBLING_REF: &str = "refs/heads/dev+preview/sibling";
 
 fn test_git() -> Git<'static> {
     Git {
@@ -38,7 +40,7 @@ fn args<const N: usize>(args: [&str; N]) -> Vec<String> {
 }
 
 #[test]
-fn exact_github_url_and_explicit_single_branch_are_required() {
+fn exact_github_url_and_explicit_in_prefix_branches_are_required() {
     for (url, path) in [
         ("https://github.com/acme/demo", "acme/demo"),
         (URL, "acme/demo.git"),
@@ -76,12 +78,30 @@ fn exact_github_url_and_explicit_single_branch_are_required() {
     }
     let grant = fixture_grant(URL, "dev+preview/").unwrap();
     let authority = authority(Path::new("/no-repo-needed"));
-    for invocation in [
-        args(["--remote", "origin", "--named", "dev+preview/topic=@-"]),
-        args(["--bookmark=dev+preview/topic", "--remote=origin"]),
+    for (invocation, expected) in [
+        (
+            args(["--remote", "origin", "--named", "dev+preview/topic=@-"]),
+            vec![REF],
+        ),
+        (
+            args(["--bookmark=dev+preview/topic", "--remote=origin"]),
+            vec![REF],
+        ),
+        (
+            args([
+                "--remote=origin",
+                "--bookmark=dev+preview/topic",
+                "--named",
+                "dev+preview/sibling=@-",
+            ]),
+            vec![REF, SIBLING_REF],
+        ),
     ] {
         let context = grant.prepare(&invocation, &authority).unwrap();
-        assert_eq!(context.reference, REF);
+        assert_eq!(
+            context.references,
+            expected.into_iter().map(str::to_owned).collect()
+        );
     }
     for invocation in [
         args(["--remote", "fork", "--bookmark", BRANCH]),
@@ -103,8 +123,7 @@ fn exact_github_url_and_explicit_single_branch_are_required() {
             "origin",
             "--bookmark",
             BRANCH,
-            "--bookmark",
-            BRANCH,
+            "--remote=origin",
         ]),
         args([
             "--remote",
@@ -112,7 +131,7 @@ fn exact_github_url_and_explicit_single_branch_are_required() {
             "--bookmark",
             BRANCH,
             "--named",
-            "dev+preview/other=@-",
+            "outside/other=@-",
         ]),
         args(["--remote", "origin", "--bookmark", BRANCH, "--at-op=@-"]),
         args([
@@ -126,6 +145,16 @@ fn exact_github_url_and_explicit_single_branch_are_required() {
         args(["--remote", "origin", "--deleted"]),
         args(["--remote", "origin", "--tag", BRANCH]),
         args(["--remote", "origin", "--named", "dev+preview/topic="]),
+        args(["--remote", "origin", "--bookmark"]),
+        args(["--remote", "origin"]),
+        args(["--remote", "origin", "--bookmark", BRANCH, "--dry-run"]),
+        args([
+            "--remote",
+            "origin",
+            "--bookmark",
+            BRANCH,
+            "--option=ci.skip",
+        ]),
     ] {
         assert!(
             grant.prepare(&invocation, &authority).is_err(),
@@ -135,10 +164,10 @@ fn exact_github_url_and_explicit_single_branch_are_required() {
 }
 
 #[test]
-fn actual_git_subprocess_must_request_one_leased_update_to_the_selected_branch() {
+fn git_batch_must_pair_each_update_with_its_own_exact_lease() {
     let scratch = Scratch::create(&env::temp_dir()).unwrap();
     let context = GitContext {
-        reference: REF.into(),
+        references: [REF.into(), SIBLING_REF.into()].into(),
         remote: "origin".into(),
         url: URL.into(),
         git_dir: scratch.0.clone(),
@@ -163,7 +192,7 @@ fn actual_git_subprocess_must_request_one_leased_update_to_the_selected_branch()
         "origin",
         &refspec,
     ]);
-    let update = context.update(&invocation).unwrap();
+    let [update] = context.updates(&invocation).unwrap().try_into().unwrap();
     assert_eq!(update.after, after);
     assert_eq!(update.before, Some(before));
     for (index, replacement) in [
@@ -182,11 +211,102 @@ fn actual_git_subprocess_must_request_one_leased_update_to_the_selected_branch()
     ] {
         let mut bad = invocation.clone();
         bad[index] = replacement;
-        assert!(context.update(&bad).is_err(), "accepted {bad:?}");
+        assert!(context.updates(&bad).is_err(), "accepted {bad:?}");
     }
-    let mut extra = invocation;
-    extra.push(format!("{after}:refs/heads/dev+preview/sibling"));
-    assert!(context.update(&extra).is_err());
+    let sibling_lease = format!("--force-with-lease={SIBLING_REF}:");
+    let sibling_refspec = format!("{before}:{SIBLING_REF}");
+    let outside = "refs/heads/outside";
+    let outside_lease = format!("--force-with-lease={outside}:{before}");
+    let outside_refspec = format!("{after}:{outside}");
+    let batch = |tail: &[&str]| {
+        invocation[..9]
+            .iter()
+            .cloned()
+            .chain(tail.iter().map(|arg| (*arg).to_owned()))
+            .collect::<Vec<_>>()
+    };
+    // Lease and refspec order need not match. Creation uses an empty lease.
+    let reversed = batch(&[
+        "--progress",
+        &sibling_lease,
+        &lease,
+        "--",
+        "origin",
+        &refspec,
+        &sibling_refspec,
+    ]);
+    let updates = context.updates(&reversed).unwrap();
+    let by_ref = updates
+        .iter()
+        .map(|update| {
+            (
+                update.reference,
+                (update.before, update.after, update.lease, update.refspec),
+            )
+        })
+        .collect::<BTreeMap<_, _>>();
+    assert_eq!(updates.len(), 2);
+    assert_eq!(
+        by_ref[REF],
+        (Some(before), after, lease.as_str(), refspec.as_str())
+    );
+    assert_eq!(
+        by_ref[SIBLING_REF],
+        (
+            None,
+            before,
+            sibling_lease.as_str(),
+            sibling_refspec.as_str()
+        )
+    );
+
+    for (reason, tail) in [
+        ("empty batch", &["--", "origin"][..]),
+        ("missing leases", &["--", "origin", &refspec]),
+        ("missing refspecs", &[&lease, "--", "origin"]),
+        (
+            "extra lease",
+            &[&lease, &sibling_lease, "--", "origin", &refspec],
+        ),
+        (
+            "extra refspec",
+            &[&lease, "--", "origin", &refspec, &sibling_refspec],
+        ),
+        (
+            "unpaired equal counts",
+            &[&sibling_lease, "--", "origin", &refspec],
+        ),
+        (
+            "duplicate lease",
+            &[&lease, &lease, "--", "origin", &refspec, &sibling_refspec],
+        ),
+        (
+            "duplicate refspec",
+            &[&lease, &sibling_lease, "--", "origin", &refspec, &refspec],
+        ),
+        (
+            "outside pair",
+            &[
+                &lease,
+                &outside_lease,
+                "--",
+                "origin",
+                &refspec,
+                &outside_refspec,
+            ],
+        ),
+        (
+            "unapproved atomic flag",
+            &["--atomic", &lease, "--", "origin", &refspec],
+        ),
+        (
+            "unexpected second progress flag",
+            &["--progress", "--progress", &lease, "--", "origin", &refspec],
+        ),
+    ] {
+        let bad = batch(tail);
+        assert!(context.updates(&bad).is_err(), "accepted {reason}: {bad:?}");
+    }
 }
 
 fn ok(output: Output) -> String {
@@ -205,23 +325,21 @@ fn local_transport_child() {
         return;
     };
     let run = || -> Result<i32> {
-        let arguments = fs::read_to_string(arguments_file)?;
-        let argv = arguments
-            .strip_suffix('\0')
-            .unwrap()
-            .split('\0')
-            .map(str::to_owned)
-            .collect::<Vec<_>>();
+        let argv = nul_args(&fs::read_to_string(arguments_file)?);
         let context: GitContext = serde_json::from_str(&env::var(GIT_CONTEXT)?)?;
-        let update = context.update(&argv)?;
+        let updates = context.updates(&argv)?;
         let local = env::var("JJ_PROXY_TEST_LOCAL_REMOTE")?;
         let scratch = env::var("JJ_PROXY_TEST_SCRATCH")?;
         let porcelain_fd = nix::unistd::dup(3)?;
         // SAFETY: dup returned a new descriptor owned by this test process.
         let porcelain = unsafe { fs::File::from_raw_fd(porcelain_fd) };
-        context.publish(update, &test_git(), Path::new(&scratch), |command| {
+        context.publish(updates, &test_git(), Path::new(&scratch), |command| {
             command
                 .args([
+                    "-c",
+                    "protocol.allow=never",
+                    "-c",
+                    "protocol.file.allow=always",
                     "-c",
                     &format!("url.file://{local}.insteadOf={}", context.url),
                 ])
@@ -237,86 +355,167 @@ fn local_transport_child() {
     }
 }
 
-#[test]
-fn real_jj_creates_and_fast_forwards_only_the_requested_branch() {
-    let Some(jj) = crate::tests::real_jj() else {
-        eprintln!("SKIP push workflow: no real JJ");
-        return;
-    };
-    let scratch = Scratch::create(&env::temp_dir()).unwrap();
-    let root = fs::canonicalize(&scratch.0).unwrap();
-    let checkout = root.join("checkout");
-    let remote = root.join("remote.git");
-    let config = root.join("jj.toml");
-    fs::write(&config, include_str!("../jj.toml")).unwrap();
-    let git = test_git();
-    let git_at = |path: &Path, argv: &[&str]| {
-        git.command()
-            .args(["-C", path.to_str().unwrap()])
-            .args(argv)
+/// Real JJ and Git against a private local repository with only the final transport replaced.
+struct PushFixture {
+    root: Scratch,
+    jj: PathBuf,
+    checkout: PathBuf,
+    remote: PathBuf,
+}
+
+impl PushFixture {
+    /// Initialize an isolated colocated workspace and bare remote.
+    fn init() -> Option<Self> {
+        let Some(jj) = crate::tests::real_jj() else {
+            eprintln!("SKIP push workflow: no real JJ");
+            return None;
+        };
+        let mut root = Scratch::create(&env::temp_dir()).unwrap();
+        root.0 = fs::canonicalize(&root.0).unwrap();
+        let checkout = root.0.join("checkout");
+        let remote = root.0.join("remote.git");
+        let fixture = Self {
+            root,
+            jj,
+            checkout,
+            remote,
+        };
+        fs::write(fixture.root.0.join("jj.toml"), include_str!("../jj.toml")).unwrap();
+        ok(fixture
+            .native(&fixture.root.0)
+            .args(["git", "init", "--colocate"])
+            .arg(&fixture.checkout)
             .output()
-            .unwrap()
-    };
-    let native = |cwd: &Path| {
-        let mut command = Command::new(&jj);
+            .unwrap());
+        ok(fixture.git_at(
+            &fixture.root.0,
+            &["init", "--bare", fixture.remote.to_str().unwrap()],
+        ));
+        ok(fixture.git_at(&fixture.checkout, &["remote", "add", "origin", URL]));
+        let wrapper = fixture.root.0.join("push-git");
+        fs::write(
+            &wrapper,
+            include_str!("../tests/fixtures/push-transport.sh"),
+        )
+        .unwrap();
+        fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o700)).unwrap();
+        Some(fixture)
+    }
+
+    /// Keep JJ startup config and environment independent of the test runner.
+    fn native(&self, cwd: &Path) -> Command {
+        let mut command = Command::new(&self.jj);
         command
             .env_clear()
             .env("PATH", "/usr/bin:/bin")
             .env("HOME", "/nonexistent")
-            .env("XDG_CONFIG_HOME", root.join("jj-config"))
+            .env("XDG_CONFIG_HOME", self.root.0.join("jj-config"))
             .current_dir(cwd)
             .arg("--config-file")
-            .arg(&config);
+            .arg(self.root.0.join("jj.toml"));
         command
-    };
-    let run = |argv: &[&str]| ok(native(&checkout).args(argv).output().unwrap());
-    ok(native(&root)
-        .args(["git", "init", "--colocate"])
-        .arg(&checkout)
-        .output()
-        .unwrap());
-    ok(git_at(&root, &["init", "--bare", remote.to_str().unwrap()]));
-    ok(git_at(&checkout, &["remote", "add", "origin", URL]));
-    // These local defaults must not expand the effect of the exact push.
-    ok(git_at(&checkout, &["config", "push.followTags", "true"]));
-    ok(git_at(
-        &checkout,
-        &["config", "remote.origin.mirror", "true"],
-    ));
+    }
 
-    let wrapper = root.join("push-git");
-    fs::write(
-        &wrapper,
-        include_str!("../tests/fixtures/push-transport.sh"),
-    )
-    .unwrap();
-    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o700)).unwrap();
-    let grant = fixture_grant(URL, "dev+preview/").unwrap();
-    let authority = authority(&checkout);
-    let push = |option: &str, value: &str| {
-        let options = args(["--remote", "origin", option, value]);
-        let mut command = native(&checkout);
-        grant
-            .prepare(&options, &authority)
-            .unwrap()
-            .configure(&mut command, &wrapper)
-            .unwrap();
-        command
-            .env("JJ_PROXY_TEST_BINARY", env::current_exe().unwrap())
-            .env("JJ_PROXY_TEST_GIT_ARGS", root.join("git-argv"))
-            .env("JJ_PROXY_TEST_SCRATCH", &root)
-            .env("JJ_PROXY_TEST_LOCAL_REMOTE", &remote)
+    /// Run Git directly to observe or change the disposable repositories.
+    fn git_at(&self, path: &Path, argv: &[&str]) -> Output {
+        test_git()
+            .command()
+            .arg("-C")
+            .arg(path)
+            .args(argv)
             .output()
             .unwrap()
+    }
+
+    /// Run a local JJ command without the push wrapper.
+    fn run(&self, argv: &[&str]) -> String {
+        ok(self.native(&self.checkout).args(argv).output().unwrap())
+    }
+
+    /// Prepare a restricted push, leaving rejected requests unexecuted.
+    fn push(&self, selections: &[&str]) -> Result<Output> {
+        let argument_file = self.root.0.join("git-argv");
+        if argument_file.exists() {
+            fs::remove_file(&argument_file).unwrap();
+        }
+        let options = ["--remote", "origin"]
+            .into_iter()
+            .chain(selections.iter().copied())
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let mut command = self.native(&self.checkout);
+        fixture_grant(URL, "dev+preview/")?
+            .prepare(&options, &authority(&self.checkout))?
+            .configure(&mut command, &self.root.0.join("push-git"))?;
+        Ok(command
+            .env("JJ_PROXY_TEST_BINARY", env::current_exe().unwrap())
+            .env("JJ_PROXY_TEST_GIT_ARGS", argument_file)
+            .env("JJ_PROXY_TEST_SCRATCH", &self.root.0)
+            .env("JJ_PROXY_TEST_LOCAL_REMOTE", &self.remote)
+            .output()?)
+    }
+
+    /// Read JJ's actual Git push argument batch, if it reached transport.
+    fn git_push_args(&self) -> Vec<String> {
+        match fs::read_to_string(self.root.0.join("git-argv")) {
+            Ok(raw) => nul_args(&raw),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
+            Err(error) => panic!("read Git arguments: {error}"),
+        }
+    }
+
+    /// Commit a distinct file change and return its full ID.
+    fn commit(&self, contents: &str) -> String {
+        fs::write(self.checkout.join("contents"), contents).unwrap();
+        self.run(&["commit", "-m", contents]);
+        self.run(&["log", "--no-graph", "-r", "@-", "-T", "commit_id"])
+    }
+
+    /// Read every published ref and ID, including any unintended updates.
+    fn remote_refs(&self) -> String {
+        ok(self.git_at(
+            &self.remote,
+            &["for-each-ref", "--format=%(refname) %(objectname)"],
+        ))
+    }
+
+    /// Observe the tracking tip as imported by native JJ, not directly in Git.
+    fn tracked_tip(&self, branch: &str) -> String {
+        let tracked = format!("{branch}@origin");
+        self.run(&["log", "--no-graph", "-r", &tracked, "-T", "commit_id"])
+    }
+}
+
+/// Decode one NUL-terminated push argument vector recorded by the shell fixture.
+fn nul_args(raw: &str) -> Vec<String> {
+    raw.strip_suffix('\0')
+        .unwrap()
+        .split('\0')
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn real_jj_updates_only_the_requested_branch_with_a_matching_lease() {
+    let Some(fixture) = PushFixture::init() else {
+        return;
     };
-    let commit = |contents: &str| {
-        fs::write(checkout.join("contents"), contents).unwrap();
-        run(&["commit", "-m", contents]);
-        run(&["log", "--no-graph", "-r", "@-", "-T", "commit_id"])
-    };
-    let remote_tip = || ok(git_at(&remote, &["rev-parse", REF]));
-    let tracked = format!("{BRANCH}@origin");
-    let tracked_tip = || run(&["log", "--no-graph", "-r", &tracked, "-T", "commit_id"]);
+    let PushFixture {
+        checkout, remote, ..
+    } = &fixture;
+    let git_at = |path: &Path, argv: &[&str]| fixture.git_at(path, argv);
+    let run = |argv: &[&str]| fixture.run(argv);
+    let push = |option: &str, value: &str| fixture.push(&[option, value]).unwrap();
+    let commit = |contents: &str| fixture.commit(contents);
+    let remote_tip = || ok(git_at(remote, &["rev-parse", REF]));
+    let tracked_tip = || fixture.tracked_tip(BRANCH);
+
+    // These local defaults must not expand the effect of the exact push.
+    ok(git_at(checkout, &["config", "push.followTags", "true"]));
+    ok(git_at(
+        checkout,
+        &["config", "remote.origin.mirror", "true"],
+    ));
 
     let first = commit("first");
     ok(git_at(
@@ -352,10 +551,29 @@ fn real_jj_creates_and_fast_forwards_only_the_requested_branch() {
         "second"
     );
 
-    // A changed remote tip invalidates the lease, even if the new tip would
-    // otherwise still be an ancestor of the proposed update.
-    commit("third");
-    run(&["bookmark", "set", BRANCH, "-r", "@-"]);
+    // Edit only the author of the published commit. The replacement shares
+    // its parent and tree but is not a fast-forward from the remote tip.
+    run(&[
+        "metaedit",
+        "--author",
+        "Updated Author <updated@example.test>",
+        "-r",
+        BRANCH,
+    ]);
+    let rewritten = run(&["log", "--no-graph", "-r", BRANCH, "-T", "commit_id"]);
+    assert_ne!(rewritten, second);
+    for suffix in ["^", "^{tree}"] {
+        let resolve = |commit: &str| {
+            ok(git_at(
+                &checkout,
+                &["rev-parse", &format!("{commit}{suffix}")],
+            ))
+        };
+        assert_eq!(resolve(&rewritten), resolve(&second));
+    }
+
+    // JJ still expects the original tip. Reject a changed tip even though
+    // it happens to be the replacement's parent.
     ok(git_at(&remote, &["update-ref", REF, &first, &second]));
     let stale = push("--bookmark", BRANCH);
     assert!(
@@ -383,22 +601,114 @@ fn real_jj_creates_and_fast_forwards_only_the_requested_branch() {
         ok(git_at(&checkout, &["config", "--unset", &key]));
     }
 
-    // A normal JJ push proposes a lease for the current remote tip even when
-    // the local bookmark diverges. The proxy must check ancestry independently.
-    run(&["new", "root()"]);
-    commit("different history");
-    run(&["bookmark", "set", BRANCH, "--allow-backwards", "-r", "@-"]);
-    let divergent = push("--bookmark", BRANCH);
-    assert!(!divergent.status.success());
-    assert!(
-        String::from_utf8_lossy(&divergent.stderr).contains("would not fast-forward"),
-        "{}",
-        String::from_utf8_lossy(&divergent.stderr)
+    ok(push("--bookmark", BRANCH));
+    assert_eq!(remote_tip(), rewritten);
+    assert_eq!(tracked_tip(), rewritten);
+    assert_eq!(
+        ok(git_at(&remote, &["for-each-ref", "--format=%(refname)"])),
+        REF
     );
-    assert_eq!(remote_tip(), second);
-    assert_eq!(tracked_tip(), second);
 
     run(&["bookmark", "delete", BRANCH]);
     assert!(!push("--bookmark", BRANCH).status.success());
-    assert_eq!(remote_tip(), second);
+    assert_eq!(remote_tip(), rewritten);
+}
+
+#[test]
+fn real_jj_pushes_explicit_bookmarks_in_one_leased_batch() {
+    let Some(fixture) = PushFixture::init() else {
+        return;
+    };
+    let assert_refs = |topic: &str, sibling: &str| {
+        assert_eq!(
+            fixture.remote_refs(),
+            format!("{SIBLING_REF} {sibling}\n{REF} {topic}")
+        );
+    };
+    let assert_tracking = |topic: &str, sibling: &str| {
+        assert_eq!(fixture.tracked_tip(BRANCH), topic);
+        assert_eq!(fixture.tracked_tip(SIBLING), sibling);
+    };
+
+    let first = fixture.commit("first");
+    let second = fixture.commit("second");
+    ok(fixture
+        .push(&[
+            "--named",
+            &format!("{BRANCH}={first}"),
+            &format!("--named={SIBLING}={second}"),
+        ])
+        .unwrap());
+    assert_refs(&first, &second);
+    assert_tracking(&first, &second);
+    let argv = fixture.git_push_args();
+    let end = argv.iter().position(|arg| arg == "--").unwrap();
+    assert_eq!(
+        argv[end + 2..].iter().cloned().collect::<BTreeSet<_>>(),
+        [format!("{first}:{REF}"), format!("{second}:{SIBLING_REF}")].into()
+    );
+    assert_eq!(argv[end + 2..].len(), 2);
+
+    let third = fixture.commit("third");
+    fixture.run(&["bookmark", "set", BRANCH, "-r", "@-"]);
+    let selected_bookmarks = ["--bookmark", BRANCH, "--bookmark=dev+preview/sibling"];
+    ok(fixture.push(&selected_bookmarks).unwrap());
+    assert_refs(&third, &second);
+    assert_tracking(&third, &second);
+    let argv = fixture.git_push_args();
+    let end = argv.iter().position(|arg| arg == "--").unwrap();
+    // JJ omitted the already-matching sibling despite it being selected.
+    assert_eq!(argv[end + 1..], ["origin", &format!("{third}:{REF}")]);
+
+    let fourth = fixture.commit("fourth");
+    fixture.run(&["bookmark", "set", BRANCH, "-r", "@-"]);
+    fixture.run(&["bookmark", "set", SIBLING, "-r", "@-"]);
+    ok(fixture.git_at(&fixture.remote, &["update-ref", REF, &first, &third]));
+    let partial = fixture.push(&selected_bookmarks).unwrap();
+    assert!(!partial.status.success(), "JJ must report the stale lease");
+    let argv = fixture.git_push_args();
+    assert!(
+        argv.contains(&format!("--force-with-lease={REF}:{third}")),
+        "missing stale lease in {argv:?}: {}",
+        String::from_utf8_lossy(&partial.stderr)
+    );
+    assert!(argv.contains(&format!("--force-with-lease={SIBLING_REF}:{second}")));
+    assert!(
+        String::from_utf8_lossy(&partial.stderr).contains("stale info"),
+        "{}",
+        String::from_utf8_lossy(&partial.stderr)
+    );
+    assert_refs(&first, &fourth);
+    assert_tracking(&third, &fourth);
+
+    // Restore the tracked tip so the topic update would otherwise succeed.
+    ok(fixture.git_at(&fixture.remote, &["update-ref", REF, &third, &first]));
+    let outside = fixture.push(&["--bookmark", BRANCH, "--named=outside/topic=@-"]);
+    assert!(outside.is_err());
+    assert!(fixture.git_push_args().is_empty());
+    assert_refs(&third, &fourth);
+    assert_tracking(&third, &fourth);
+
+    fixture.run(&["bookmark", "delete", SIBLING]);
+    let deletion = fixture
+        .push(&["--named=dev+preview/creation=@-", "--bookmark", SIBLING])
+        .unwrap();
+    assert!(!deletion.status.success());
+    assert!(
+        String::from_utf8_lossy(&deletion.stderr).contains("Git push cannot delete branches"),
+        "{}",
+        String::from_utf8_lossy(&deletion.stderr)
+    );
+    let argv = fixture.git_push_args();
+    let end = argv.iter().position(|arg| arg == "--").unwrap();
+    assert_eq!(
+        argv[end + 1..],
+        [
+            "origin",
+            &format!("{fourth}:refs/heads/dev+preview/creation"),
+            &format!(":{SIBLING_REF}")
+        ]
+    );
+    assert_refs(&third, &fourth);
+    assert_tracking(&third, &fourth);
 }

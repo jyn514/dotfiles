@@ -1,9 +1,10 @@
 //! The launcher grants a single remote of the active checkout. JJ still
-//! selects the commit and records the push, but its Git subprocess cannot
-//! publish anything except the checked branch update.
+//! selects commits and records push results. Its Git subprocess may publish
+//! only the checked updates to explicitly selected branches.
 use crate::workspaces::Workspace;
 use color_eyre::eyre::{bail, eyre, Result, WrapErr};
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::{
     ffi::{OsStrExt, OsStringExt},
     fs::MetadataExt,
@@ -25,7 +26,7 @@ pub const TOKEN: &str = "/run/secrets/jj-push-token";
 const GIT: &str = "/trusted/bin/git";
 const GITHUB: &str = "https://github.com/";
 const USAGE: &str =
-    "expected jj git push --remote NAME with one --named BRANCH=REV or --bookmark BRANCH";
+    "expected jj git push --remote NAME with explicit --named BRANCH=REV or --bookmark BRANCH selections";
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -72,35 +73,30 @@ impl Grant {
         options: &'a [String],
         authority: &Workspace,
     ) -> Result<Context<'a>> {
-        let (remote, selection) = push_arguments(options)?;
-        let branch = match selection {
-            Selection::Named(named) => {
-                let (branch, rev) = named.split_once('=').ok_or_else(|| eyre!(USAGE))?;
-                if rev.is_empty() || rev.contains('\0') || rev.len() > 65_536 {
-                    bail!("invalid push revision");
-                }
-                branch
-            }
-            Selection::Bookmark(branch) => branch,
-        };
+        let (remote, selections) = push_arguments(options)?;
         if remote != self.remote {
             bail!("push is only allowed to remote {:?}", self.remote);
         }
-        if branch.contains('\0')
-            || branch.len() > 65_536
-            || !branch
-                .strip_prefix(&self.branch_prefix)
-                .is_some_and(|suffix| !suffix.is_empty())
-        {
-            bail!(
-                "push branch must be a Git branch under {:?}",
-                self.branch_prefix
-            );
+        let mut references = BTreeSet::new();
+        for selection in &selections {
+            let branch = selection.branch()?;
+            if branch.contains('\0')
+                || branch.len() > 65_536
+                || !branch
+                    .strip_prefix(&self.branch_prefix)
+                    .is_some_and(|suffix| !suffix.is_empty())
+            {
+                bail!(
+                    "push branch must be a Git branch under {:?}",
+                    self.branch_prefix
+                );
+            }
+            references.insert(format!("refs/heads/{branch}"));
         }
         Ok(Context {
             grant: self,
-            selection,
-            reference: format!("refs/heads/{branch}"),
+            selections,
+            references,
             git_dir: PathBuf::from(&authority.git_dir),
             common_dir: PathBuf::from(&authority.common_dir),
         })
@@ -142,10 +138,35 @@ enum Selection<'a> {
     Bookmark(&'a str),
 }
 
-fn push_arguments(argv: &[String]) -> Result<(&str, Selection<'_>)> {
+impl<'a> Selection<'a> {
+    /// Resolve only the destination name; JJ owns revision resolution.
+    fn branch(&self) -> Result<&'a str> {
+        match *self {
+            Self::Named(named) => {
+                let (branch, rev) = named.split_once('=').ok_or_else(|| eyre!(USAGE))?;
+                if rev.is_empty() || rev.contains('\0') || rev.len() > 65_536 {
+                    bail!("invalid push revision");
+                }
+                Ok(branch)
+            }
+            Self::Bookmark(branch) => Ok(branch),
+        }
+    }
+
+    /// Preserve literal bookmark selection rather than enabling JJ's glob syntax.
+    fn jj_arg(&self) -> String {
+        match self {
+            Self::Named(named) => format!("--named={named}"),
+            Self::Bookmark(branch) => format!("--bookmark=exact:{branch}"),
+        }
+    }
+}
+
+/// Restrict caller selections to explicit branch names and one remote.
+fn push_arguments(argv: &[String]) -> Result<(&str, Vec<Selection<'_>>)> {
     let mut args = argv.iter();
     let mut remote = None;
-    let mut selection = None;
+    let mut selections = Vec::new();
     while let Some(arg) = args.next() {
         let (option, value) = match arg.split_once('=') {
             Some(pair) => pair,
@@ -159,23 +180,23 @@ fn push_arguments(argv: &[String]) -> Result<(&str, Selection<'_>)> {
         }
         match option {
             "--remote" if remote.is_none() => remote = Some(value),
-            "--named" if selection.is_none() => selection = Some(Selection::Named(value)),
-            "--bookmark" if selection.is_none() => selection = Some(Selection::Bookmark(value)),
+            "--named" => selections.push(Selection::Named(value)),
+            "--bookmark" => selections.push(Selection::Bookmark(value)),
             _ => {
                 bail!(USAGE);
             }
         }
     }
-    Ok((
-        remote.ok_or_else(|| eyre!(USAGE))?,
-        selection.ok_or_else(|| eyre!(USAGE))?,
-    ))
+    if selections.is_empty() {
+        bail!(USAGE);
+    }
+    Ok((remote.ok_or_else(|| eyre!(USAGE))?, selections))
 }
 
 pub struct Context<'a> {
     grant: &'a Grant,
-    selection: Selection<'a>,
-    reference: String,
+    selections: Vec<Selection<'a>>,
+    references: BTreeSet<String>,
     git_dir: PathBuf,
     common_dir: PathBuf,
 }
@@ -183,7 +204,7 @@ pub struct Context<'a> {
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct GitContext {
-    reference: String,
+    references: BTreeSet<String>,
     remote: String,
     url: String,
     git_dir: PathBuf,
@@ -201,15 +222,13 @@ impl Context<'_> {
             "--config",
             &format!("git.executable-path={}", serde_json::to_string(executable)?),
         ]);
-        let selection = match self.selection {
-            Selection::Named(named) => format!("--named={named}"),
-            Selection::Bookmark(branch) => format!("--bookmark=exact:{branch}"),
-        };
-        command.args(["git", "push", "--remote", &self.grant.remote, &selection]);
+        command
+            .args(["git", "push", "--remote", &self.grant.remote])
+            .args(self.selections.iter().map(Selection::jj_arg));
         command.env(
             GIT_CONTEXT,
             serde_json::to_string(&GitContext {
-                reference: self.reference.clone(),
+                references: self.references.clone(),
                 remote: self.grant.remote.clone(),
                 url: self.grant.url.clone(),
                 git_dir: self.git_dir.clone(),
@@ -220,10 +239,14 @@ impl Context<'_> {
     }
 }
 
+/// One validated refspec and its exact lease, as produced by JJ.
 #[derive(Debug)]
 struct Update<'a> {
+    reference: &'a str,
     before: Option<&'a str>,
     after: &'a str,
+    lease: &'a str,
+    refspec: &'a str,
 }
 
 fn oid(value: &str) -> bool {
@@ -235,9 +258,9 @@ fn oid(value: &str) -> bool {
 }
 
 impl GitContext {
-    /// Recognize the pinned JJ Git subprocess protocol, including the lease
-    /// containing the exact old tip. No unrecognized Git arguments are forwarded.
-    fn update<'a>(&self, argv: &'a [String]) -> Result<Update<'a>> {
+    /// Recognize the pinned JJ Git subprocess protocol. JJ may omit unchanged
+    /// bookmarks, but each transmitted refspec needs its own exact lease.
+    fn updates<'a>(&self, argv: &'a [String]) -> Result<Vec<Update<'a>>> {
         let [c1, fsmonitor, c2, submodule, git_dir, path, push, porcelain, no_verify, rest @ ..] =
             argv
         else {
@@ -275,30 +298,56 @@ impl GitContext {
         } else {
             rest
         };
-        let [lease, end, remote, refspec] = rest else {
-            bail!("expected one checked Git branch update");
+        let end = rest
+            .iter()
+            .position(|arg| arg == "--")
+            .ok_or_else(|| eyre!("expected checked Git branch updates"))?;
+        let [_, remote, refspecs @ ..] = &rest[end..] else {
+            bail!("expected Git push remote and refspecs");
         };
-        if end != "--" || remote != &self.remote {
+        if remote != &self.remote {
             bail!("unexpected Git push remote");
         }
-        let (leased_ref, before) = lease
-            .strip_prefix("--force-with-lease=")
-            .and_then(|lease| lease.split_once(':'))
-            .ok_or_else(|| eyre!("Jujutsu did not supply a checked Git push lease"))?;
-        let (after, destination) = refspec
-            .split_once(':')
-            .ok_or_else(|| eyre!("invalid Git push refspec"))?;
-        if leased_ref != self.reference
-            || destination != self.reference
-            || !oid(after)
-            || (!before.is_empty() && !oid(before))
-        {
-            bail!("Git push did not select the approved branch and exact commit IDs");
+        if refspecs.is_empty() || end != refspecs.len() {
+            bail!("expected one exact Git push lease per branch update");
         }
-        Ok(Update {
-            before: (!before.is_empty()).then_some(before),
-            after,
-        })
+        let mut leases = BTreeMap::new();
+        for lease in &rest[..end] {
+            let (reference, before) = lease
+                .strip_prefix("--force-with-lease=")
+                .and_then(|lease| lease.split_once(':'))
+                .ok_or_else(|| eyre!("Jujutsu did not supply a checked Git push lease"))?;
+            if !self.references.contains(reference) || (!before.is_empty() && !oid(before)) {
+                bail!("Git push did not select an approved branch and exact commit IDs");
+            }
+            if leases.insert(reference, (lease.as_str(), before)).is_some() {
+                bail!("duplicate Git push lease for {reference:?}");
+            }
+        }
+        refspecs
+            .iter()
+            .map(|refspec| {
+                let (after, reference) = refspec
+                    .split_once(':')
+                    .ok_or_else(|| eyre!("invalid Git push refspec"))?;
+                if after.is_empty() {
+                    bail!("Git push cannot delete branches");
+                }
+                if !oid(after) {
+                    bail!("Git push requires an exact new commit ID");
+                }
+                let (lease, before) = leases
+                    .remove(reference)
+                    .ok_or_else(|| eyre!("Git push ref {reference:?} has no matching lease"))?;
+                Ok(Update {
+                    reference,
+                    before: (!before.is_empty()).then_some(before),
+                    after,
+                    lease,
+                    refspec,
+                })
+            })
+            .collect()
     }
 
     fn verify_remote(&self, git: &Git<'_>) -> Result<()> {
@@ -324,9 +373,10 @@ impl GitContext {
         Ok(())
     }
 
+    /// Validate the entire batch before making one isolated Git push.
     fn publish(
         &self,
-        update: Update<'_>,
+        updates: Vec<Update<'_>>,
         git: &Git<'_>,
         temporary: &Path,
         configure_transport: impl FnOnce(&mut Command),
@@ -352,8 +402,8 @@ impl GitContext {
             ]),
             "could not initialize isolated Git push directory",
         )?;
-        // Only objects, not repo config, hooks, replace refs, shallow history,
-        // or other refs, affect the ancestry check and outbound Git process.
+        // Borrow the checkout's objects without inheriting its config, hooks,
+        // replacement refs, or shallow-history settings.
         let objects = self.common_dir.join("objects");
         let objects = objects
             .to_str()
@@ -368,48 +418,30 @@ impl GitContext {
             command.current_dir(&dir.0);
             command
         };
-        checked(
-            git().args(["check-ref-format", &self.reference]),
-            "invalid Git branch ref",
-        )?;
-        for id in std::iter::once(update.after).chain(update.before) {
-            let output = git().args(["cat-file", "-t", id]).output()?;
-            if !output.status.success() || output.stdout != b"commit\n" {
-                bail!("Git push requires an available commit: {id}");
-            }
-        }
-        if let Some(before) = update.before {
-            let status = git()
-                .args(["merge-base", "--is-ancestor", before, update.after])
-                .status()?;
-            if !status.success() {
-                bail!(
-                    "push would not fast-forward {}; fetch and rebase before pushing",
-                    self.reference
-                );
+        let mut checked_commits = BTreeSet::new();
+        for update in &updates {
+            checked(
+                git().args(["check-ref-format", update.reference]),
+                "invalid Git branch ref",
+            )?;
+            for id in std::iter::once(update.after).chain(update.before) {
+                if checked_commits.insert(id) {
+                    let output = git().args(["cat-file", "-t", id]).output()?;
+                    if !output.status.success() || output.stdout != b"commit\n" {
+                        bail!("Git push requires an available commit: {id}");
+                    }
+                }
             }
         }
 
-        // The lease couples the ancestry check to the update. A missing old
-        // tip authorizes creation only, and a moved old tip fails the lease.
-        let lease = format!(
-            "--force-with-lease={}:{}",
-            self.reference,
-            update.before.unwrap_or("")
-        );
-        let refspec = format!("{}:{}", update.after, self.reference);
+        // Retain every lease byte for byte and let Git decide each update.
         let mut command = git();
         configure_transport(&mut command);
-        command.args([
-            "push",
-            "--porcelain",
-            "--no-verify",
-            "--no-follow-tags",
-            &lease,
-            "--",
-            &self.url,
-            &refspec,
-        ]);
+        command
+            .args(["push", "--porcelain", "--no-verify", "--no-follow-tags"])
+            .args(updates.iter().map(|update| update.lease))
+            .args(["--", &self.url])
+            .args(updates.iter().map(|update| update.refspec));
         // Keep Git's porcelain stdout and stderr intact for JJ's push parser.
         Ok(command.status()?.code().unwrap_or(128))
     }
@@ -470,8 +502,8 @@ pub fn git_subprocess(context: &str, argv: &[String], temporary: &Path) -> Resul
     let context: GitContext =
         serde_json::from_str(context).wrap_err("invalid trusted Git push context")?;
     let path = github_path(&context.url)?;
-    let update = context.update(argv)?;
-    context.publish(update, &Git::trusted(), temporary, |command| {
+    let updates = context.updates(argv)?;
+    context.publish(updates, &Git::trusted(), temporary, |command| {
         command.env(CREDENTIAL_PATH, path);
         command.args([
             "-c",

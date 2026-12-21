@@ -467,7 +467,11 @@ The launcher mounts the existing fetch credential at `/run/secrets/github-token`
 
 The launcher looks for a push policy above the canonical active host checkout, not above the invocation directory or shared JJ backing store.
 The nearest policy outside any checkout or sandbox-writable tree can bind the active root to one approved GitHub HTTPS destination and branch prefix.
-The proxy checks the actual ref update for a single branch under that prefix and allows creation or fast-forward only.
+A push may select multiple branches, but each must be explicitly named and match the approved prefix.
+The proxy checks every actual ref update and rejects the whole batch before handing it to Git for publication if any update violates policy, including branch deletion or tag updates.
+An update may replace published history without an extra flag or setting.
+Git enforces the exact lease supplied by Jujutsu for each ref, rejecting that update when the remote ref does not match the expected value.
+For an authorized batch, the proxy preserves native JJ and Git push results; the remote may accept some updates even if Git rejects another.
 Git push uses the proxy-only credential at `/run/secrets/jj-push-token`; fetch never uses that credential.
 A linked or secondary checkout does not inherit push permission.
 
@@ -545,7 +549,10 @@ Existing accepted sessions without workspace authority reject new joins without 
   mutate their working trees, Jujutsu stores, Git metadata, configuration, or
   credentials.
 - Git fetch uses host-configured remotes and requests cannot change remote configuration.
-  Push without a grant is rejected; with a grant, only creation or fast-forward of an approved branch to the pinned destination is accepted.
+  Push without a grant is rejected; with a grant, one push can create or update multiple explicitly selected branches within the approved prefix at the pinned destination.
+  A batch containing an unauthorized update, branch deletion, or tag update is rejected in full before Git contacts the remote.
+  Git checks the exact lease for each ref, allowing rewrites on matching tips and rejecting stale updates.
+  If Git rejects an authorized update, other updates in the same push can still succeed.
   The agent container never receives the push credential.
 - Supported commands preserve stdout, stderr, and exit status closely enough
   for interactive agent use.
