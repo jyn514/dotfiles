@@ -1,8 +1,10 @@
 """Accepted workspace authority reaches only the JJ service and its live mounts."""
 
+from contextlib import redirect_stderr
 from copy import deepcopy
 import hashlib
 import importlib.util
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -28,7 +30,7 @@ class WorkspaceProxyTest(unittest.TestCase):
         self.root = Path(self.temporary.name)
         self.home = self.root / "home"
         (self.home / "src").mkdir(parents=True)
-        self.environment = mock.patch.dict(os.environ, {"HOME": str(self.home)})
+        self.environment = mock.patch.dict(os.environ, HOME=str(self.home), CODEX_SANDBOX_QUIET_NOTICES="1")
         self.environment.start()
         self.addCleanup(self.environment.stop)
         self.records = [self.record(self.home / "src/project", "/home/codex/src/project"),
@@ -280,7 +282,10 @@ class WorkspaceProxyTest(unittest.TestCase):
             self.assertEqual(summary, helpers.publish_session(self.repo, args.container_repo, state,
                                                               accepted["policy"]))
             self.assertNotIn("dev+one/", (runtime / "session.json").read_text())
-            self.assertEqual(summary, helpers.attach_session(args, None)[3])
+            with mock.patch.dict(os.environ, CODEX_SANDBOX_QUIET_NOTICES=""), \
+                    redirect_stderr(StringIO()) as stderr:
+                self.assertEqual(summary, helpers.attach_session(args, None)[3])
+            self.assertEqual("", stderr.getvalue())
             self.assertNotIn("dev+one/", args.state.read_text())
             self.assertEqual(2, inspect.call_count)
             current.assert_not_called()
@@ -311,7 +316,14 @@ class WorkspaceProxyTest(unittest.TestCase):
                 mock.patch.object(helpers, "stop_state") as stop, \
                 mock.patch.object(helpers, "start_session", return_value={}) as start:
             policy_file.write_text("malformed TOML while a session is running")
-            state, _, reused, summary = helpers.attach_session(args, None)
+            with mock.patch.dict(os.environ, CODEX_SANDBOX_QUIET_NOTICES=""), \
+                    redirect_stderr(StringIO()) as stderr:
+                state, _, reused, summary = helpers.attach_session(args, None)
+            self.assertEqual(
+                "notice: JJ push disabled: the running sandbox has no usable push grant; "
+                "host policy and credential changes apply to a fresh sandbox after all attached sessions exit.\n",
+                stderr.getvalue(),
+            )
             self.assertFalse(reused)
             self.assertIsNone(summary)
             self.assertEqual(metadata["services"]["jj"]["recovery"], state["proxies"][0])

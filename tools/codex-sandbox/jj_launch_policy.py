@@ -117,7 +117,14 @@ def read_fallback() -> str:
         os.close(fd)
 
 
+def notice_push(message: str) -> None:
+    """Explain an expected no-push launch without warning on ordinary opt-out."""
+    if not os.environ.get("CODEX_SANDBOX_QUIET_NOTICES"):
+        print(f"notice: JJ push disabled: {message}", file=sys.stderr)
+
+
 def warn_push(message: str) -> None:
+    """Report why an opted-in checkout could not use its push policy."""
     print(f"warning: JJ push disabled: {message}", file=sys.stderr)
 
 
@@ -219,7 +226,8 @@ class PolicySnapshot:
         try:
             path = boot_credential(runtime, retrieve=lambda: read_1password_token(push.reference))
         except OnePasswordTokenUnavailable:
-            warn_push("could not retrieve the separate token from 1Password")
+            warn_push("policy allows push, but the launcher could not retrieve the separate JJ push token from "
+                      "1Password; check the configured reference and 1Password access.")
             return ProxyLaunch(self.toml)
         if path is None or not STAGED_CREDENTIAL.fullmatch(str(path)):
             raise ValueError("invalid guest staging path for the JJ push token")
@@ -246,6 +254,8 @@ def snapshot_policy(*, home: Path, checkout: Path, config: Path,
         check_command_policy(toml, command_path)
     selected = selected_push(checkout, forbidden=(*writable, command_path))
     if selected is None:
+        notice_push(f"no eligible {POLICY_NAME} above the checkout; to opt in, put a [push] rule in a parent "
+                    "directory outside all checkouts and sandbox-writable trees.")
         return PolicySnapshot(toml)
     push = pin_push(selected, config)
     if push is None:
@@ -256,7 +266,8 @@ def snapshot_policy(*, home: Path, checkout: Path, config: Path,
     reference_path = home / ".config/codex-sandbox/jj-push-token"
     reference = read_host_file(reference_path, forbidden=forbidden, limit=4096, private=True)
     if reference is None:
-        warn_push(f"enabled by policy, but no 1Password token reference at {reference_path}")
+        warn_push("policy allows push, but the separate 1Password token reference file is missing; "
+                  "provision ~/.config/codex-sandbox/jj-push-token.")
         return PolicySnapshot(toml)
     reference = reference.removesuffix("\n")
     if not re.fullmatch(r"op://[^\x00-\x1f\x7f]+", reference):

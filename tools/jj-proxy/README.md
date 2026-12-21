@@ -171,6 +171,8 @@ The launcher checks the GitHub owner and pins the configured HTTPS remote of the
 
 Provision the [separate proxy credential](../codex-sandbox/lima/credentials.md#provision-the-jj-push-credential), then start a fresh sandbox.
 An existing session keeps the policy it was started with.
+Check the host startup output for `JJ push disabled` if push is unavailable. It distinguishes missing policy from a missing or unavailable separate credential.
+When joining a running sandbox without push access, the notice tells you to start a fresh sandbox instead of checking your current host files.
 Pi's **Sandbox workspace** context tells the agent whether JJ push is enabled and, if so, which checkout, remote, and branch prefix it can use.
 An edit to your host policy does not require an image rebuild.
 Run push from the active checkout without `-R`.

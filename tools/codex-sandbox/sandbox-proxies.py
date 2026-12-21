@@ -1307,7 +1307,11 @@ def attach_session(args: SessionRequest, manifest: dict[str, Any],
         with service_timing("proxies", "shared-reuse-validation"):
             state, accepted = accepted_session(args, repo, metadata)
         write_atomic(Path(args.state), json.dumps(state, sort_keys=True))
-        return state, accepted["manifest"], False, accepted["jj-push-summary"]
+        push_summary = accepted["jj-push-summary"]
+        if push_summary is None and "jj" in accepted["manifest"]["commands"]:
+            jj_launch_policy.notice_push("the running sandbox has no usable push grant; host policy and credential "
+                                         "changes apply to a fresh sandbox after all attached sessions exit.")
+        return state, accepted["manifest"], False, push_summary
     manifest = load_accepted_manifest(data=manifest)
     jj_policy = None
     if "jj" in manifest["commands"]:

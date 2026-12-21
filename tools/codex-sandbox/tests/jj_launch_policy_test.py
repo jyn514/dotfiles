@@ -39,9 +39,10 @@ class JjLaunchPolicyTest(unittest.TestCase):
         self.push_file = self.repo.parent / "jj-policy.toml"
         self.reference_file = self.home / ".config/codex-sandbox/jj-push-token"
         self.runtime = mock.Mock(spec=policy.VMRuntime)
-        xdg = mock.patch.dict(os.environ, XDG_CONFIG_HOME=str(self.policy_file.parents[1]))
-        xdg.start()
-        self.addCleanup(xdg.stop)
+        environment = mock.patch.dict(os.environ, XDG_CONFIG_HOME=str(self.policy_file.parents[1]),
+                                      CODEX_SANDBOX_QUIET_NOTICES="1")
+        environment.start()
+        self.addCleanup(environment.stop)
         linux = mock.patch.object(policy.sys, "platform", "linux")
         linux.start()
         self.addCleanup(linux.stop)
@@ -71,6 +72,20 @@ class JjLaunchPolicyTest(unittest.TestCase):
         self.policy_file.write_text(RULE)
         with self.assertRaisesRegex(ValueError, "outside checkout trees"):
             self.snapshot()
+
+    def test_no_eligible_policy_explains_where_to_opt_in(self):
+        self.enable()
+        self.push_file.rename(self.repo / self.push_file.name)
+        with mock.patch.dict(os.environ, CODEX_SANDBOX_QUIET_NOTICES=""), \
+                redirect_stderr(StringIO()) as stderr, mock.patch.object(policy, "boot_credential") as stage:
+            launch = self.snapshot().stage(self.runtime)
+        stage.assert_not_called()
+        self.assertIsNone(launch.push)
+        self.assertEqual(
+            "notice: JJ push disabled: no eligible jj-policy.toml above the checkout; "
+            "to opt in, put a [push] rule in a parent directory outside all checkouts and sandbox-writable trees.\n",
+            stderr.getvalue(),
+        )
 
     def test_fallback_drift_refuses_even_a_no_push_edit(self):
         drifted = self.home / "drifted.toml"
@@ -243,7 +258,11 @@ class JjLaunchPolicyTest(unittest.TestCase):
             launch = self.snapshot().stage(self.runtime)
         stage.assert_not_called()
         self.assertIsNone(launch.push)
-        self.assertIn("enabled by policy, but no 1Password token reference", stderr.getvalue())
+        self.assertEqual(
+            "warning: JJ push disabled: policy allows push, but the separate 1Password token reference file "
+            "is missing; provision ~/.config/codex-sandbox/jj-push-token.\n",
+            stderr.getvalue(),
+        )
         self.assertEqual(["--env", f"JJ_PROXY_POLICY_TOML={COMMANDS}"], launch.docker_args())
 
     def test_plaintext_or_nonprivate_reference_refuses_before_staging(self):
@@ -270,11 +289,16 @@ class JjLaunchPolicyTest(unittest.TestCase):
         read.assert_called_once_with(REFERENCE)
         self.assertEqual(TOKEN_PATH, launch.push.credential)
         self.assertNotIn(REFERENCE, " ".join(launch.docker_args()))
-        with mock.patch.object(policy, "boot_credential", side_effect=policy.OnePasswordTokenUnavailable), \
+        unavailable = policy.OnePasswordTokenUnavailable(f"could not read {REFERENCE}")
+        with mock.patch.object(policy, "boot_credential", side_effect=unavailable), \
                 redirect_stderr(StringIO()) as stderr:
             refused = self.snapshot().stage(self.runtime)
         self.assertIsNone(refused.push)
-        self.assertIn("could not retrieve the separate token", stderr.getvalue())
+        self.assertEqual(
+            "warning: JJ push disabled: policy allows push, but the launcher could not retrieve the separate "
+            "JJ push token from 1Password; check the configured reference and 1Password access.\n",
+            stderr.getvalue(),
+        )
 
 
 if __name__ == "__main__":
