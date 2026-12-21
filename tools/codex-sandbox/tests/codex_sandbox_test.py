@@ -1540,6 +1540,11 @@ class CodexSandboxTest(unittest.TestCase):
                 printf '%s\n' "${FAKE_GIT_ROOT:-$FAKE_REPOSITORY}"
                 exit
             fi
+            if [ "$#" -eq 6 ] && [ "$1" = "--repository" ] && [ "$2" = "$FAKE_REPOSITORY" ] &&
+                [ "$3 $4 $5 $6" = "--ignore-working-copy config get agent.identity" ]; then
+                printf '%s\n' model
+                exit
+            fi
             exit 2
         """)
         write_executable(self.fake_bin / "git", """
@@ -3218,6 +3223,7 @@ class CodexSandboxTest(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         run = self.final_run()
         self.assertIn("--cap-drop=NET_RAW", run)
+        self.assertIn("JJ_AGENT_IDENTITY=model", run)
         self.assertTrue((pi_agent / "sessions").is_dir())
         self.assertEqual(
             [f"type=bind,src={pi_agent / 'sessions'},"
