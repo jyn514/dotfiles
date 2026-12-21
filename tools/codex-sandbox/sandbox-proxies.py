@@ -803,8 +803,8 @@ def publish_main(args: argparse.Namespace) -> int:
 
 
 def publish_session(repo: Path, container_repo: str, state: dict[str, Any],
-                    manifest: dict[str, Any]) -> None:
-    """Validate and atomically publish under the caller's coordination lock."""
+                    manifest: dict[str, Any]) -> dict[str, str] | None:
+    """Publish under the coordination lock and return the validated JJ push summary."""
     runtime = runtime_directory(repo)
     manifest = load_accepted_manifest(data=manifest)
     owner = runtime_identity(OUTER_RUNTIME)
@@ -828,8 +828,10 @@ def publish_session(repo: Path, container_repo: str, state: dict[str, Any],
     zulip = next((proxy for proxy in proxies if proxy.get("name") == "zulip"), None)
     if zulip is not None and zulip.get("helper-image") != launch["helper-image"]:
         raise ConfigError("published Zulip helper differs from accepted owned image")
-    validate_live_proxies(OUTER_RUNTIME, proxies, repository_identity(repo),
-                          commands=manifest["commands"], uid=parameters.get("uid"), gid=parameters.get("gid"))
+    jj_push_summary = validate_live_proxies(
+        OUTER_RUNTIME, proxies, repository_identity(repo),
+        commands=manifest["commands"], uid=parameters.get("uid"), gid=parameters.get("gid"),
+    )
     services = {p["name"]: _service_record(p["name"], p, owner) for p in proxies}
     if state.get("auth") is not None:
         raise ConfigError("retired Codex broker state is cleanup-only; cannot publish")
@@ -851,6 +853,7 @@ def publish_session(repo: Path, container_repo: str, state: dict[str, Any],
     _accepted_schema4(payload, expected_parameters=parameters)
     write_atomic(runtime / "session.json", json.dumps(payload, sort_keys=True))
     os.chmod(runtime / "session.json", 0o600)
+    return jj_push_summary
 
 
 def session_state(metadata):
@@ -1203,7 +1206,7 @@ def accepted_session(args: SessionRequest, repo: Path, metadata: Any, *,
                 raise ConfigError("active session has a stopped proxy")
         elif not containers_running(containers):
             raise ConfigError("active session has a stopped proxy")
-        validate_live_proxies(
+        jj_push_summary = validate_live_proxies(
             OUTER_RUNTIME, proxies, repository_identity(repo), snapshots=snapshots,
             commands=manifest["commands"], uid=args.uid, gid=args.gid,
         )
@@ -1218,7 +1221,7 @@ def accepted_session(args: SessionRequest, repo: Path, metadata: Any, *,
                 check(forwarding["owner"])
     except (ValueError, OSError, subprocess.SubprocessError) as error:
         raise ConfigError(f"active session image or service validation failed: {error}") from error
-    return state, accepted
+    return state, {**accepted, "jj-push-summary": jj_push_summary}
 
 
 def _read_session(path: Path) -> Any:
@@ -1269,7 +1272,7 @@ def attach_main(args: argparse.Namespace) -> int:
     manifest = None if args.shared else load_accepted_manifest(Path(args.manifest))
     source = getattr(args, "images", None)
     images = Path(source) if source and not args.shared else None
-    state, manifest, reused = attach_session(args, manifest, images)
+    _, manifest, reused, _ = attach_session(args, manifest, images)
     write_atomic(Path(args.manifest), json.dumps(manifest, sort_keys=True))
     if reused and getattr(args, "reused", None):
         write_atomic(Path(args.reused), "idle")
@@ -1278,8 +1281,10 @@ def attach_main(args: argparse.Namespace) -> int:
 
 def attach_session(args: SessionRequest, manifest: dict[str, Any],
                    images: dict[str, str] | None = None
-                   ) -> tuple[dict[str, Any], dict[str, Any], bool]:
-    """Attach or start services, returning state, accepted policy and idle reuse.
+                   ) -> tuple[dict[str, Any], dict[str, Any], bool, dict[str, str] | None]:
+    """Attach services and return state, policy, idle reuse and any validated push summary.
+
+    Fresh launches obtain their summary during publication, not here.
 
     The recovery journal is updated before/after effects even on failure. The
     caller must publish before releasing coordination, except for shared or idle
@@ -1302,7 +1307,7 @@ def attach_session(args: SessionRequest, manifest: dict[str, Any],
         with service_timing("proxies", "shared-reuse-validation"):
             state, accepted = accepted_session(args, repo, metadata)
         write_atomic(Path(args.state), json.dumps(state, sort_keys=True))
-        return state, accepted["manifest"], False
+        return state, accepted["manifest"], False, accepted["jj-push-summary"]
     manifest = load_accepted_manifest(data=manifest)
     jj_policy = None
     if "jj" in manifest["commands"]:
@@ -1325,13 +1330,13 @@ def attach_session(args: SessionRequest, manifest: dict[str, Any],
             pass
         else:
             write_atomic(Path(args.state), json.dumps(state, sort_keys=True))
-            return state, manifest, True
+            return state, manifest, True, accepted["jj-push-summary"]
     current_manifest = manifest
     with service_timing("proxies", "cache-reuse-validation"):
         state = cached_session_state(args, repo, metadata, current_manifest)
     if state is not None:
         write_atomic(Path(args.state), json.dumps(state, sort_keys=True))
-        return state, manifest, False
+        return state, manifest, False, None
     previous = recoverable_session_state(metadata)
     if previous is not None:
         old_owner = previous.get("runtime")
@@ -1356,7 +1361,7 @@ def attach_session(args: SessionRequest, manifest: dict[str, Any],
             state = start_session(args, manifest, images)
         else:
             state = start_session(args, manifest, images, jj_policy=jj_policy)
-    return state, manifest, False
+    return state, manifest, False, None
 
 
 def current_jj_policy(args, repo: Path) -> jj_launch_policy.PolicySnapshot:
@@ -2649,11 +2654,12 @@ def stop_main(args: argparse.Namespace) -> int:
 
 
 def validate_live_proxies(owner, proxies, repository, *, snapshots=None, commands=None,
-                          uid=None, gid=None):
+                          uid=None, gid=None) -> dict[str, str] | None:
+    """Validate every live service and return the JJ service's public push summary."""
     # Bound SSH concurrency and join every inspection before publication or
     # failure recovery can change the containers being inspected.
     with ThreadPoolExecutor(max_workers=2) as executor:
-        list(executor.map(
+        results = list(executor.map(
             lambda proxy: validate_live_proxy(
                 owner, proxy, repository,
                 (commands.get(proxy["name"], proxy["name"])
@@ -2661,9 +2667,13 @@ def validate_live_proxies(owner, proxies, repository, *, snapshots=None, command
                 uid=uid, gid=gid,
                 **({'snapshot': snapshots[proxy['container']]} if snapshots is not None else {})), proxies,
         ))
+    return next((summary for summary in results if summary is not None), None)
 
 
-def validate_live_proxy(owner, proxy, repository, command, *, snapshot=None, uid=None, gid=None):
+def validate_live_proxy(owner, proxy, repository, command, *, snapshot=None, uid=None, gid=None
+                        ) -> dict[str, str] | None:
+    """Validate one proxy; only JJ can return a push summary."""
+    jj_push_summary = None
     command_name = proxy["name"] if isinstance(command, dict) else command
     if isinstance(command, dict):
         _validate_proxy_implementation(proxy, command, uid=uid, gid=gid)
@@ -2685,7 +2695,7 @@ def validate_live_proxy(owner, proxy, repository, command, *, snapshot=None, uid
             if network_mode not in (None, parameters["network"]):
                 raise ConfigError("active proxy container network changed")
             if "workspaces" in proxy:
-                validate_workspace_snapshot(proxy, live_snapshot)
+                jj_push_summary = validate_workspace_snapshot(proxy, live_snapshot)
             if proxy["name"] == "zulip":
                 networks = live_snapshot.get("NetworkSettings", {}).get("Networks", {})
                 mounts = [item for item in live_snapshot.get("Mounts", [])
@@ -2774,10 +2784,11 @@ def validate_live_proxy(owner, proxy, repository, command, *, snapshot=None, uid
             **({"dev.codex.service-owner": proxy["service-owner"]}
                if "service-owner" in proxy else {})}):
         raise ConfigError("active proxy container failed command, repository identity, or native image validation")
+    return jj_push_summary
 
 
-def validate_workspace_snapshot(proxy: dict[str, Any], snapshot: dict[str, Any]) -> None:
-    """Check the authority that actually reached the running JJ container."""
+def validate_workspace_snapshot(proxy: dict[str, Any], snapshot: dict[str, Any]) -> dict[str, str] | None:
+    """Check live JJ authority and project only the push fields Pi needs."""
     records = workspace_records(proxy["workspaces"])
     environment = snapshot.get("Config", {}).get("Env", [])
     values = [value.removeprefix("JJ_PROXY_WORKSPACES=") for value in environment
@@ -2815,6 +2826,11 @@ def validate_workspace_snapshot(proxy: dict[str, Any], snapshot: dict[str, Any])
                  target == str(WORK_ROOT) or target.startswith(f"{WORK_ROOT}/")) and
                 target not in expected and target not in work_volumes):
             raise ConfigError(f"unexpected writable JJ workspace mount: {target}")
+    # Linked workspaces have a pointer at .jj/repo and cannot use the grant.
+    root = records[0]
+    if Path(root["jj_repo"]) != Path(root["host_root"]) / ".jj/repo":
+        return None
+    return jj_launch_policy.validated_push_summary(snapshot)
 
 
 def route_main(args: argparse.Namespace) -> int:

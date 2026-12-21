@@ -298,10 +298,24 @@ def valid_record(record) -> bool:
                for key, value in record.items())
 
 
+def _environment_values(snapshot: dict, key: str) -> list[str]:
+    prefix = key + "="
+    return [value.removeprefix(prefix) for value in snapshot.get("Config", {}).get("Env") or []
+            if value.startswith(prefix)]
+
+
+def validated_push_summary(snapshot: dict) -> dict[str, str] | None:
+    """Project a grant after launch_matches has verified the proxy snapshot."""
+    values = _environment_values(snapshot, "JJ_PROXY_PUSH")
+    if not values:
+        return None
+    grant = json.loads(values[0])
+    return {"remote": grant["remote"], "branch_prefix": grant["branch_prefix"]}
+
+
 def launch_matches(record: dict[str, str] | None, snapshot: dict) -> bool:
-    environment = snapshot.get("Config", {}).get("Env") or []
-    policy = [digest(value.split("=", 1)[1]) for value in environment if value.startswith("JJ_PROXY_POLICY_TOML=")]
-    push = [digest(value.split("=", 1)[1]) for value in environment if value.startswith("JJ_PROXY_PUSH=")]
+    policy = [digest(value) for value in _environment_values(snapshot, "JJ_PROXY_POLICY_TOML")]
+    push = [digest(value) for value in _environment_values(snapshot, "JJ_PROXY_PUSH")]
     mounts = [mount for mount in snapshot.get("Mounts", []) if mount.get("Destination") == PUSH_MOUNT]
     if record is None:
         # A live session launched before this authority was added may be joined.

@@ -60,8 +60,10 @@ class CommandProxySessionTest(unittest.TestCase):
                 self.assertIs(accepted, session.join())
             self.assertIs(policy, session.policy)
             self.assertEqual(frozenset({'tic'}), session.capabilities)
-            with mock.patch.object(module, 'attach_session', return_value=(state, policy, False)) as attach:
+            summary = {'remote': 'review', 'branch_prefix': 'work/'}
+            with mock.patch.object(module, 'attach_session', return_value=(state, policy, False, summary)) as attach:
                 session.attach(prefix='prefix', network='network', agent_image='agent', helper_image='helper')
+            self.assertEqual(summary, session.jj_push_summary)
             request, selected, images = attach.call_args.args
             self.assertEqual({'jj': 'jj'}, images)
             self.assertIs(policy, selected)
@@ -89,7 +91,7 @@ class CommandProxySessionTest(unittest.TestCase):
                 seen.append(request.workspaces)
                 self.assertIs(policy, manifest)
                 self.assertEqual({}, images)
-                return {}, manifest, False
+                return {}, manifest, False, None
             module = session._backend
             with mock.patch.object(module, 'join_session', side_effect=join), \
                     mock.patch.object(module, 'attach_session', side_effect=attach), \
@@ -123,13 +125,15 @@ class CommandProxySessionTest(unittest.TestCase):
                     policy, state = {'commands': {}}, {'proxies': []}
                     session._policy = policy
                     calls = []
-                    with mock.patch.object(module, 'attach_session', return_value=(state, policy, reused)), \
-                            mock.patch.object(module, 'publish_session', side_effect=lambda *args: calls.append('publish')) as publish, \
+                    summary = {'remote': 'review', 'branch_prefix': 'work/'}
+                    with mock.patch.object(module, 'attach_session', return_value=(state, policy, reused, None)), \
+                            mock.patch.object(module, 'publish_session', side_effect=lambda *args: calls.append('publish') or summary) as publish, \
                             mock.patch.object(module, 'agent_arguments', side_effect=lambda *args: calls.append('args') or ['--read-only']):
                         session.attach(prefix='prefix', network='network', agent_image='agent', helper_image='helper')
                         session.publish()
                         self.assertEqual(['--read-only'], session.agent_arguments())
                     self.assertEqual(['args'] if shared or reused else ['publish', 'args'], calls)
+                    self.assertEqual(None if shared or reused else summary, session.jj_push_summary)
                     if not shared and not reused:
                         publish.assert_called_once_with(session.repository, '/home/codex/src/repo', state, policy)
                     session._lock.release_coordination.assert_not_called()

@@ -200,20 +200,25 @@ class WorkspaceProxyTest(unittest.TestCase):
         self.assertIn("JJ_PROXY_STARTUP_TIMEOUT_SECS=31", run)
         self.assertGreater(transport.call_args.kwargs["timeout"], 0)
 
-    def test_live_launch_checks_raw_policy_grant_and_read_only_secret_together(self):
+    def push_snapshot(self, proxy):
         policy = helpers.jj_launch_policy
         raw = "[inspect]\nstatus = true\n"
         push = '{"remote":"upstream","url":"https://github.com/acme/demo","branch_prefix":"dev+one/"}'
         credential = (f"/run/user/1000/codex-sandbox-credentials/{'1' * 32}/"
                       f"11111111-2222-4333-8444-555555555555/github-token-{'2' * 32}")
-        proxy = self.proxy()
         proxy["jj-launch"] = policy.ProxyLaunch(raw, policy.PushGrant(push, credential)).record()
         helpers._managed_proxy_record(proxy)
         snapshot = self.snapshot()
         snapshot["Config"]["Env"] += ["JJ_PROXY_POLICY_TOML=" + raw, "JJ_PROXY_PUSH=" + push]
         snapshot["Mounts"].append({"Destination": "/run/secrets/jj-push-token", "Type": "bind",
                                    "Source": credential, "RW": False})
-        helpers.validate_workspace_snapshot(proxy, snapshot)
+        return snapshot
+
+    def test_live_launch_checks_raw_policy_grant_and_read_only_secret_together(self):
+        proxy = self.proxy()
+        snapshot = self.push_snapshot(proxy)
+        self.assertEqual({"remote": "upstream", "branch_prefix": "dev+one/"},
+                         helpers.validate_workspace_snapshot(proxy, snapshot))
         for mutation in ("policy", "push", "duplicate", "source", "writable", "unrecorded"):
             record = deepcopy(proxy)
             live = deepcopy(snapshot)
@@ -229,10 +234,56 @@ class WorkspaceProxyTest(unittest.TestCase):
             elif mutation == "writable":
                 live["Mounts"][-1]["RW"] = True
             else:
-                record["jj-launch"] = policy.ProxyLaunch(raw).record()
+                del record["jj-launch"]["push-sha256"], record["jj-launch"]["credential"]
             with self.subTest(mutation=mutation), self.assertRaisesRegex(
                     helpers.ConfigError, "launch policy or push credential mount changed"):
                 helpers.validate_workspace_snapshot(record, live)
+
+    def test_linked_launch_checkout_does_not_report_push_permission(self):
+        backing = self.root / "linked-backing"
+        pointer = Path(self.records[0]["jj_repo"])
+        pointer.rename(backing)
+        pointer.write_text(str(backing))
+        lock = Path(self.records[0]["lock_file"]).with_name(
+            hashlib.sha256(os.fsencode(backing)).hexdigest() + ".lock")
+        lock.touch()
+        self.records[0].update(jj_repo=str(backing), lock_file=str(lock))
+        proxy = self.proxy()
+        self.assertIsNone(helpers.validate_workspace_snapshot(proxy, self.push_snapshot(proxy)))
+
+    def test_publish_and_join_report_only_the_live_grant(self):
+        metadata = self.metadata()
+        state = helpers.session_state(metadata)
+        accepted = metadata["accepted"]
+        state["accepted"] = {
+            "source-present": accepted["source-present"], "agent-image": accepted["images"]["agent"],
+            "helper-image": accepted["images"]["helper"], "parameters": accepted["image-bound-parameters"],
+            "proxy-images": accepted["images"]["services"], "workspaces": accepted["workspaces"],
+        }
+        proxy = state["proxies"][0]
+        snapshot = self.push_snapshot(proxy)
+        volume = [{"Labels": {"dev.codex.service-owner": proxy["service-owner"]}}]
+        runtime = helpers.runtime_directory(self.repo)
+        args = helpers.SessionRequest(self.repo, "/home/codex/src/project", uid=501, gid=20,
+                                      state=self.root / "attach-state", agent_image="agent",
+                                      shared=True, workspaces=self.records)
+        summary = {"remote": "upstream", "branch_prefix": "dev+one/"}
+        with mock.patch.object(helpers.OUTER_RUNTIME, "verify_builder_image"), \
+                mock.patch.object(helpers.OUTER_RUNTIME, "inspect_image"), \
+                mock.patch.object(helpers.OUTER_RUNTIME, "inspect_container", return_value=snapshot) as inspect, \
+                mock.patch.object(helpers.OUTER_RUNTIME, "container_matches_image", return_value=True), \
+                mock.patch.object(helpers.OUTER_RUNTIME, "run",
+                                  return_value=SimpleNamespace(stdout=json.dumps(volume))), \
+                mock.patch.object(helpers, "containers_running", return_value=True), \
+                mock.patch.object(helpers, "_validate_proxy_implementation"), \
+                mock.patch.object(helpers, "current_jj_policy") as current:
+            self.assertEqual(summary, helpers.publish_session(self.repo, args.container_repo, state,
+                                                              accepted["policy"]))
+            self.assertNotIn("dev+one/", (runtime / "session.json").read_text())
+            self.assertEqual(summary, helpers.attach_session(args, None)[3])
+            self.assertNotIn("dev+one/", args.state.read_text())
+            self.assertEqual(2, inspect.call_count)
+            current.assert_not_called()
 
     def test_join_keeps_published_policy_while_idle_requires_current_content(self):
         runtime = helpers.runtime_directory(self.repo)
@@ -255,20 +306,21 @@ class WorkspaceProxyTest(unittest.TestCase):
         with mock.patch.dict(os.environ, XDG_CONFIG_HOME=str(xdg)), \
                 mock.patch.object(helpers.OUTER_RUNTIME, "verify_builder_image"), \
                 mock.patch.object(helpers, "containers_running", return_value=True), \
-                mock.patch.object(helpers, "validate_live_proxies"), \
+                mock.patch.object(helpers, "validate_live_proxies", return_value=None), \
                 mock.patch.object(helpers, "resolve_images", return_value=images), \
                 mock.patch.object(helpers, "stop_state") as stop, \
                 mock.patch.object(helpers, "start_session", return_value={}) as start:
             policy_file.write_text("malformed TOML while a session is running")
-            state, _, reused = helpers.attach_session(args, None)
+            state, _, reused, summary = helpers.attach_session(args, None)
             self.assertFalse(reused)
+            self.assertIsNone(summary)
             self.assertEqual(metadata["services"]["jj"]["recovery"], state["proxies"][0])
             stop.assert_not_called()
             start.assert_not_called()
 
             args.shared = False
             policy_file.write_text(initial)
-            _, _, reused = helpers.attach_session(args, manifest, images)
+            _, _, reused, _ = helpers.attach_session(args, manifest, images)
             self.assertTrue(reused)
             stop.assert_not_called()
             start.assert_not_called()
@@ -277,7 +329,7 @@ class WorkspaceProxyTest(unittest.TestCase):
             previous = policy_file.stat()
             policy_file.write_text(changed)
             os.utime(policy_file, ns=(previous.st_atime_ns, previous.st_mtime_ns))
-            _, _, reused = helpers.attach_session(args, manifest, images)
+            _, _, reused, _ = helpers.attach_session(args, manifest, images)
             self.assertFalse(reused)
             stop.assert_called_once()
             start.assert_called_once()

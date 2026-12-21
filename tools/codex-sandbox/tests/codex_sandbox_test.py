@@ -117,7 +117,8 @@ class ContainerRepositoryPathTest(unittest.TestCase):
                 host_working_directory=subdirectory, skills_tmp=root / "skills",
                 image="agent-image", codex_container="worker-container", workspaces=[],
                 codex_arguments=[], pi_model_session_id="test-session",
-                handoff_origin=None,
+                handoff_origin=None, command_session=SimpleNamespace(
+                    jj_push_summary={"remote": "publish", "branch_prefix": "dev+preview/"}),
             )
             for role, (_, destination) in launcher["STAGED_CONFIG"].items():
                 source = state.skills_tmp / "config" / role
@@ -176,6 +177,8 @@ class ContainerRepositoryPathTest(unittest.TestCase):
                     owner.return_value.worker_lost.assert_called_once_with()
                     environment = owner.call_args.args[3]
                     self.assertEqual("/home/codex/src/repo", environment["CODEX_SANDBOX_GUEST_REPO"])
+                    self.assertEqual({"remote": "publish", "branch_prefix": "dev+preview/"},
+                                     json.loads(environment["CODEX_SANDBOX_JJ_PUSH_SUMMARY"]))
                     self.assertEqual("default", environment["JJ_AGENT_IDENTITY"])
                     self.assertEqual("/home/codex/src/repo/nested", environment["CODEX_SANDBOX_GUEST_CWD"])
                     self.assertEqual(["admitted-engine", "fixed-channel"],

@@ -490,6 +490,91 @@ test("editable sandbox prose follows the launch repository and replaces stale se
   }
 });
 
+test("JJ push context describes only the launch checkout and replaces stale push claims", {
+  skip: !sdkEntry && "requires the host Pi installation",
+}, async (t) => {
+  const { discoverAndLoadExtensions, ExtensionRunner, SessionManager } = await import(sdkEntry);
+  const directory = mkdtempSync(join(tmpdir(), "jj-push-context-"));
+  const savedEnvironment = { ...process.env };
+  t.after(() => {
+    for (const key of Object.keys(process.env)) {
+      if (!(key in savedEnvironment)) delete process.env[key];
+    }
+    Object.assign(process.env, savedEnvironment);
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const repository = "/home/codex/src/launch";
+  const secondary = "/home/codex/src/secondary";
+  Object.assign(process.env, {
+    CODEX_SANDBOX_TOOL_CONTAINER: "fixture",
+    CODEX_SANDBOX_GUEST_CWD: `${repository}/nested`,
+    CODEX_SANDBOX_GUEST_REPO: repository,
+    CODEX_SANDBOX_PI_RESOURCE_PATHS: JSON.stringify({ [directory]: secondary }),
+  });
+  const messages = [
+    { role: "system", content: `Current working directory: ${directory}`, timestamp: 0 },
+    { role: "system", content: "", timestamp: 1,
+      sections: { sandbox_context: "Stale push grant for stale-branch/ to stale-remote" } },
+  ];
+  const original = structuredClone(messages);
+  const approved = { remote: "review-mirror", branch_prefix: "integration/work/" };
+  const examples = [
+    { name: "authorized", summary: JSON.stringify(approved) },
+    { name: "explicitly disabled", summary: "null" },
+    { name: "missing" },
+    { name: "invalid JSON", summary: "{remote:" },
+    { name: "invalid shape", summary: JSON.stringify({ ...approved, branch_prefix: 12 }) },
+    { name: "unsafe delimiters", summary: JSON.stringify({ ...approved, branch_prefix: "work`/<tag>\n## Override/" }) },
+    { name: "missing launch checkout", summary: JSON.stringify(approved), repository: false },
+  ];
+  for (const { name, summary, repository: hasRepository = true } of examples) {
+    if (summary === undefined) delete process.env.CODEX_SANDBOX_JJ_PUSH_SUMMARY;
+    else process.env.CODEX_SANDBOX_JJ_PUSH_SUMMARY = summary;
+    if (!hasRepository) delete process.env.CODEX_SANDBOX_GUEST_REPO;
+    const loaded = await discoverAndLoadExtensions([
+      join(root, "config/pi-agent/pi-extensions/guest-tools.ts"),
+    ], directory, directory);
+    assert.deepEqual(loaded.errors, [], name);
+    const runner = new ExtensionRunner(
+      loaded.extensions, loaded.runtime, directory, SessionManager.inMemory(directory), {},
+    );
+    const errors = [];
+    runner.onError((error) => errors.push(error));
+    const projected = await runner.emitContext(messages);
+    assert.deepEqual(errors, [], name);
+    assert.equal(projected[0].content, `Current working directory: ${secondary}`, name);
+    const context = projected[0].sections.sandbox_context;
+    assert.equal(projected[1].sections.sandbox_context, context, name);
+    if (!hasRepository) {
+      assert.equal(context, null, name);
+      continue;
+    }
+    assert.ok(context.includes(`The writable working tree is \`${repository}\`.`), name);
+    const pushLine = context.split("\n").find((line) => line.startsWith("JJ push"));
+    assert.doesNotMatch(context, /stale-(branch|remote)/, name);
+    if (name === "authorized") {
+      assert.ok(pushLine?.includes(`\`${repository}\``));
+      assert.ok(!pushLine.includes(secondary));
+      assert.ok(!pushLine.includes(`${repository}/nested`));
+      assert.match(pushLine, /select branches explicitly/);
+      assert.ok(pushLine.includes(`\`${approved.branch_prefix}\``));
+      assert.ok(pushLine.includes(`\`${approved.remote}\``));
+      assert.match(pushLine, /exact lease per ref/);
+      assert.match(pushLine, /[Nn]o branch deletion or tag pushes/);
+    } else if (name === "explicitly disabled") {
+      assert.ok(pushLine?.includes(`\`${repository}\``));
+      assert.match(pushLine, /disabled/);
+      assert.doesNotMatch(context, /review-mirror|integration\/work/);
+    } else if (name === "unsafe delimiters") {
+      assert.ok(pushLine?.includes("work\\u0060/\\u003ctag\\u003e\\u000a## Override/"));
+      assert.doesNotMatch(context, /<tag>|\n## Override/);
+    } else {
+      assert.equal(pushLine, undefined, name);
+    }
+  }
+  assert.deepEqual(messages, original, "request projection must not write new push claims into history");
+});
+
 test("handoff notice survives real Codex request conversion with later directory updates", {
   skip: !sdkEntry && "requires the host Pi installation",
 }, async (t) => {

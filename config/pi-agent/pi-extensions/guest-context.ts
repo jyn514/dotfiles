@@ -17,10 +17,7 @@ export function guestContextProjection(attachment = createGuestAttachment(proces
   if (!attachment) return async (messages: AgentMessage[], _ctx: ExtensionContext) => messages;
   if (!attachment.cwd) throw new Error("guest working directory is unavailable");
   const { repository, resourcePaths } = attachment;
-  const sandboxContext = repository
-    ? readFileSync(new URL("../../agents/sandbox-context.md", import.meta.url), "utf8")
-      .replaceAll("{{repository}}", () => repository).trim()
-    : null;
+  const sandboxContext = renderSandboxContext(repository, process.env.CODEX_SANDBOX_JJ_PUSH_SUMMARY);
   const hostRepository = Object.entries(resourcePaths)
     .find(([, guestPath]) => guestPath === repository)?.[0];
   const instructionFiles = [
@@ -98,4 +95,40 @@ export function guestContextProjection(attachment = createGuestAttachment(proces
       };
     });
   };
+}
+
+/** Keep launch metadata in one Markdown paragraph, even for syntax-like names. */
+function escapePromptLiteral(value: string): string {
+  return value.replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}<>`\\]/gu, (character) =>
+    character.split("").map((unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`).join(""));
+}
+
+/** Project the launcher report; missing or unreadable reports make no push claim. */
+function renderSandboxContext(repository: string | undefined, pushSummary: string | undefined): string | null {
+  if (!repository) return null;
+  const checkout = escapePromptLiteral(repository);
+  const workspace = readFileSync(new URL("../../agents/sandbox-context.md", import.meta.url), "utf8")
+    .replaceAll("{{repository}}", () => checkout).trim();
+  const push = renderJjPushSummary(checkout, pushSummary);
+  return [workspace, push].filter(Boolean).join("\n\n");
+}
+
+/** Describe launch authority without deriving it from the per-request cwd. */
+function renderJjPushSummary(checkout: string, raw: string | undefined): string | undefined {
+  if (raw === undefined) return;
+  let summary: unknown;
+  try {
+    summary = JSON.parse(raw);
+  } catch {
+    return;
+  }
+  if (summary === null) return `JJ push is disabled for the launch checkout \`${checkout}\`.`;
+  if (typeof summary !== "object" || Array.isArray(summary)
+    || !("remote" in summary) || typeof summary.remote !== "string" || !summary.remote.trim()
+    || !("branch_prefix" in summary) || typeof summary.branch_prefix !== "string" || !summary.branch_prefix.trim()) return;
+  const remote = escapePromptLiteral(summary.remote);
+  const prefix = escapePromptLiteral(summary.branch_prefix);
+  return `JJ push from the launch checkout \`${checkout}\` only, to remote \`${remote}\`: `
+    + `select branches explicitly under prefix \`${prefix}\`. `
+    + "Git enforces JJ's exact lease per ref. No branch deletion or tag pushes.";
 }

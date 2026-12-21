@@ -76,6 +76,7 @@ class CommandProxySession:
         self._policy: dict[str, Any] | None = None
         self._images: dict[str, str] | None = None
         self._reused = False
+        self.jj_push_summary: dict[str, str] | None = None
         self._source_present = False
         self._zuliprc: Path | None = None
 
@@ -165,17 +166,18 @@ class CommandProxySession:
         with self._errors():
             if images is not None:
                 self._images = images
-            self._state, self._policy, self._reused = self._backend.attach_session(
+            attached = self._backend.attach_session(
                 self._request(prefix=prefix, network=network, agent_image=agent_image,
                               helper_image=helper_image or None,
                               github_credential=github_credential), self.policy, self._images)
+            self._state, self._policy, self._reused, self.jj_push_summary = attached
 
     def publish(self) -> None:
         """Validate/replace fresh authority before coordination is released."""
         with self._errors():
             if not self.shared and not self._reused:
-                self._backend.publish_session(self.repository, str(self.container_repository),
-                                              self._state, self.policy)
+                self.jj_push_summary = self._backend.publish_session(
+                    self.repository, str(self.container_repository), self._state, self.policy)
 
     def agent_arguments(self) -> list[str]:
         with self._errors():

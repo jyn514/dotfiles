@@ -81,7 +81,7 @@ def attach_session(request, manifest, images):
     record_api("attach", repo=request.repo, zuliprc=request.zuliprc)
     state = fixture_state()
     request.state.write_text(json.dumps(state))
-    return state, manifest, False
+    return state, manifest, False, None
 
 
 def publish_session(repo, container_repo, state, manifest):
