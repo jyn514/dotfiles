@@ -227,6 +227,7 @@ def probe_shared_workspaces(image: str, *, linked: bool = False, cleanup_image: 
                 return relocate_fixture_mounts(arguments, root, daemon_root, guest_volume_names)
 
             authority = module["workspace_environment"](records)
+            command_policy = (ROOT / 'tools/jj-proxy/policy.toml').read_text()
             service_commands = {}
             socket_volumes = {}
             for service in services:
@@ -244,6 +245,7 @@ def probe_shared_workspaces(image: str, *, linked: bool = False, cleanup_image: 
                     "--workdir", "/home/codex/src/project", "--env", "JJ_PROXY_REPO=/home/codex/src/project",
                     "--env", "SANDBOX_PROXY_DIR=/run/sandbox-proxy",
                     "--env", "JJ_PROXY_WORKSPACES=" + authority,
+                    "--env", "JJ_PROXY_POLICY_TOML=" + command_policy,
                     *relocate(mounts),
                     "--mount", f"type=bind,src={daemon_root / 'jj-shim'},dst=/trusted/bin/jj,readonly",
                     "--mount", f"type=bind,src={daemon_root / 'jj-real'},dst=/trusted/bin/jj-real,readonly",

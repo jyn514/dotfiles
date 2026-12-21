@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[3]
 WRAPPED_COMMAND_PROBE = Path(__file__).with_name("wrapped_command_probe.clj")
 RUNTIME_PROBE = Path(__file__).with_name('fixtures') / 'image-runtime.sh'
 IMAGE_PREFIX = 'codex-sandbox'
+JJ_POLICY = ROOT / 'tools/jj-proxy/policy.toml'
 sys.path.insert(0, str(ROOT / 'tools/codex-sandbox'))
 from owned_images import jj_release_args
 from git_runtime_integration import probe_git
@@ -127,6 +128,7 @@ def probe_jj_mounts(image: str) -> None:
                 '--tmpfs', '/run/sandbox-proxy:mode=1777', *relocated,
                 '--env', 'JJ_PROXY_REPO=' + str(container_repo),
                 '--env', 'JJ_PROXY_WORKSPACES=' + launcher['workspace_environment'](records),
+                '--env', 'JJ_PROXY_POLICY_TOML=' + JJ_POLICY.read_text(),
                 '--workdir', str(container_repo), '--entrypoint', '/trusted/bin/sh', image,
                 input=Path(__file__).with_name('fixtures').joinpath('jj-mounted-checkout.sh').read_text(),
             )
@@ -228,6 +230,7 @@ def main() -> None:
                 run, 'docker', 'run', '--rm', '--interactive', '--network', 'none',
                 '--tmpfs', '/tmp:mode=1777', '--tmpfs', '/run/sandbox-proxy:mode=1777',
                 '--tmpfs', '/home/codex/src:mode=1777', '--tmpfs', '/run/jj-locks:mode=1777',
+                '--env', 'JJ_PROXY_POLICY_TOML=' + JJ_POLICY.read_text(),
                 '--entrypoint', '/trusted/bin/sh', jj_image,
                 input=Path(__file__).with_name('fixtures').joinpath('jj-colocated.sh').read_text(),
             )

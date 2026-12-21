@@ -1,0 +1,489 @@
+//! The launcher grants a single remote of the active checkout. JJ still
+//! selects the commit and records the push, but its Git subprocess cannot
+//! publish anything except the checked branch update.
+use crate::workspaces::Workspace;
+use color_eyre::eyre::{bail, eyre, Result, WrapErr};
+use serde::{Deserialize, Serialize};
+use std::os::unix::{
+    ffi::{OsStrExt, OsStringExt},
+    fs::MetadataExt,
+};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::{
+    ffi::{CString, OsString},
+    fs, io,
+};
+
+#[cfg(test)]
+#[path = "push_tests.rs"]
+mod tests;
+
+pub const GIT_CONTEXT: &str = "JJ_PROXY_INTERNAL_PUSH_GIT";
+pub const CREDENTIAL_PATH: &str = "JJ_PROXY_INTERNAL_PUSH_CREDENTIAL_PATH";
+pub const TOKEN: &str = "/run/secrets/jj-push-token";
+const GIT: &str = "/trusted/bin/git";
+const GITHUB: &str = "https://github.com/";
+const USAGE: &str =
+    "expected jj git push --remote NAME with one --named BRANCH=REV or --bookmark BRANCH";
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Grant {
+    remote: String,
+    url: String,
+    branch_prefix: String,
+}
+
+impl Grant {
+    pub fn parse(json: &str) -> Result<Self> {
+        let grant: Self = serde_json::from_str(json).wrap_err("invalid JJ_PROXY_PUSH")?;
+        let start = |s: &str| s.as_bytes().first().is_some_and(u8::is_ascii_alphanumeric);
+        if !start(&grant.remote) || !grant.remote.bytes().all(name_byte) {
+            bail!("invalid push remote name");
+        }
+        github_path(&grant.url)?;
+        if !grant.branch_prefix.ends_with('/') || grant.branch_prefix.contains('\0') {
+            bail!("invalid push branch prefix; expected a Git branch namespace ending in '/'");
+        }
+        Ok(grant)
+    }
+
+    pub fn verify_namespace(&self) -> Result<()> {
+        self.check_namespace(&Git::trusted())
+    }
+
+    fn check_namespace(&self, git: &Git<'_>) -> Result<()> {
+        let output = git
+            .command()
+            .args([
+                "check-ref-format",
+                &format!("refs/heads/{}probe", self.branch_prefix),
+            ])
+            .output()?;
+        if !output.status.success() {
+            bail!("invalid push branch namespace");
+        }
+        Ok(())
+    }
+
+    pub fn prepare<'a>(
+        &'a self,
+        options: &'a [String],
+        authority: &Workspace,
+    ) -> Result<Context<'a>> {
+        let (remote, selection) = push_arguments(options)?;
+        let branch = match selection {
+            Selection::Named(named) => {
+                let (branch, rev) = named.split_once('=').ok_or_else(|| eyre!(USAGE))?;
+                if rev.is_empty() || rev.contains('\0') || rev.len() > 65_536 {
+                    bail!("invalid push revision");
+                }
+                branch
+            }
+            Selection::Bookmark(branch) => branch,
+        };
+        if remote != self.remote {
+            bail!("push is only allowed to remote {:?}", self.remote);
+        }
+        if branch.contains('\0')
+            || branch.len() > 65_536
+            || !branch
+                .strip_prefix(&self.branch_prefix)
+                .is_some_and(|suffix| !suffix.is_empty())
+        {
+            bail!(
+                "push branch must be a Git branch under {:?}",
+                self.branch_prefix
+            );
+        }
+        Ok(Context {
+            grant: self,
+            selection,
+            reference: format!("refs/heads/{branch}"),
+            git_dir: PathBuf::from(&authority.git_dir),
+            common_dir: PathBuf::from(&authority.common_dir),
+        })
+    }
+}
+
+fn name_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_')
+}
+
+/// Return the exact path Git's credential protocol sends, omitting one trailing slash.
+fn github_path(url: &str) -> Result<&str> {
+    let path = url
+        .strip_prefix(GITHUB)
+        .ok_or_else(|| eyre!("push URL must use https://github.com/"))?;
+    let path = path.strip_suffix('/').unwrap_or(path);
+    let (owner, repo) = path
+        .split_once('/')
+        .ok_or_else(|| eyre!("push URL must name one GitHub repository"))?;
+    let repo = repo.strip_suffix(".git").unwrap_or(repo);
+    if !owner
+        .as_bytes()
+        .first()
+        .is_some_and(u8::is_ascii_alphanumeric)
+        || !owner
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        || matches!(repo, "" | "." | "..")
+        || !repo.bytes().all(name_byte)
+    {
+        bail!("push URL must name one GitHub repository without URL options");
+    }
+    Ok(path)
+}
+
+#[derive(Clone, Copy)]
+enum Selection<'a> {
+    Named(&'a str),
+    Bookmark(&'a str),
+}
+
+fn push_arguments(argv: &[String]) -> Result<(&str, Selection<'_>)> {
+    let mut args = argv.iter();
+    let mut remote = None;
+    let mut selection = None;
+    while let Some(arg) = args.next() {
+        let (option, value) = match arg.split_once('=') {
+            Some(pair) => pair,
+            None => (
+                arg.as_str(),
+                args.next().ok_or_else(|| eyre!(USAGE))?.as_str(),
+            ),
+        };
+        if value.is_empty() {
+            bail!(USAGE);
+        }
+        match option {
+            "--remote" if remote.is_none() => remote = Some(value),
+            "--named" if selection.is_none() => selection = Some(Selection::Named(value)),
+            "--bookmark" if selection.is_none() => selection = Some(Selection::Bookmark(value)),
+            _ => {
+                bail!(USAGE);
+            }
+        }
+    }
+    Ok((
+        remote.ok_or_else(|| eyre!(USAGE))?,
+        selection.ok_or_else(|| eyre!(USAGE))?,
+    ))
+}
+
+pub struct Context<'a> {
+    grant: &'a Grant,
+    selection: Selection<'a>,
+    reference: String,
+    git_dir: PathBuf,
+    common_dir: PathBuf,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct GitContext {
+    reference: String,
+    remote: String,
+    url: String,
+    git_dir: PathBuf,
+    common_dir: PathBuf,
+}
+
+impl Context<'_> {
+    pub fn configure(&self, command: &mut Command, executable: &Path) -> Result<()> {
+        // JJ validates the revset, checks the commit, and imports the result.
+        // Only its pinned, checked Git subprocess can use the push credential.
+        let executable = executable
+            .to_str()
+            .ok_or_else(|| eyre!("invalid trusted Git wrapper path"))?;
+        command.args([
+            "--config",
+            &format!("git.executable-path={}", serde_json::to_string(executable)?),
+        ]);
+        let selection = match self.selection {
+            Selection::Named(named) => format!("--named={named}"),
+            Selection::Bookmark(branch) => format!("--bookmark=exact:{branch}"),
+        };
+        command.args(["git", "push", "--remote", &self.grant.remote, &selection]);
+        command.env(
+            GIT_CONTEXT,
+            serde_json::to_string(&GitContext {
+                reference: self.reference.clone(),
+                remote: self.grant.remote.clone(),
+                url: self.grant.url.clone(),
+                git_dir: self.git_dir.clone(),
+                common_dir: self.common_dir.clone(),
+            })?,
+        );
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+struct Update<'a> {
+    before: Option<&'a str>,
+    after: &'a str,
+}
+
+fn oid(value: &str) -> bool {
+    value.len() == 40
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        && value.bytes().any(|b| b != b'0')
+}
+
+impl GitContext {
+    /// Recognize the pinned JJ Git subprocess protocol, including the lease
+    /// containing the exact old tip. No unrecognized Git arguments are forwarded.
+    fn update<'a>(&self, argv: &'a [String]) -> Result<Update<'a>> {
+        let [c1, fsmonitor, c2, submodule, git_dir, path, push, porcelain, no_verify, rest @ ..] =
+            argv
+        else {
+            bail!("unexpected Git invocation from Jujutsu");
+        };
+        if [
+            c1.as_str(),
+            fsmonitor,
+            c2,
+            submodule,
+            git_dir,
+            push,
+            porcelain,
+            no_verify,
+        ] != [
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "submodule.recurse=false",
+            "--git-dir",
+            "push",
+            "--porcelain",
+            "--no-verify",
+        ] {
+            bail!("unexpected Git invocation from Jujutsu");
+        }
+        let actual = fs::metadata(path).wrap_err("cannot verify Jujutsu's push repository")?;
+        let expected =
+            fs::metadata(&self.git_dir).wrap_err("cannot verify the startup push repository")?;
+        if (actual.dev(), actual.ino()) != (expected.dev(), expected.ino()) {
+            bail!("Jujutsu selected a different Git repository for push");
+        }
+        let rest = if rest.first().is_some_and(|arg| arg == "--progress") {
+            &rest[1..]
+        } else {
+            rest
+        };
+        let [lease, end, remote, refspec] = rest else {
+            bail!("expected one checked Git branch update");
+        };
+        if end != "--" || remote != &self.remote {
+            bail!("unexpected Git push remote");
+        }
+        let (leased_ref, before) = lease
+            .strip_prefix("--force-with-lease=")
+            .and_then(|lease| lease.split_once(':'))
+            .ok_or_else(|| eyre!("Jujutsu did not supply a checked Git push lease"))?;
+        let (after, destination) = refspec
+            .split_once(':')
+            .ok_or_else(|| eyre!("invalid Git push refspec"))?;
+        if leased_ref != self.reference
+            || destination != self.reference
+            || !oid(after)
+            || (!before.is_empty() && !oid(before))
+        {
+            bail!("Git push did not select the approved branch and exact commit IDs");
+        }
+        Ok(Update {
+            before: (!before.is_empty()).then_some(before),
+            after,
+        })
+    }
+
+    fn verify_remote(&self, git: &Git<'_>) -> Result<()> {
+        let expected = format!("{}\n", self.url);
+        for flags in [&["--all"][..], &["--push", "--all"][..]] {
+            let output = git
+                .command()
+                .arg("--git-dir")
+                .arg(&self.git_dir)
+                .args(["remote", "get-url"])
+                .args(flags)
+                .arg("--")
+                .arg(&self.remote)
+                .output()?;
+            if !output.status.success() || output.stdout != expected.as_bytes() {
+                bail!(
+                    "remote {:?} must have exactly the approved fetch and push URL {:?}",
+                    self.remote,
+                    self.url
+                );
+            }
+        }
+        Ok(())
+    }
+
+    fn publish(
+        &self,
+        update: Update<'_>,
+        git: &Git<'_>,
+        temporary: &Path,
+        configure_transport: impl FnOnce(&mut Command),
+    ) -> Result<i32> {
+        self.verify_remote(git)?;
+        let dir = Scratch::create(temporary)?;
+        let checked = |command: &mut Command, reason: &str| -> Result<()> {
+            let output = command.output()?;
+            if !output.status.success() {
+                bail!(
+                    "{reason}: {}",
+                    String::from_utf8_lossy(&output.stderr).trim()
+                );
+            }
+            Ok(())
+        };
+        checked(
+            git.command().current_dir(&dir.0).args([
+                "init",
+                "--bare",
+                "--template=",
+                "--object-format=sha1",
+            ]),
+            "could not initialize isolated Git push directory",
+        )?;
+        // Only objects, not repo config, hooks, replace refs, shallow history,
+        // or other refs, affect the ancestry check and outbound Git process.
+        let objects = self.common_dir.join("objects");
+        let objects = objects
+            .to_str()
+            .filter(|s| !s.contains('\n'))
+            .ok_or_else(|| eyre!("invalid Git objects path"))?;
+        fs::write(
+            dir.0.join("objects/info/alternates"),
+            format!("{objects}\n"),
+        )?;
+        let git = || {
+            let mut command = git.command();
+            command.current_dir(&dir.0);
+            command
+        };
+        checked(
+            git().args(["check-ref-format", &self.reference]),
+            "invalid Git branch ref",
+        )?;
+        for id in std::iter::once(update.after).chain(update.before) {
+            let output = git().args(["cat-file", "-t", id]).output()?;
+            if !output.status.success() || output.stdout != b"commit\n" {
+                bail!("Git push requires an available commit: {id}");
+            }
+        }
+        if let Some(before) = update.before {
+            let status = git()
+                .args(["merge-base", "--is-ancestor", before, update.after])
+                .status()?;
+            if !status.success() {
+                bail!(
+                    "push would not fast-forward {}; fetch and rebase before pushing",
+                    self.reference
+                );
+            }
+        }
+
+        // The lease couples the ancestry check to the update. A missing old
+        // tip authorizes creation only, and a moved old tip fails the lease.
+        let lease = format!(
+            "--force-with-lease={}:{}",
+            self.reference,
+            update.before.unwrap_or("")
+        );
+        let refspec = format!("{}:{}", update.after, self.reference);
+        let mut command = git();
+        configure_transport(&mut command);
+        command.args([
+            "push",
+            "--porcelain",
+            "--no-verify",
+            "--no-follow-tags",
+            &lease,
+            "--",
+            &self.url,
+            &refspec,
+        ]);
+        // Keep Git's porcelain stdout and stderr intact for JJ's push parser.
+        Ok(command.status()?.code().unwrap_or(128))
+    }
+}
+
+struct Scratch(PathBuf);
+impl Scratch {
+    fn create(parent: &Path) -> Result<Self> {
+        let prefix = parent.join("git-push.XXXXXX");
+        let mut template = CString::new(prefix.as_os_str().as_bytes())?.into_bytes_with_nul();
+        // SAFETY: mkdtemp rewrites only the six trailing template bytes of the
+        // initialized, writable, NUL-terminated buffer and creates mode 0700.
+        if unsafe { nix::libc::mkdtemp(template.as_mut_ptr().cast()) }.is_null() {
+            return Err(io::Error::last_os_error())
+                .wrap_err("could not create isolated Git directory");
+        }
+        template.pop();
+        Ok(Self(OsString::from_vec(template).into()))
+    }
+}
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+struct Git<'a> {
+    executable: &'a Path,
+    path: &'a str,
+}
+impl Git<'_> {
+    fn trusted() -> Git<'static> {
+        Git {
+            executable: Path::new(GIT),
+            path: "/trusted/bin",
+        }
+    }
+
+    fn command(&self) -> Command {
+        let mut command = Command::new(self.executable);
+        command
+            .env_clear()
+            .envs([
+                ("PATH", self.path),
+                ("HOME", "/nonexistent"),
+                ("GIT_CONFIG_NOSYSTEM", "1"),
+                ("GIT_CONFIG_GLOBAL", "/dev/null"),
+                ("GIT_TERMINAL_PROMPT", "0"),
+                ("GIT_NO_REPLACE_OBJECTS", "1"),
+                ("LC_ALL", "C"),
+            ])
+            .stdin(Stdio::null());
+        command
+    }
+}
+
+pub fn git_subprocess(context: &str, argv: &[String], temporary: &Path) -> Result<i32> {
+    let context: GitContext =
+        serde_json::from_str(context).wrap_err("invalid trusted Git push context")?;
+    let path = github_path(&context.url)?;
+    let update = context.update(argv)?;
+    context.publish(update, &Git::trusted(), temporary, |command| {
+        command.env(CREDENTIAL_PATH, path);
+        command.args([
+            "-c",
+            "protocol.allow=never",
+            "-c",
+            "protocol.https.allow=always",
+            "-c",
+            "http.followRedirects=false",
+            "-c",
+            "credential.useHttpPath=true",
+            "-c",
+            "credential.helper=!/trusted/bin/jj-proxy github-push-credential",
+        ]);
+    })
+}

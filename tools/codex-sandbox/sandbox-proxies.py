@@ -47,6 +47,7 @@ from authenticated_egress import EgressPairPlan, egress_pair_topology, start_egr
 from source_view import check_mount_destinations, source_mounts
 from workspace_layout import jj_repository_path, workspace_work_volume, workspace_work_root, SOURCE_ROOT, WORK_ROOT
 from work_storage import volume_admission, cleanup_work_storage
+import jj_launch_policy
 
 OUTER_RUNTIME = ContainerRuntime()
 REPOSITORY_METADATA: tuple[Path, tuple[Path, Path]] | None = None
@@ -1303,6 +1304,10 @@ def attach_session(args: SessionRequest, manifest: dict[str, Any],
         write_atomic(Path(args.state), json.dumps(state, sort_keys=True))
         return state, accepted["manifest"], False
     manifest = load_accepted_manifest(data=manifest)
+    jj_policy = None
+    if "jj" in manifest["commands"]:
+        args._workspace_records = requested_workspaces(args)
+        jj_policy = current_jj_policy(args, repo)
     if (isinstance(metadata, dict) and metadata.get("version") == 4
             and hasattr(args, "uid") and hasattr(args, "gid") and images is not None):
         try:
@@ -1313,7 +1318,8 @@ def attach_session(args: SessionRequest, manifest: dict[str, Any],
                 if (serializable_manifest(current_manifest) !=
                         serializable_manifest(accepted["manifest"]) or
                         getattr(args, "source_present", False) != accepted["source-present"] or
-                        current_images != accepted["images"]["proxies"]):
+                        current_images != accepted["images"]["proxies"] or
+                        not matches_idle_jj_policy(jj_policy, state["proxies"])):
                     raise ConfigError("idle proxy policy, source, or selected images changed")
         except ConfigError:
             pass
@@ -1346,8 +1352,34 @@ def attach_session(args: SessionRequest, manifest: dict[str, Any],
             stop_state(previous)
     metadata_path.unlink(missing_ok=True)
     with service_timing("proxies", "command-start"):
-        state = start_session(args, manifest, images)
+        if jj_policy is None:
+            state = start_session(args, manifest, images)
+        else:
+            state = start_session(args, manifest, images, jj_policy=jj_policy)
     return state, manifest, False
+
+
+def current_jj_policy(args, repo: Path) -> jj_launch_policy.PolicySnapshot:
+    records = requested_workspaces(args)
+    if records is None:
+        raise ConfigError("trusted JJ startup requires explicit workspace authority")
+    writable = tuple(Path(record[key]) for record in records
+                     for key in ("host_root", "git_dir", "common_dir", "jj_repo"))
+    return jj_launch_policy.snapshot_policy(
+        home=Path.home(), checkout=repo, config=Path(records[0]["common_dir"]) / "config",
+        writable=writable, runtime=OUTER_RUNTIME)
+
+
+def matches_idle_jj_policy(policy: jj_launch_policy.PolicySnapshot | None,
+                           proxies: list[dict[str, Any]]) -> bool:
+    if policy is None:
+        return True
+    # Do not reuse push credentials across idle lifetimes. With a matching
+    # grant on this launch, get a fresh credential even if policy is unchanged.
+    if policy.push is not None:
+        return False
+    jj = next(proxy for proxy in proxies if proxy["name"] == "jj")
+    return jj.get("jj-launch") == {"policy-sha256": jj_launch_policy.digest(policy.toml)}
 
 
 def resolve_images(repo: Path, manifest: dict[str, Any], prepared=None) -> dict[str, str]:
@@ -1657,11 +1689,12 @@ def start_one_proxy(
     state: dict[str, Any], state_lock: threading.Lock, name: str, command: dict[str, Any],
     *, owners: OwnerSet | None = None, cancelled: threading.Event | None = None,
     handles: list[Any] | None = None,
+    jj_launch: jj_launch_policy.ProxyLaunch | None = None,
 ) -> dict[str, str]:
     service_owner = uuid.uuid4().hex
     workspaces = requested_workspaces(args) if name == "jj" else None
-    if name == "jj" and workspaces is None:
-        raise ConfigError("trusted JJ startup requires explicit workspace authority")
+    if name == "jj" and (workspaces is None or jj_launch is None):
+        raise ConfigError("trusted JJ startup requires explicit workspace and policy authority")
     container_uid, container_gid = proxy_container_identity(name, os.getuid(), os.getgid())
     selected_network = args.network if command["network"] else "none"
     zulip_network = f"{args.prefix}-zulip-application" if name == "zulip" else None
@@ -1721,6 +1754,7 @@ def start_one_proxy(
     }
     if workspaces is not None:
         proxy["workspaces"] = workspaces
+        proxy["jj-launch"] = jj_launch.record()
         proxy["workspace-source-view"] = str(runtime_directory(repo) / ("jj-source-view-" + service_owner))
         proxy["resource-status"]["source-view"] = "intended"
     if isinstance(OUTER_RUNTIME, VMRuntime):
@@ -1816,7 +1850,8 @@ def start_one_proxy(
         if name == "jj":
             docker_args += ["--env", f"JJ_PROXY_REPO={container_repo}",
                             "--env", "JJ_PROXY_WORKSPACES=" + workspace_environment(workspaces),
-                            "--env", f"JJ_PROXY_STARTUP_TIMEOUT_SECS={JJ_STARTUP_TIMEOUT_SECONDS}"]
+                            "--env", f"JJ_PROXY_STARTUP_TIMEOUT_SECS={JJ_STARTUP_TIMEOUT_SECONDS}",
+                            *jj_launch.docker_args()]
             credential = getattr(args, "github_credential", None)
             if isinstance(OUTER_RUNTIME, VMRuntime) and credential is not None:
                 docker_args += [
@@ -1919,13 +1954,18 @@ def start_main(args: argparse.Namespace) -> int:
 
 
 def start_session(args: SessionRequest, manifest: dict[str, Any],
-                  images: dict[str, str] | None = None) -> dict[str, Any]:
+                  images: dict[str, str] | None = None, *,
+                  jj_policy: jj_launch_policy.PolicySnapshot | None = None) -> dict[str, Any]:
     repo = Path(args.repo).resolve()
     manifest = load_accepted_manifest(data=manifest)
     args._workspace_records = requested_workspaces(args)
     if args._workspace_records is not None and "jj" not in manifest["commands"]:
         raise ConfigError("workspace authority requires the trusted JJ service")
     images = resolve_images(repo, manifest, images)
+    jj_launch = None
+    if "jj" in manifest["commands"]:
+        with service_timing("jj", "launch-policy"):
+            jj_launch = (jj_policy or current_jj_policy(args, repo)).stage(OUTER_RUNTIME)
     state: dict[str, Any] = {"proxies": [], "runtime": runtime_identity(OUTER_RUNTIME)}
     if getattr(args, "agent_image", None) is not None:
         state["accepted"] = {
@@ -1949,6 +1989,7 @@ def start_session(args: SessionRequest, manifest: dict[str, Any],
         executor.submit(
             start_one_proxy, args, repo, identity, images, state, state_lock, name, command,
             owners=owners, cancelled=cancelled, handles=handles,
+            jj_launch=jj_launch if name == "jj" else None,
         )
         for name, command in manifest["commands"].items()
     ]
@@ -2066,7 +2107,7 @@ _MANAGED_PROXY_OPTIONAL = {
     "endpoint", "caddy-container", "helper-container", "socket-volume", "pair-token",
     "caddy-image-chain", "configuration", "helper-image", "helper-implementation",
     "pair-implementation", "credential-identity", "credential-source", "networks",
-    "workspaces", "workspace-source-view",
+    "workspaces", "workspace-source-view", "jj-launch",
 }
 
 
@@ -2132,6 +2173,9 @@ def _managed_proxy_record(proxy: Any, *, recovery: bool = False) -> dict[str, An
                 re.fullmatch(r"[0-9a-f]{64}", source_view.parent.name) is None or
                 source_view.parent.parent != base or "source-view" not in statuses):
             raise ConfigError("workspace source-view recovery path is invalid")
+    if "jj-launch" in proxy and (proxy["name"] != "jj" or "workspaces" not in proxy or
+                                 not jj_launch_policy.valid_record(proxy["jj-launch"])):
+        raise invalid("jj-launch")
     if proxy.get("volume-owner", owner) != owner:
         raise ConfigError(f"managed proxy volume owner changed: proxy {label}, field volume-owner")
     forwarding = proxy.get("forwarding")
@@ -2630,6 +2674,8 @@ def validate_live_proxy(owner, proxy, repository, command, *, snapshot=None, uid
         live_snapshot = snapshot
         if live_snapshot is None and hasattr(owner, "inspect_container"):
             live_snapshot = owner.inspect_container(proxy["container"])
+        if "jj-launch" in proxy and not isinstance(live_snapshot, dict):
+            raise ConfigError("cannot verify active JJ launch policy")
         if isinstance(live_snapshot, dict):
             configured_user = live_snapshot.get("Config", {}).get("User")
             expected_user = f"{parameters['uid']}:{parameters['gid']}"
@@ -2740,6 +2786,8 @@ def validate_workspace_snapshot(proxy: dict[str, Any], snapshot: dict[str, Any])
               if value.startswith("JJ_PROXY_REPO=")]
     if values != [workspace_environment(records)] or active != [records[0]["guest_root"]]:
         raise ConfigError("active JJ workspace environment changed")
+    if not jj_launch_policy.launch_matches(proxy.get("jj-launch"), snapshot):
+        raise ConfigError("active JJ launch policy or push credential mount changed")
     mounts = snapshot.get("Mounts", [])
     expected: dict[str, str] = {}
     work_volumes: dict[str, str] = {}

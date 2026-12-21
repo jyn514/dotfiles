@@ -16,6 +16,10 @@ struct PolicyFile {
     global: GlobalPolicy,
     inspect: BTreeMap<String, RuleSpec>,
     mutate: BTreeMap<String, RuleSpec>,
+    // This table cannot authorize push. Only the separate launcher grant
+    // can enable the restricted push path.
+    #[serde(default, rename = "when")]
+    _when: toml::Table,
 }
 
 #[derive(Deserialize)]
@@ -117,7 +121,7 @@ impl Policy {
         evaluate_command(self, argv, inspect)
     }
 
-    fn parse(text: &str) -> Result<Self> {
+    pub fn parse(text: &str) -> Result<Self> {
         let file: PolicyFile = toml::from_str(text)?;
         Ok(Self {
             global: file.global,
@@ -222,6 +226,11 @@ fn evaluate(policy: &Policy, argv: &[String], inspect: bool) -> Result<Decision>
 
 fn evaluate_command(policy: &Policy, argv: &[String], inspect: bool) -> Result<Decision> {
     let (command, operation_selected) = operation_command(argv)?;
+    if matches!(command.as_slice(), [git, subcmd, ..] if git == "git" && (subcmd == "push" || subcmd.starts_with('-'))) {
+        // A broad `git` rule must not let global options between `git` and
+        // `push` route an unchecked push through the generic executor.
+        bail!("git push requires the proxy's restricted push path; name Git subcommands before options");
+    }
     let inspect = inspect || operation_selected;
     let rule = policy.rule_for(&command, inspect)?;
     Ok(Decision {
@@ -424,6 +433,19 @@ mod tests {
         ] {
             assert!(Policy::parse(&invalid).is_err(), "accepted invalid policy: {invalid}");
         }
+    }
+
+    #[test]
+    fn conditional_host_policy_does_not_authorize_unchecked_push() {
+        let text = COMPACT_POLICY.replace("[mutate]", "[mutate]\ngit = {}");
+        let conditional = format!("{text}\n[when.\"checkout-under:~/src/acme\".push]\nremote = \"origin\"\ngithub_owner = \"acme\"\nbranch_prefix = \"jyn/\"\n");
+        let policy = Policy::parse(&conditional).unwrap();
+        assert!(policy.validate(&["git", "fetch"].map(str::to_owned)).is_ok());
+        for command in [vec!["git", "push"], vec!["git", "--quiet", "push"],
+            vec!["git", "--at-operation=@-", "push"]] {
+            assert!(policy.validate(&command.into_iter().map(str::to_owned).collect::<Vec<_>>()).is_err());
+        }
+        assert!(Policy::parse(&format!("{}\n[unknown]\n", COMPACT_POLICY)).is_err());
     }
 
     #[test]

@@ -74,11 +74,9 @@ The inner `docker` command exposed to Codex must continue to target only the
 isolated agent Podman service. Codex must never receive the outer daemon socket,
 because control of that daemon would allow it to replace the read-only mounts.
 
-The Codex container receives no write-capable credentials for protected Git
-remotes. Rejecting push in the metadata proxy cannot stop a standalone Git
-client from reading the protected metadata and speaking the push protocol
-directly. Any GitHub token or other repository credential mounted into Codex
-must therefore be read-only. If a stronger prohibition against pushing to
+The Codex container receives no credential with contents-write access for protected Git remotes.
+A standalone Git client can read the protected metadata and speak the push protocol without the proxy.
+The credential for approved pushes must therefore stay in the trusted proxy. If a stronger prohibition against pushing to
 arbitrary third-party remotes is required, enforce it at the egress gateway by
 allowing fetch protocols and rejecting Git receive-pack, SSH Git, and provider
 API mutations; a command wrapper is not enforcement against container root.
@@ -409,7 +407,7 @@ surfaces:
   when it resolves to a workspace of an authorized backing repository or an inspection workspace
   beneath `/home/codex/src` or `/work`;
 - arbitrary diff, merge, editor, pager, signing, or conflict-resolution tools;
-- `git init`, `git push`, and commands that redirect storage; and
+- `git init`, unapproved `git push`, and commands that redirect storage; and
 - irreversible recovery deletion such as operation abandonment or garbage
   collection.
 
@@ -417,16 +415,12 @@ Maintain an allowlist of top-level commands rather than a denylist. Initially
 include common working-copy and history operations: `status`, `diff`, `log`,
 `show`, `interdiff`, `commit`, `describe`, `new`, `split`, `squash`, `rebase`,
 `restore`, `abandon`, `duplicate`, `edit`, `next`, `prev`, `undo`, constrained
-bookmark commands, workspace commands, and constrained Git fetch commands. The proxy does not expose
-Git push; publishing to protected remotes remains a host-side operation outside
-the agent container.
+bookmark commands, workspace commands, and constrained Git fetch commands.
+Push is a separate capability, disabled by default.
 
-The image packages the trusted, checked-in `policy.toml` at `/trusted/policy.toml`.
-The server loads and validates it once before opening the readiness socket,
-then passes the parsed policy to request validation. `Policy::load` accepts a
-trusted caller-selected path; request data and environment variables cannot
-override the production path. Tests load the checked-in file through
-`CARGO_MANIFEST_DIR`, without a host `/trusted` directory. `inspect` grants
+The launcher reads the host-owned command policy at startup and supplies its snapshot to the proxy.
+The server validates the policy before opening the readiness socket, then passes it to request validation.
+Request data cannot replace the snapshot. `inspect` grants
 inspection permissions; mutation mode inherits them and adds `mutate` rules.
 A command value of `true` or an empty table permits its prefix; an optional,
 nonempty `subcmds` list in a table limits it to those prefixes. A value of `false`
@@ -439,8 +433,8 @@ A mutation rule takes precedence over an inherited inspection rule.
 Within each section, the longest matching prefix selects the rule's metadata.
 The evaluator in `src/policy.rs` returns the unchanged arguments,
 read-only classification, and author-update hook; execution consumes this
-decision rather than repeating command-name checks. Policy edits require
-rebuilding the image, but do not require recompiling the proxy binary.
+decision rather than repeating command-name checks.
+Edits to the host policy apply to new sessions without rebuilding the image.
 
 The current compatibility-preserving policy rejects known privilege-crossing
 options and recognizes approved command paths, while leaving ordinary option
@@ -451,8 +445,7 @@ tests.
 
 Disable command aliases so validation applies to the command Jujutsu actually
 executes. Alias spellings such as `jj push`, `jj p`, `jj g push`, and `jj
-publish` are therefore rejected rather than expanded; only the exact
-constrained `jj git fetch` path is accepted.
+publish` are therefore rejected rather than expanded; fetch and push use the exact `jj git` command path.
 
 Reject arbitrary `--tool`, `--editor`, interactive diff or merge, signing, and
 similar executable-selecting options even though the repository is mounted
@@ -470,9 +463,13 @@ Git fetch accepts any pre-existing configured remote.
 Jujutsu resolves remote selections and uses its normal defaults when none are supplied.
 The proxy does not maintain a remote-name allowlist or validate remote URLs or transports.
 Requests cannot add remotes, change remote URLs, or override configuration to select helpers, hooks, or SSH commands.
-Git push is never accepted.
-The launcher mounts its staged GitHub token read-only at `/run/secrets/github-token`.
-The scrubbed Git environment selects the proxy's fixed credential helper only for `https://github.com`; the helper answers Git's `get` operation and reads no other credential source.
+The launcher mounts the existing fetch credential at `/run/secrets/github-token`.
+
+The launcher looks for a push policy above the canonical active host checkout, not above the invocation directory or shared JJ backing store.
+The nearest policy outside any checkout or sandbox-writable tree can bind the active root to one approved GitHub HTTPS destination and branch prefix.
+The proxy checks the actual ref update for a single branch under that prefix and allows creation or fast-forward only.
+Git push uses the proxy-only credential at `/run/secrets/jj-push-token`; fetch never uses that credential.
+A linked or secondary checkout does not inherit push permission.
 
 Pinning the Jujutsu version makes the accepted grammar stable; upgrading
 Jujutsu requires reviewing new commands and options before changing the pin.
@@ -547,8 +544,9 @@ Existing accepted sessions without workspace authority reject new joins without 
 - Inspection requests can read only repositories under `/home/codex/src` or `/work` and cannot
   mutate their working trees, Jujutsu stores, Git metadata, configuration, or
   credentials.
-- Git fetch uses host-configured remotes, requests cannot change remote configuration,
-  every Git push request is rejected, and the Codex container has no write-capable credentials for protected remotes.
+- Git fetch uses host-configured remotes and requests cannot change remote configuration.
+  Push without a grant is rejected; with a grant, only creation or fast-forward of an approved branch to the pinned destination is accepted.
+  The agent container never receives the push credential.
 - Supported commands preserve stdout, stderr, and exit status closely enough
   for interactive agent use.
 - Pi calls retain their invoking model under overlap. Missing or malformed guest

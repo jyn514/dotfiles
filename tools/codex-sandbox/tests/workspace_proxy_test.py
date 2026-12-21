@@ -192,12 +192,136 @@ class WorkspaceProxyTest(unittest.TestCase):
                 mock.patch.object(helpers.time, "sleep"), \
                 mock.patch.object(helpers, "JJ_STARTUP_TIMEOUT_SECONDS", 31):
             proxy = helpers.start_one_proxy(args, self.repo, "repository", {"jj": "sha256:" + "0" * 64},
-                                             {"proxies": []}, __import__("threading").Lock(), "jj", command)
+                                             {"proxies": []}, __import__("threading").Lock(), "jj", command,
+                                             jj_launch=helpers.jj_launch_policy.ProxyLaunch("[inspect]\nlog = true\n"))
         self.assertEqual("ready", proxy["lifecycle-state"])
         self.assertEqual(2, transport.call_count)
         run = next(call.args for call in docker.call_args_list if call.args[0] == "run")
         self.assertIn("JJ_PROXY_STARTUP_TIMEOUT_SECS=31", run)
         self.assertGreater(transport.call_args.kwargs["timeout"], 0)
+
+    def test_live_launch_checks_raw_policy_grant_and_read_only_secret_together(self):
+        policy = helpers.jj_launch_policy
+        raw = "[inspect]\nstatus = true\n"
+        push = '{"remote":"upstream","url":"https://github.com/acme/demo","branch_prefix":"dev+one/"}'
+        credential = (f"/run/user/1000/codex-sandbox-credentials/{'1' * 32}/"
+                      f"11111111-2222-4333-8444-555555555555/github-token-{'2' * 32}")
+        proxy = self.proxy()
+        proxy["jj-launch"] = policy.ProxyLaunch(raw, policy.PushGrant(push, credential)).record()
+        helpers._managed_proxy_record(proxy)
+        snapshot = self.snapshot()
+        snapshot["Config"]["Env"] += ["JJ_PROXY_POLICY_TOML=" + raw, "JJ_PROXY_PUSH=" + push]
+        snapshot["Mounts"].append({"Destination": "/run/secrets/jj-push-token", "Type": "bind",
+                                   "Source": credential, "RW": False})
+        helpers.validate_workspace_snapshot(proxy, snapshot)
+        for mutation in ("policy", "push", "duplicate", "source", "writable", "unrecorded"):
+            record = deepcopy(proxy)
+            live = deepcopy(snapshot)
+            env = live["Config"]["Env"]
+            if mutation == "policy":
+                env[-2] += "# edited"
+            elif mutation == "push":
+                env[-1] = env[-1].replace("dev+one/", "other/")
+            elif mutation == "duplicate":
+                env.append(env[-1])
+            elif mutation == "source":
+                live["Mounts"][-1]["Source"] += "-different"
+            elif mutation == "writable":
+                live["Mounts"][-1]["RW"] = True
+            else:
+                record["jj-launch"] = policy.ProxyLaunch(raw).record()
+            with self.subTest(mutation=mutation), self.assertRaisesRegex(
+                    helpers.ConfigError, "launch policy or push credential mount changed"):
+                helpers.validate_workspace_snapshot(record, live)
+
+    def test_join_keeps_published_policy_while_idle_requires_current_content(self):
+        runtime = helpers.runtime_directory(self.repo)
+        record = runtime / "session.json"
+        xdg = self.home / "config"
+        policy_file = xdg / "codex-sandbox/jj-policy.toml"
+        policy_file.parent.mkdir(parents=True)
+        initial = "# initial\n[inspect]\nstatus = true\n"
+        changed = "# changed\n[inspect]\nstatus = true\n"
+        metadata = self.metadata()
+        metadata["services"]["jj"]["recovery"]["jj-launch"] = (
+            helpers.jj_launch_policy.ProxyLaunch(initial).record())
+        record.write_text(json.dumps(metadata))
+        record.chmod(0o600)
+        manifest = metadata["accepted"]["policy"]
+        images = metadata["accepted"]["images"]["services"]
+        args = helpers.SessionRequest(self.repo, "/home/codex/src/project", uid=501, gid=20,
+                                      state=self.root / "attach-state", agent_image="agent", shared=True,
+                                      source_present=True, workspaces=self.records)
+        with mock.patch.dict(os.environ, XDG_CONFIG_HOME=str(xdg)), \
+                mock.patch.object(helpers.OUTER_RUNTIME, "verify_builder_image"), \
+                mock.patch.object(helpers, "containers_running", return_value=True), \
+                mock.patch.object(helpers, "validate_live_proxies"), \
+                mock.patch.object(helpers, "resolve_images", return_value=images), \
+                mock.patch.object(helpers, "stop_state") as stop, \
+                mock.patch.object(helpers, "start_session", return_value={}) as start:
+            policy_file.write_text("malformed TOML while a session is running")
+            state, _, reused = helpers.attach_session(args, None)
+            self.assertFalse(reused)
+            self.assertEqual(metadata["services"]["jj"]["recovery"], state["proxies"][0])
+            stop.assert_not_called()
+            start.assert_not_called()
+
+            args.shared = False
+            policy_file.write_text(initial)
+            _, _, reused = helpers.attach_session(args, manifest, images)
+            self.assertTrue(reused)
+            stop.assert_not_called()
+            start.assert_not_called()
+
+            # Same length and restored mtime are insufficient for reuse.
+            previous = policy_file.stat()
+            policy_file.write_text(changed)
+            os.utime(policy_file, ns=(previous.st_atime_ns, previous.st_mtime_ns))
+            _, _, reused = helpers.attach_session(args, manifest, images)
+            self.assertFalse(reused)
+            stop.assert_called_once()
+            start.assert_called_once()
+            self.assertEqual(changed, start.call_args.kwargs["jj_policy"].toml)
+
+    def test_push_is_selected_for_active_workspace_only_and_pins_its_git_config(self):
+        xdg = self.home / "config"
+        reference = self.home / ".config/codex-sandbox/jj-push-token"
+        reference.parent.mkdir(parents=True)
+        reference.write_text("op://Fixture Vault/item/token\n")
+        reference.chmod(0o600)
+        policy = helpers.jj_launch_policy
+        runtime = mock.Mock(spec=policy.VMRuntime)
+
+        rule = '[push]\nremote = "publish"\ngithub_owner = "acme"\nbranch_prefix = "dev/"\n'
+        # Put the secondary checkout's policy on a separate ancestor chain.
+        secondary = self.root / "secondary"
+        secondary.mkdir()
+        records = [self.records[0], self.record(secondary / "dotfiles", "/home/codex/src/dotfiles-2")]
+        args = helpers.SessionRequest(self.repo, "/home/codex/src/project", workspaces=records)
+
+        for record, repo_name in zip(records, ("active", "secondary")):
+            subprocess.run(["git", "config", "--file", str(Path(record["common_dir"]) / "config"),
+                            "remote.publish.url", f"https://github.com/acme/{repo_name}"], check=True)
+        (secondary / "jj-policy.toml").write_text(rule)
+        with mock.patch.dict(os.environ, XDG_CONFIG_HOME=str(xdg)), \
+                mock.patch.object(helpers, "OUTER_RUNTIME", runtime), \
+                mock.patch.object(policy.sys, "platform", "linux"):
+            self.assertIsNone(helpers.current_jj_policy(args, self.repo).push)
+            (self.repo.parent / "jj-policy.toml").write_text(rule)
+            grant = helpers.current_jj_policy(args, self.repo).push
+            self.assertEqual("https://github.com/acme/active", json.loads(grant.json)["url"])
+
+    def test_idle_push_always_refreshes_even_when_policy_text_matches(self):
+        policy = helpers.jj_launch_policy
+        raw = "[inspect]\nstatus = true\n"
+        plain = policy.PolicySnapshot(raw)
+        wants_push = policy.PolicySnapshot(raw, policy.PushRequest("{}", "op://fixture/a/b"))
+        ungranted = {"name": "jj", "jj-launch": policy.ProxyLaunch(raw).record()}
+        granted = {"name": "jj", "jj-launch": policy.ProxyLaunch(raw, policy.PushGrant("{}", "path")).record()}
+        self.assertTrue(helpers.matches_idle_jj_policy(plain, [ungranted]))
+        self.assertFalse(helpers.matches_idle_jj_policy(wants_push, [ungranted]))
+        self.assertFalse(helpers.matches_idle_jj_policy(plain, [granted]))
+        self.assertFalse(helpers.matches_idle_jj_policy(wants_push, [granted]))
 
     def test_scaffold_cleanup_preserves_persistent_request_locks(self):
         proxy = self.proxy()

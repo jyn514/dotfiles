@@ -1,0 +1,315 @@
+"""Resolve host-owned JJ policy and the startup authority for one active checkout."""
+
+from contextlib import ExitStack
+from dataclasses import dataclass, field
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import tomllib
+
+from sandbox_credentials import OnePasswordTokenUnavailable, boot_credential, read_1password_token
+from sandbox_runtime import VMRuntime
+
+
+DOTFILES = Path(__file__).resolve().parents[2]
+FALLBACK = DOTFILES / "tools/jj-proxy/policy.toml"
+# Dotfiles can itself be the writable checkout. Only trust the reviewed,
+# no-push default at this path, not whatever that checkout currently contains.
+FALLBACK_DIGEST = "d92971cfd82d5acf8a3aacaaf55389bc4de313d893b9eed97f2189e0b29bbb24"
+PUSH_MOUNT = "/run/secrets/jj-push-token"
+DIGEST = re.compile(r"[0-9a-f]{64}")
+STAGED_CREDENTIAL = re.compile(
+    r"/run/user/[0-9]+/codex-sandbox-credentials/[0-9a-f]{32}/"
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/github-token-[0-9a-f]{32}")
+FILE_FLAGS = os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK
+# The raw TOML travels as one environment assignment in the runtime argv.
+POLICY_LIMIT = 64 * 1024
+POLICY_NAME = "jj-policy.toml"
+
+
+class IneligiblePolicyPath(ValueError):
+    """The file is inside a checkout or another sandbox-writable tree."""
+
+
+def digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def read_text(fd: int, path: Path, limit: int) -> str:
+    with os.fdopen(os.dup(fd), "rb") as stream:
+        data = stream.read(limit + 1)
+    if len(data) > limit or b"\x00" in data:
+        raise ValueError(f"invalid size or NUL in JJ configuration: {path}")
+    try:
+        return data.decode("utf-8")
+    except UnicodeError:
+        raise ValueError(f"invalid UTF-8 in JJ configuration: {path}") from None
+
+
+def read_host_file(path: Path, *, forbidden: tuple[Path, ...], limit: int,
+                   private: bool = False) -> str | None:
+    """Return None only for absence. Walk by directory descriptor without following links."""
+    if path.anchor != "/" or ".." in path.parts:
+        raise ValueError(f"JJ configuration path must be absolute and contain no '..': {path}")
+    # Absence never grants anything. A path probe allows the default when an
+    # optional file is absent even under an otherwise unsuitable config tree.
+    # Only the descriptor walk below can accept content.
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return None
+    if any(path.is_relative_to(root.resolve()) for root in forbidden):
+        raise IneligiblePolicyPath(f"JJ configuration must be outside sandbox-writable trees: {path}")
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | os.O_NOFOLLOW
+    uid = os.getuid()
+    with ExitStack() as stack:
+        parent = os.open("/", flags)
+        stack.callback(os.close, parent)
+        for index, component in enumerate(path.parts[:-1]):
+            if index != 0:
+                try:
+                    current = os.open(component, flags, dir_fd=parent)
+                except FileNotFoundError:
+                    return None
+                stack.callback(os.close, current)
+                parent = current
+            status = os.fstat(parent)
+            # A root-owned sticky parent (e.g. /tmp) still protects its uid-
+            # owned children from replacement by unrelated users.
+            sticky = status.st_uid == 0 and bool(status.st_mode & stat.S_ISVTX)
+            if status.st_uid not in (0, uid) or (status.st_mode & 0o022 and not sticky):
+                raise ValueError(f"unsafe directory ownership or permissions for JJ configuration: {path}")
+            # Check all ancestor checkouts, not just the two mounted by this
+            # session: a different session may be able to write another checkout.
+            for marker in (".git", ".jj"):
+                try:
+                    os.stat(marker, dir_fd=parent, follow_symlinks=False)
+                except FileNotFoundError:
+                    continue
+                raise IneligiblePolicyPath(f"JJ configuration must be outside checkout trees: {path}")
+        try:
+            fd = os.open(path.name, FILE_FLAGS, dir_fd=parent)
+        except FileNotFoundError:
+            return None
+        stack.callback(os.close, fd)
+        status = os.fstat(fd)
+        if (not stat.S_ISREG(status.st_mode) or status.st_uid != uid or status.st_nlink != 1 or
+                status.st_mode & 0o022 or (private and stat.S_IMODE(status.st_mode) != 0o600)):
+            raise ValueError(f"unsafe file ownership, permissions, or type for JJ configuration: {path}")
+        return read_text(fd, path, limit)
+
+
+def read_fallback() -> str:
+    fd = os.open(FALLBACK, FILE_FLAGS)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError(f"default JJ policy is not a regular file: {FALLBACK}")
+        text = read_text(fd, FALLBACK, POLICY_LIMIT)
+        if digest(text) != FALLBACK_DIGEST:
+            raise ValueError(f"default JJ policy does not match the reviewed template: {FALLBACK}")
+        return text
+    finally:
+        os.close(fd)
+
+
+def warn_push(message: str) -> None:
+    print(f"warning: JJ push disabled: {message}", file=sys.stderr)
+
+
+def run_git(*arguments: str) -> subprocess.CompletedProcess:
+    # Use explicit local config, never path discovery, includes, an injected
+    # Git environment, or stderr that could disclose a URL containing userinfo.
+    return subprocess.run(["git", *arguments], capture_output=True, timeout=5, check=False,
+                          env={"PATH": os.defpath, "GIT_CONFIG_NOSYSTEM": "1", "LC_ALL": "C"}, cwd="/")
+
+
+def config_values(config: Path, key: str) -> list[str]:
+    result = run_git("config", "--file", str(config), "--no-includes", "--null", "--get-all", key)
+    if result.returncode == 1 and not result.stdout and not result.stderr:
+        return []
+    if result.returncode or not result.stdout.endswith(b"\x00"):
+        raise ValueError("could not read local Git remote configuration for JJ push")
+    return result.stdout[:-1].decode("utf-8", errors="replace").split("\x00")
+
+
+def parse_policy(text: str, path: Path) -> dict:
+    try:
+        return tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        raise ValueError(f"invalid TOML in JJ policy: {path}") from None
+
+
+def check_command_policy(text: str, path: Path) -> None:
+    """Reject grants in the global file rather than silently dropping them."""
+    policy = parse_policy(text, path)
+    rules = policy.get("when", {})
+    if not isinstance(rules, dict) or not all(isinstance(entry, dict) for entry in rules.values()):
+        raise ValueError(f"JJ policy 'when' and its entries must be tables: {path}")
+    if "push" in policy or any("push" in entry for entry in rules.values()):
+        raise ValueError(f"JJ push rules no longer belong in {path}; move each rule to a top-level [push] "
+                         f"table in {POLICY_NAME} in a parent directory of the checkout, outside any checkout")
+
+
+def selected_push(checkout: Path, *, forbidden: tuple[Path, ...]) -> dict[str, str] | None:
+    """Use the nearest host policy outside a checkout, never one inside the active checkout."""
+    for directory in checkout.parents:
+        path = directory / POLICY_NAME
+        try:
+            text = read_host_file(path, forbidden=forbidden, limit=POLICY_LIMIT)
+        except IneligiblePolicyPath:
+            continue
+        if text is not None:
+            return parse_push_policy(text, path)
+    return None
+
+
+def parse_push_policy(text: str, path: Path) -> dict[str, str]:
+    """Require a dedicated push file, not a second source of command rules."""
+    policy = parse_policy(text, path)
+    push = policy.get("push")
+    if (set(policy) != {"push"} or not isinstance(push, dict) or
+            set(push) != {"remote", "github_owner", "branch_prefix"} or
+            not all(isinstance(value, str) for value in push.values()) or
+            not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", push["remote"]) or
+            not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", push["github_owner"]) or
+            not push["branch_prefix"].endswith("/") or "\x00" in push["branch_prefix"]):
+        raise ValueError(f"JJ push policy must contain only [push] with a valid remote, github_owner, "
+                         f"and branch_prefix: {path}")
+    return push
+
+
+def pin_push(rule: dict[str, str], config: Path) -> str | None:
+    remote = rule["remote"]
+    prefix = rule["branch_prefix"]
+    if run_git("check-ref-format", f"refs/heads/{prefix}probe").returncode:
+        raise ValueError("invalid branch prefix in JJ push rule")
+    urls = config_values(config, f"remote.{remote}.url")
+    push_urls = config_values(config, f"remote.{remote}.pushurl")
+    if len(urls) != 1 or push_urls not in ([], urls):
+        warn_push(f"remote {remote} must have one configured URL and no different push URL")
+        return None
+    match = re.fullmatch(r"https://github\.com/([A-Za-z0-9][A-Za-z0-9-]*)/([A-Za-z0-9_.-]+)/?", urls[0])
+    if (match is None or match[1].lower() != rule["github_owner"].lower() or
+            match[2].removesuffix(".git") in {"", ".", ".."}):
+        warn_push(f"remote {remote} is not an allowed HTTPS GitHub repository")
+        return None
+    return json.dumps({"remote": remote, "url": urls[0], "branch_prefix": prefix}, separators=(",", ":"))
+
+
+@dataclass(frozen=True)
+class PushRequest:
+    json: str
+    reference: str = field(repr=False)
+
+
+@dataclass(frozen=True)
+class PolicySnapshot:
+    toml: str
+    push: PushRequest | None = None
+
+    def stage(self, runtime) -> "ProxyLaunch":
+        push = self.push
+        if push is None:
+            return ProxyLaunch(self.toml)
+        try:
+            path = boot_credential(runtime, retrieve=lambda: read_1password_token(push.reference))
+        except OnePasswordTokenUnavailable:
+            warn_push("could not retrieve the separate token from 1Password")
+            return ProxyLaunch(self.toml)
+        if path is None or not STAGED_CREDENTIAL.fullmatch(str(path)):
+            raise ValueError("invalid guest staging path for the JJ push token")
+        return ProxyLaunch(self.toml, PushGrant(push.json, str(path)))
+
+
+def snapshot_policy(*, home: Path, checkout: Path, config: Path,
+                    writable: tuple[Path, ...], runtime) -> PolicySnapshot:
+    checkout = checkout.resolve(strict=True)
+    home = home.resolve(strict=True)
+    writable = (home / ".agents/skills", home / ".pi/agent/sessions", home / ".pi/agent/npm",
+                home / ".pi/agent/git", DOTFILES, checkout, *writable)
+    # The source tree outside checkout overlays is read-only. Allow push
+    # policies there, but keep global command policy and token files outside it.
+    forbidden = (home / "src", *writable)
+    xdg = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
+    if not xdg.is_absolute():
+        xdg = home / ".config"
+    command_path = xdg / "codex-sandbox" / POLICY_NAME
+    toml = read_host_file(command_path, forbidden=forbidden, limit=POLICY_LIMIT)
+    if toml is None:
+        toml = read_fallback()
+    else:
+        check_command_policy(toml, command_path)
+    selected = selected_push(checkout, forbidden=(*writable, command_path))
+    if selected is None:
+        return PolicySnapshot(toml)
+    push = pin_push(selected, config)
+    if push is None:
+        return PolicySnapshot(toml)
+    if sys.platform != "linux" or not isinstance(runtime, VMRuntime):
+        warn_push("the separate token requires a Linux host with VM credential staging")
+        return PolicySnapshot(toml)
+    reference_path = home / ".config/codex-sandbox/jj-push-token"
+    reference = read_host_file(reference_path, forbidden=forbidden, limit=4096, private=True)
+    if reference is None:
+        warn_push(f"enabled by policy, but no 1Password token reference at {reference_path}")
+        return PolicySnapshot(toml)
+    reference = reference.removesuffix("\n")
+    if not re.fullmatch(r"op://[^\x00-\x1f\x7f]+", reference):
+        raise ValueError(f"JJ push token file must contain one op:// reference: {reference_path}")
+    return PolicySnapshot(toml, PushRequest(push, reference))
+
+
+@dataclass(frozen=True)
+class PushGrant:
+    json: str
+    credential: str
+
+
+@dataclass(frozen=True)
+class ProxyLaunch:
+    toml: str
+    push: PushGrant | None = None
+
+    def record(self) -> dict[str, str]:
+        result = {"policy-sha256": digest(self.toml)}
+        if self.push is not None:
+            result.update({"push-sha256": digest(self.push.json), "credential": self.push.credential})
+        return result
+
+    def docker_args(self) -> list[str]:
+        arguments = ["--env", f"JJ_PROXY_POLICY_TOML={self.toml}"]
+        if self.push is not None:
+            arguments += ["--env", f"JJ_PROXY_PUSH={self.push.json}",
+                          "--mount", f"type=bind,src={self.push.credential},dst={PUSH_MOUNT},readonly"]
+        return arguments
+
+
+def valid_record(record) -> bool:
+    if not isinstance(record, dict) or set(record) not in (
+            {"policy-sha256"}, {"policy-sha256", "push-sha256", "credential"}):
+        return False
+    return all(isinstance(value, str) and
+               (STAGED_CREDENTIAL if key == "credential" else DIGEST).fullmatch(value)
+               for key, value in record.items())
+
+
+def launch_matches(record: dict[str, str] | None, snapshot: dict) -> bool:
+    environment = snapshot.get("Config", {}).get("Env") or []
+    policy = [digest(value.split("=", 1)[1]) for value in environment if value.startswith("JJ_PROXY_POLICY_TOML=")]
+    push = [digest(value.split("=", 1)[1]) for value in environment if value.startswith("JJ_PROXY_PUSH=")]
+    mounts = [mount for mount in snapshot.get("Mounts", []) if mount.get("Destination") == PUSH_MOUNT]
+    if record is None:
+        # A live session launched before this authority was added may be joined.
+        return not (policy or push or mounts)
+    if policy != [record["policy-sha256"]]:
+        return False
+    if "push-sha256" not in record:
+        return not (push or mounts)
+    return (push == [record["push-sha256"]] and len(mounts) == 1 and
+            mounts[0].get("Type") == "bind" and mounts[0].get("Source") == record["credential"] and
+            mounts[0].get("RW") is False)

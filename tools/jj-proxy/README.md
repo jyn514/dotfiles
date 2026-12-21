@@ -89,8 +89,8 @@ jj -R /tmp/replay commit -m 'Record local work'
 
 The image installs `config/jj.toml` as native global configuration. The router reads its array aliases as data, so `init` and `clone` use the same definitions as native JJ. Native tools and their configuration remain guest-only; this configuration is not the trusted proxy's `jj.toml`.
 
-For protected repositories, the launcher also mounts the staged GitHub token into the trusted proxy.
-Its fixed credential helper answers only HTTPS requests for `github.com`, so the approved `jj git fetch` path can read private remotes while Git push remains rejected.
+For protected repositories, the launcher mounts the existing GitHub token into the trusted proxy for fetch.
+A separate proxy-only credential is available for [opted-in pushes](#opt-in-to-push); it is never exported as the agent's `GH_TOKEN`.
 
 The JJ wrapper requires Python, including standalone host copies.
 `JJ_ROUTE_HELPER` identifies the packaged read-only router.
@@ -140,7 +140,8 @@ The launcher supplies `JJ_PROXY_STARTUP_TIMEOUT_SECS` and gives JJ readiness che
 
 Fetch accepts any existing configured remote, including repeated `--remote` options and `--all-remotes`.
 Without a remote option, Jujutsu uses its normal defaults, including the repository's `git.fetch` setting.
-Remote add/set-url operations, request-supplied configuration overrides, and push remain blocked.
+Remote add/set-url operations and request-supplied configuration overrides remain blocked.
+Push is disabled unless the active checkout has a host-approved rule.
 
 Common history, bookmark, file, and workspace operations are also allowed.
 Inspection also permits `evolog`, `bookmark list`, `tag list`, `op diff`, `sparse list`, `root`, `version`, and `workspace root`.
@@ -148,14 +149,54 @@ Both `jj version` and `jj --version` are allowed through the proxy.
 Configuration diagnostics permit `config get`, `config list`, and `config path`.
 For `op diff`, use `--from` and `--to`; the policy blocks `--operation`.
 
+## Opt in to push
+
+Only provision a push credential when you trust the host launcher and proxy image sources.
+The [writable dotfiles checkout](../codex-sandbox/README.md#execution-model-and-workspace-access) can contain host launcher code; the policy rules do not protect a later startup from unreviewed edits to that code.
+
+On the host, put a `jj-policy.toml` file in the directory that holds the checkouts you want to enable. For example, put this in `~/src/acme/jj-policy.toml` if the checkouts are under `~/src/acme/`:
+
+```toml
+[push]
+remote = "origin"
+github_owner = "acme"
+branch_prefix = "jyn/"
+```
+
+The launcher starts at the active checkout's parent and uses the nearest policy file outside any checkout or sandbox-writable tree. Put the file at its real host path, not behind a symlink; it must belong to your host user and must not be writable by other users. An invalid or unsafe policy at an eligible location stops startup instead of falling back to a broader grant.
+
+The launcher checks the GitHub owner and pins the configured HTTPS remote of the active checkout. A secondary mounted checkout cannot supply or use the grant.
+
+`~/.config/codex-sandbox/jj-policy.toml` (or the equivalent under `$XDG_CONFIG_HOME`) still overrides the [default command policy](./policy.toml). If it contains a legacy `when.…push` rule, remove that block and put its fields under `[push]` in the directory it used to name, provided that directory is outside all checkouts.
+
+Provision the [separate proxy credential](../codex-sandbox/lima/credentials.md#provision-the-jj-push-credential), then start a fresh sandbox.
+An existing session keeps the policy it was started with.
+An edit to your host policy does not require an image rebuild.
+Run push from the active checkout without `-R`.
+
+```sh
+jj git push --remote origin --named jyn/my-feature=CHANGE
+gh pr create --head jyn/my-feature
+```
+
+To publish a follow-up commit, move the bookmark to that commit, then push the existing branch:
+
+```sh
+jj bookmark set jyn/my-feature -r CHANGE
+jj git push --remote origin --bookmark jyn/my-feature
+```
+
+Push one branch at a time. The proxy refuses branch deletion, tags, and updates that replace remote history.
+The agent's own GitHub credential still needs Pull requests: write to open the PR.
+
 ## Safety and recovery
 
-- Never mount the outer Docker/Podman daemon socket or write-capable protected-remote credentials into the agent container.
+- Never mount the outer Docker/Podman daemon socket or a GitHub credential with Git contents write access into the agent container.
 - Keep host-backed `.git` and `.jj` read-only there; commands targeting that metadata, including `status` and `diff`, use the proxy. The wrapper is a convenience dispatcher, not an authorization boundary. Absolute native invocation retains the same guest permissions and cannot write protected metadata.
 - The JJ proxy can change or remove tracked `.agents/sandbox` files during history operations.
   That directory stays read-only for the agent and other command proxies.
   The current session keeps its accepted policy; a later trusted startup may accept the changed files.
-- The proxy rejects shell execution, config overrides, unchecked repository selectors, external tools, `git push`, `git init`, and remote configuration changes.
+- The proxy rejects shell execution, config overrides, unchecked repository selectors, external tools, `git init`, and remote configuration changes.
   Read-only [`jj.toml`](./jj.toml) owns trusted editor, formatter, and signing settings; proxy command construction does not override it.
   Allowed history edits can still be logically destructive but recoverable.
 - For a proxy route, socket failure returns `125` and never falls back to native JJ. A local route does not connect to the proxy.
@@ -188,8 +229,10 @@ The Rust suite covers command and Landlock execution policy, linked-workspace cr
 ## Design and reference
 
 For the security model, mount topology, protocol, and rationale, read the [design](./design.typ).
-The checked-in [`policy.toml`](./policy.toml) defines command permissions, blocked privilege-crossing options, and author hooks. The image packages it at `/trusted/policy.toml`; the server loads and validates it once before opening the readiness socket. Policy edits require rebuilding the proxy image, but do not require recompiling the binary.
-The library's `Policy::load` takes a trusted caller-selected path; request arguments and environment variables cannot override the production path. Tests load the checked-in file through `CARGO_MANIFEST_DIR` and need no host `/trusted` directory.
+The checked-in [`policy.toml`](./policy.toml) is the default policy for command permissions, blocked options, and author hooks.
+The launcher reads the host policy at startup and supplies a snapshot to the proxy, which validates it before opening the readiness socket.
+The launcher checks for a separate [parent-directory push policy](#opt-in-to-push) for the active checkout. The proxy receives only the resulting grant and enforces it on each push.
+Requests cannot change either the policy or the grant.
 
 ### Policy format
 

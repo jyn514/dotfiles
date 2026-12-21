@@ -168,6 +168,7 @@ def exercise(state, work, provider='lima', interactive_runs=1, concurrent_sessio
         (home / ".codex/config.toml").write_text("")
         (home / "runtime").mkdir(mode=0o700)
         environment = {**os.environ, "HOME": str(home), "XDG_RUNTIME_DIR": str(home / "runtime"),
+            "XDG_CONFIG_HOME": str(home / ".config"),
             "LIMA_HOME": os.environ.get("LIMA_HOME", str(Path.home() / ".lima")),
             "CODEX_SANDBOX_RUNTIME": provider, "CODEX_SANDBOX_LIMA_STATE": str(state),
             "CODEX_SANDBOX_DOCKER_STATE": str(state),

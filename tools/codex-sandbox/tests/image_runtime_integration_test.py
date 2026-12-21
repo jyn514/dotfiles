@@ -53,6 +53,9 @@ class ImageRuntimeIntegrationTest(unittest.TestCase):
         environment = dict(launch[index + 1].split('=', 1) for index, argument in enumerate(launch[:-1])
                            if argument == '--env')
         authority, = json.loads(environment['JJ_PROXY_WORKSPACES'])
+        policy = Path(__file__).resolve().parents[3] / 'tools/jj-proxy/policy.toml'
+        self.assertEqual(policy.read_text(), environment['JJ_PROXY_POLICY_TOML'])
+        self.assertNotIn('JJ_PROXY_PUSH', environment)
         self.assertEqual(environment['JJ_PROXY_REPO'], authority['root'])
         mounts = {}
         for index, argument in enumerate(launch[:-1]):

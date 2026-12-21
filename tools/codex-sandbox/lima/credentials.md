@@ -90,6 +90,19 @@ Unsandboxed processes running as the host user and host root can still retrieve
 it through Lima access while populated. Agent containers receive neither
 Lima SSH credentials nor a VM-management socket.
 
+## Provision the JJ push credential
+
+For a host that opts in to [JJ pushes](../../jj-proxy/README.md#opt-in-to-push), store the separate `op://` reference in
+`~/.config/codex-sandbox/jj-push-token` with mode `0600`.
+Use a fine-grained credential with Contents: write for the repositories where pushes are allowed.
+Keep Contents: write off the credential used for `GH_TOKEN`.
+If the agent previously received a write-capable token, replace and revoke it; mounting a different token in the proxy does not revoke the old one.
+
+The launcher stages the push credential only for a matching checkout and mounts it only into the trusted JJ proxy.
+The existing token still serves fetch and the agent's `GH_TOKEN`.
+To let the agent open PRs without pushing directly, grant its token Pull requests: write and Contents: read.
+Workflow-file changes also require GitHub's workflow-write permission on the push credential; feature-branch restrictions do not isolate workflow execution.
+
 ## Verify without production credentials
 
 ```sh

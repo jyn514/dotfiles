@@ -291,6 +291,7 @@ Restart the sandbox after provisioning so the launcher installs the SSH relay an
 - Run inside tmux to use tmux session restart support.
 - Authenticate models through host Pi's normal provider setup. The guest worker receives no model credentials or provider overrides.
 - Optional: configure Agent Docker separately under `~/.agent-docker-access` or set `AGENT_DOCKER_ACCESS_DIR`.
+- Optional: configure [directory-scoped JJ pushes](../jj-proxy/README.md#opt-in-to-push) with a credential available only to the proxy.
 - Optional: configure [read-only Zulip access](../zulip-proxy/README.md).
 
 A repository may use a version 2 `.agents/sandbox/proxy-commands.json` to select `zulip`, `nested-containers`, and `flower-r2` independently.

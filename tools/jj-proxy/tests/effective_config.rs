@@ -42,6 +42,26 @@ fn success(output: Output) -> String {
 }
 
 #[test]
+fn serve_requires_raw_startup_policy_and_accepts_launcher_conditionals() {
+    let run = |policy: Option<&str>| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_jj-proxy"));
+        command.env_clear().env("JJ_PROXY_REPO", "/home/codex/src/fixture").arg("serve");
+        if let Some(policy) = policy { command.env("JJ_PROXY_POLICY_TOML", policy); }
+        // Missing workspace authority stops the process before any filesystem
+        // setup or socket bind. It must still read and validate policy first.
+        let output = command.output().unwrap();
+        assert!(!output.status.success());
+        String::from_utf8_lossy(&output.stderr).into_owned()
+    };
+    assert!(run(None).contains("JJ_PROXY_POLICY_TOML must be set by the launcher"));
+    assert!(run(Some("not TOML")).contains("invalid JJ_PROXY_POLICY_TOML"));
+    let raw = concat!(include_str!("../policy.toml"), "\n[when.\"checkout-under:~/src/acme\".push]\n",
+        "remote = \"origin\"\ngithub_owner = \"acme\"\nbranch_prefix = \"jyn/\"\n");
+    let error = run(Some(raw));
+    assert!(error.contains("workspace authority is not configured"), "{error}");
+}
+
+#[test]
 fn fetch_uses_configured_remotes_and_jj_defaults() {
     let Some(jj) = real_jj() else {
         eprintln!("skipping fetch test: set JJ_PROXY_TEST_JJ to a real jj binary");

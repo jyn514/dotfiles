@@ -35,6 +35,11 @@ until jj-proxy :ready >/dev/null 2>&1; do
 	fi
 	busybox sleep 0.1
 done
+if jj-proxy git push --remote origin --named jyn/policy-probe=@ >/tmp/push.log 2>&1 ||
+    ! busybox grep -F 'push is not enabled for this session' /tmp/push.log >/dev/null; then
+	busybox cat /tmp/push.log >&2
+	exit 1
+fi
 for transport in http https; do
 	git remote set-url origin "$transport://127.0.0.1:1/missing"
 	if jj-proxy git fetch --remote origin >/tmp/fetch.log 2>&1; then

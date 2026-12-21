@@ -2442,6 +2442,7 @@ class ManifestTest(unittest.TestCase):
             sandbox_proxies.start_one_proxy(
                 args, self.repo, "repository", {"jj": image},
                 {"proxies": []}, threading.Lock(), "jj", command,
+                jj_launch=sandbox_proxies.jj_launch_policy.ProxyLaunch("[inspect]\nstatus = true\n"),
             )
 
         run_argv = next(call.args for call in run.call_args_list if call.args[0] == "run")
@@ -2477,8 +2478,14 @@ class ManifestTest(unittest.TestCase):
                 mock.patch.object(sandbox_proxies, "jj_repository_path", return_value=self.repo / ".jj"), \
                 mock.patch.object(sandbox_proxies, "checked_repository_path"):
             subprocess_module.run.return_value = completed([], 0, stderr="")
+            policy = "# sample policy\r\n[inspect]\r\nstatus = true\r\n"
+            push = '{"remote":"upstream","url":"https://github.com/acme/demo.git","branch_prefix":"dev/"}'
+            token = f"/run/user/1000/codex-sandbox-credentials/{'1' * 32}/11111111-2222-4333-8444-555555555555/github-token-{'2' * 32}"
+            launch = sandbox_proxies.jj_launch_policy.ProxyLaunch(
+                policy, sandbox_proxies.jj_launch_policy.PushGrant(push, token),
+            )
             sandbox_proxies.start_one_proxy(args, self.repo, "repository", {"jj": image},
-                                            state, threading.Lock(), "jj", command)
+                                            state, threading.Lock(), "jj", command, jj_launch=launch)
 
         run_argv = next(call.args for call in run.call_args_list if call.args[0] == "run")
         self.assertEqual("0:0", run_argv[run_argv.index("--user") + 1])
@@ -2489,6 +2496,15 @@ class ManifestTest(unittest.TestCase):
         )
         self.assertEqual({"uid": 0, "gid": 0, "network": "none"},
                          state["proxies"][0]["identity-parameters"])
+        self.assertIn(f"JJ_PROXY_REPO={self.container_repo}", run_argv)
+        self.assertIn(f"JJ_PROXY_POLICY_TOML={policy}", run_argv)
+        self.assertIn(f"JJ_PROXY_PUSH={push}", run_argv)
+        self.assertIn(f"type=bind,src={token},dst=/run/secrets/jj-push-token,readonly", run_argv)
+        manifest = {"version": 1, "commands": {"jj": command}}
+        worker_argv = sandbox_proxies.agent_arguments(self.repo, str(self.container_repo), manifest, state)
+        self.assertNotIn(f"JJ_PROXY_POLICY_TOML={policy}", worker_argv)
+        self.assertFalse(any("jj-push-token" in argument or "JJ_PROXY_PUSH=" in argument
+                             for argument in worker_argv))
 
     def test_failed_alias_cleanup_retains_recovery_and_blocks_resource_removal(self) -> None:
         service_owner = "a" * 32

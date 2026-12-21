@@ -1,5 +1,6 @@
 #[path = "../../../libexec/bounded-process.rs"]
 mod bounded_process;
+mod push;
 use color_eyre::eyre::{bail, eyre, Result, WrapErr};
 use jj_proxy::{execution_policy, policy, workspaces::{self, Workspace}, SOURCE_ROOT, WORK_ROOT};
 #[allow(deprecated)]
@@ -30,7 +31,6 @@ use std::time::{Duration, Instant};
 const DEFAULT_SOCKET: &str = "/run/sandbox-proxy/socket";
 const TRUSTED_PROXY: &str = "/trusted/bin/jj-proxy";
 const TRUSTED_JJ_CONFIG: &str = "/trusted/jj.toml";
-const TRUSTED_COMMAND_POLICY: &str = "/trusted/policy.toml";
 const PROTOCOL_VERSION: u8 = 3;
 
 fn socket_path() -> String {
@@ -347,13 +347,14 @@ struct Runtime<'a> {
     jj: &'a Path,
     config: &'a Path,
     config_home: &'a Path,
+    push: Option<(&'a str, &'a push::Grant)>,
     #[cfg(test)]
     after_author_update: Option<&'a dyn Fn()>,
 }
 
 impl Runtime<'_> {
     fn trusted() -> Runtime<'static> {
-        Runtime { source: Path::new(SOURCE_ROOT), work: Some(Path::new(WORK_ROOT)), mounts: &[], jj: Path::new("/trusted/bin/jj"), config: Path::new(TRUSTED_JJ_CONFIG), config_home: Path::new(CONFIG_HOME),
+        Runtime { source: Path::new(SOURCE_ROOT), work: Some(Path::new(WORK_ROOT)), mounts: &[], jj: Path::new("/trusted/bin/jj"), config: Path::new(TRUSTED_JJ_CONFIG), config_home: Path::new(CONFIG_HOME), push: None,
             #[cfg(test)]
             after_author_update: None,
         }
@@ -490,6 +491,41 @@ fn execute_with_runtime(
         unsafe { command.pre_exec(limits_and_cwd(cwd.as_raw_fd())); }
         command
     };
+    if let [git, push, rest @ ..] = argv.as_slice() {
+        let help_only = matches!(rest, [flag] if matches!(flag.as_str(), "-h" | "--help"));
+        if git == "git" && push == "push" && !help_only {
+            let Some((active, grant)) = runtime.push else { return failure("push is not enabled for this session".into()); };
+            let Some(authority) = authority.filter(|entry| {
+                entry.root == active && workspace == Path::new(active)
+            }) else { return failure("push is only allowed from the active checkout in mutation mode".into()); };
+            if repository_selector.is_some() {
+                return failure("repository selectors are not allowed for push".into());
+            }
+            // A linked workspace may share a store and lock but cannot use the
+            // push authority, even when it was the startup working directory.
+            if !fs::symlink_metadata(workspace.join(".jj/repo")).is_ok_and(|entry| entry.is_dir()) {
+                return failure("push is not allowed from a linked workspace".into());
+            }
+            let context = match grant.prepare(rest, authority) {
+                Ok(context) => context, Err(error) => return failure(error.to_string()),
+            };
+            let _lock = match acquire_lock_checked(Path::new(&authority.lock), deadline, || check_peer(peer)) {
+                Ok(lock) => lock, Err(error) => return failure(error.to_string()),
+            };
+            let mut command = configure_jj_command(runtime.command(identity), false);
+            command.arg("--repository").arg(workspace);
+            if let Err(error) = context.configure(&mut command, Path::new(TRUSTED_PROXY)) {
+                return failure(error.to_string());
+            }
+            if let Err(error) = check_peer(peer) { return failure(error.to_string()); }
+            return match run_bounded(&mut command, deadline) {
+                Ok((status, stdout, stderr)) if stdout.len() <= MAX_OUTPUT && stderr.len() <= MAX_OUTPUT =>
+                    Response { version: PROTOCOL_VERSION, exit: status, stdout: String::from_utf8_lossy(&stdout).into_owned(), stderr: String::from_utf8_lossy(&stderr).into_owned() },
+                Ok(_) => failure("output limit exceeded".into()),
+                Err(error) => failure(format!("could not execute jj git push: {error}")),
+            };
+        }
+    }
     let inspect = authority.is_none();
     let mut inspection_prepared = false;
     let prepare_inspection = || prepare_inspection_config_deadline(&workspace, runtime.jj,
@@ -637,13 +673,26 @@ fn startup_timeout(value: Option<&str>) -> Result<Duration> {
 }
 
 fn serve() -> Result<()> {
-    let command_policy = policy::Policy::load(Path::new(TRUSTED_COMMAND_POLICY))?;
+    let command_policy = policy::Policy::parse(&env::var("JJ_PROXY_POLICY_TOML")
+        .wrap_err("JJ_PROXY_POLICY_TOML must be set by the launcher")?)
+        .wrap_err("invalid JJ_PROXY_POLICY_TOML")?;
+    let push = match env::var("JJ_PROXY_PUSH") {
+        Ok(value) => {
+            let grant = push::Grant::parse(&value)?;
+            grant.verify_namespace()?;
+            Some(grant)
+        }
+        Err(env::VarError::NotPresent) => None,
+        Err(error) => return Err(error).wrap_err("invalid JJ_PROXY_PUSH"),
+    };
+    let active = env::var("JJ_PROXY_REPO").wrap_err("active workspace is not configured")?;
     // The server retains its mutation policy; inspection children add a
     // read-only policy before executing Jujutsu.
     let workspaces = workspaces::load()?;
     let mounts = workspaces::mount_points()?;
     let mut runtime = Runtime::trusted();
     runtime.mounts = &mounts;
+    runtime.push = push.as_ref().map(|grant| (active.as_str(), grant));
     let source_root = File::open(SOURCE_ROOT).wrap_err("cannot open source")?;
     fs::create_dir_all(CONFIG_HOME).wrap_err("cannot create secure config directory")?;
     fs::set_permissions(CONFIG_HOME, fs::Permissions::from_mode(0o700)).wrap_err("cannot secure config directory")?;
@@ -767,27 +816,31 @@ fn mutate_jj(args: &[String]) -> Result<i32> {
     Err(command.exec().into())
 }
 
-fn github_credential_response(input: &str, token: &str) -> Result<Option<String>> {
+fn github_credential_matches(input: &str, expected_path: Option<&str>) -> Result<bool> {
     let mut protocol = None;
     let mut host = None;
+    let mut path = None;
     for line in input.lines().take_while(|line| !line.is_empty()) {
         let (key, value) = line.split_once('=').ok_or_else(|| eyre!("invalid Git credential request"))?;
         match key {
             "protocol" => protocol = Some(value),
             "host" => host = Some(value),
+            "path" => path = Some(value),
             _ => {}
         }
     }
-    if protocol != Some("https") || host != Some("github.com") {
-        return Ok(None);
-    }
+    Ok(protocol == Some("https") && host == Some("github.com")
+        && expected_path.is_none_or(|expected| path == Some(expected)))
+}
+
+fn github_credential_response(token: &str) -> Result<String> {
     if token.is_empty() || token.bytes().any(|byte| matches!(byte, 0 | b'\n' | b'\r')) {
         bail!("invalid GitHub credential");
     }
-    Ok(Some(format!("username=x-access-token\npassword={token}\n")))
+    Ok(format!("username=x-access-token\npassword={token}\n"))
 }
 
-fn github_credential(args: &[String]) -> Result<i32> {
+fn github_credential(args: &[String], expected_path: Option<&str>) -> Result<i32> {
     if args != ["get"] {
         return Ok(0);
     }
@@ -797,10 +850,10 @@ fn github_credential(args: &[String]) -> Result<i32> {
     if input.len() > 4096 {
         bail!("Git credential request is too large");
     }
-    let token = fs::read_to_string(GITHUB_TOKEN)
-        .wrap_err("cannot read staged GitHub credential")?;
-    if let Some(response) = github_credential_response(&input, &token)? {
-        print!("{response}");
+    if github_credential_matches(&input, expected_path)? {
+        let token_path = if expected_path.is_some() { push::TOKEN } else { GITHUB_TOKEN };
+        let token = fs::read_to_string(token_path).wrap_err("cannot read staged GitHub credential")?;
+        print!("{}", github_credential_response(&token)?);
     }
     Ok(0)
 }
@@ -813,7 +866,13 @@ fn main() {
         eprintln!("jj proxy: interactive editors are disabled; pass a message with -m");
         std::process::exit(1);
     }
-    let result = if executable.ends_with("sandbox-proxy-forward") {
+    let result = if executable == TRUSTED_PROXY && env::var_os(push::GIT_CONTEXT).is_some() {
+        env::var(push::GIT_CONTEXT).wrap_err("invalid Git push environment")
+            .and_then(|context| push::git_subprocess(&context, &args, Path::new(TEMP_HOME)))
+    } else if executable == TRUSTED_PROXY && args.first().map(String::as_str) == Some("github-push-credential") {
+        env::var(push::CREDENTIAL_PATH).wrap_err("missing approved GitHub push repository")
+            .and_then(|path| github_credential(&args[1..], Some(&path)))
+    } else if executable.ends_with("sandbox-proxy-forward") {
         forward()
     } else if args.first().map(String::as_str) == Some("serve") {
         serve().map(|_| 0)
@@ -822,9 +881,9 @@ fn main() {
     } else if args.first().map(String::as_str) == Some("mutate-jj") {
         mutate_jj(&args[1..])
     } else if executable.ends_with("github-credential") {
-        github_credential(&args)
+        github_credential(&args, None)
     } else if args.first().map(String::as_str) == Some("github-credential") {
-        github_credential(&args[1..])
+        github_credential(&args[1..], None)
     } else {
         client(std::mem::take(&mut args))
     };
@@ -1035,17 +1094,69 @@ mod tests {
     #[test]
     fn github_credential_helper_answers_only_github_https_requests() {
         let token = "github_pat_owned_test_token";
-        assert_eq!(
-            Some(format!("username=x-access-token\npassword={token}\n")),
-            github_credential_response("protocol=https\nhost=github.com\n\n", token).unwrap(),
-        );
-        assert_eq!(
-            None,
-            github_credential_response("protocol=https\nhost=example.com\n\n", token).unwrap(),
-        );
-        assert!(github_credential_response(
-            "protocol=https\nhost=github.com\n\n", "token\nsecond-line"
-        ).is_err());
+        assert!(github_credential_matches("protocol=https\nhost=github.com\n\n", None).unwrap());
+        assert!(!github_credential_matches("protocol=https\nhost=example.com\n\n", None).unwrap());
+        assert_eq!(format!("username=x-access-token\npassword={token}\n"), github_credential_response(token).unwrap());
+        assert!(github_credential_response("token\nsecond-line").is_err());
+
+        let path = Some("example/repository.git");
+        assert!(github_credential_matches("protocol=https\nhost=github.com\npath=example/repository.git\n\n", path).unwrap());
+        for input in ["protocol=https\nhost=github.com\n\n", "protocol=https\nhost=github.com\npath=example/other.git\n\n",
+            "protocol=https\nhost=github.com:443\npath=example/repository.git\n\n"] {
+            assert!(!github_credential_matches(input, path).unwrap());
+        }
+    }
+
+    #[test]
+    fn push_request_authority_does_not_follow_repository_selectors_or_shared_stores() {
+        let root = env::temp_dir().join(format!("jj-push-authority-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let active = test_authority(&root, "active");
+        let secondary = test_authority(&root, "secondary");
+        for workspace in [&active, &secondary] {
+            fs::create_dir_all(&workspace.jj_repo).unwrap();
+            fs::write(&workspace.lock, "").unwrap();
+        }
+        let child = root.join("active/linked");
+        fs::create_dir_all(child.join(".jj")).unwrap();
+        fs::write(child.join(".jj/repo"), &active.jj_repo).unwrap();
+        let linked = Workspace { root: child.to_str().unwrap().into(), ..active.clone() };
+        let source = File::open(&root).unwrap();
+        let workspaces = [active.clone(), secondary.clone(), linked.clone()];
+        let policy = policy::Policy::parse(include_str!("../policy.toml")).unwrap();
+        let grant = push::Grant::parse(r#"{"remote":"origin","url":"https://github.com/acme/demo.git","branch_prefix":"dev/"}"#).unwrap();
+        let admission = |startup: Option<&str>, here: &str, inspect, select| {
+            let runtime = Runtime {
+                source: &root, work: None, mounts: &[], jj: Path::new("/bin/true"), config: &root,
+                config_home: &root, push: startup.map(|path: &str| (path, &grant)), after_author_update: None,
+            };
+            let mut request = Request { version: PROTOCOL_VERSION,
+                mode: if inspect { RequestMode::Inspect } else { RequestMode::Mutate }, cwd: here.into(),
+                argv: ["git", "push", "--remote", "origin", "--named", "dev/topic=@-"].map(str::to_owned).into(),
+                agent_split: None, user: None, email: None,
+            };
+            if select { request.argv.extend(["--repository".into(), active.root.clone()]); }
+            execute_with_runtime(&request, &policy, source.as_raw_fd(), &workspaces, root.to_str().unwrap(), &runtime,
+                Instant::now() + Duration::from_secs(2), None)
+        };
+        let startup = Some(active.root.as_str());
+        let denied = [
+            (None, active.root.as_str(), false, false, "push is not enabled"),
+            (startup, secondary.root.as_str(), false, false, "active checkout"),
+            (startup, linked.root.as_str(), false, false, "active checkout"),
+            (Some(linked.root.as_str()), linked.root.as_str(), false, false, "linked workspace"),
+            (startup, active.root.as_str(), true, false, "mutation mode"),
+            (startup, active.root.as_str(), false, true, "repository selectors"),
+            (startup, linked.root.as_str(), false, true, "repository selectors"),
+        ];
+        for (startup, here, inspect, select, reason) in denied {
+            let response = admission(startup, here, inspect, select);
+            assert_eq!(response.exit, 2, "unexpectedly admitted {here}, inspect={inspect}, select={select}");
+            assert!(response.stderr.contains(reason), "{}", response.stderr);
+        }
+        let response = admission(startup, active.root.as_str(), false, false);
+        assert_eq!(response.exit, 0, "eligible request did not reach the child: {}", response.stderr);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -1091,7 +1202,7 @@ mod tests {
         assert!(response.stderr.contains("agent split is not allowed"));
     }
 
-    fn real_jj() -> Option<PathBuf> {
+    pub(super) fn real_jj() -> Option<PathBuf> {
         env::var_os("JJ_PROXY_TEST_JJ").or_else(|| env::var_os("DOTFILES_TEST_JJ_REAL"))
             .map(PathBuf::from)
     }
@@ -1129,7 +1240,7 @@ mod tests {
         let config = root.join("trusted.toml");
         fs::write(&config, "[user]\nname = 'Trusted default'\nemail = 'trusted@example.test'\n").unwrap();
         let runtime = Runtime { source: &root, work: None, mounts: &[], jj: &jj, config: &config,
-            config_home: &config_home, after_author_update: None };
+            config_home: &config_home, push: None, after_author_update: None };
         let policy = policy::Policy::load(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/policy.toml"))).unwrap();
         let signatures = |revision| native(&jj, &root, &["-R", project.to_str().unwrap(), "--ignore-working-copy",
             "log", "--no-graph", "-r", revision, "-T",
@@ -1176,7 +1287,7 @@ mod tests {
         let config_home = root.join("config");
         fs::create_dir_all(&config_home).unwrap();
         let runtime = Runtime { source: &root, work: None, mounts: &[], jj: &jj, config: &config,
-            config_home: &config_home, after_author_update: Some(&|| panic!("help ran an author hook")) };
+            config_home: &config_home, push: None, after_author_update: Some(&|| panic!("help ran an author hook")) };
         let policy = policy::Policy::load(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/policy.toml"))).unwrap();
         let operation_log = || native(&jj, &root, &["-R", project.to_str().unwrap(), "--ignore-working-copy",
             "op", "log", "--no-graph", "-T", "id"]);
@@ -1235,7 +1346,7 @@ mod tests {
         let config_home = root.join("config");
         fs::create_dir_all(&config_home).unwrap();
         let runtime = Runtime { source: &root, work: None, mounts: &[], jj: &jj, config: &config,
-            config_home: &config_home, after_author_update: None };
+            config_home: &config_home, push: None, after_author_update: None };
         let policy = policy::Policy::load(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/policy.toml"))).unwrap();
         let before = native(&jj, &root, &["-R", project.to_str().unwrap(), "--ignore-working-copy",
             "op", "log", "--no-graph", "-T", "id"]);
@@ -1291,7 +1402,7 @@ mod tests {
         fs::write(&config, include_str!("../jj.toml")).unwrap();
         let config_home = root.join("config");
         fs::create_dir_all(&config_home).unwrap();
-        let runtime = Runtime { source: &src, work: Some(&work), mounts: &[], jj: &jj, config: &config, config_home: &config_home, after_author_update: None };
+        let runtime = Runtime { source: &src, work: Some(&work), mounts: &[], jj: &jj, config: &config, config_home: &config_home, push: None, after_author_update: None };
         let policy = policy::Policy::load(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/policy.toml"))).unwrap();
         let run = |cwd: &Path, args: &[&str]| {
             let request = Request { version: PROTOCOL_VERSION, mode: RequestMode::Mutate, cwd: cwd.to_str().unwrap().into(),
@@ -1331,7 +1442,7 @@ mod tests {
         let config = root.join("trusted.toml");
         let config_home = root.join("config");
         fs::create_dir_all(&config_home).unwrap();
-        let runtime = Runtime { source: &root, work: None, mounts: &[], jj: &jj, config: &config, config_home: &config_home, after_author_update: None };
+        let runtime = Runtime { source: &root, work: None, mounts: &[], jj: &jj, config: &config, config_home: &config_home, push: None, after_author_update: None };
         let policy = policy::Policy::load(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/policy.toml"))).unwrap();
         let run = |cwd: &str, args: &[&str]| {
             let request = Request { version: PROTOCOL_VERSION, mode: RequestMode::Mutate,
@@ -1390,7 +1501,7 @@ mod tests {
         let config_home = root.join("config");
         fs::create_dir_all(&config_home).unwrap();
         let runtime = Runtime { source: &root, work: None, mounts: &[], jj: &jj, config: &config,
-            config_home: &config_home, after_author_update: None };
+            config_home: &config_home, push: None, after_author_update: None };
         let policy = policy::Policy::load(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/policy.toml"))).unwrap();
         let source = File::open(&root).unwrap();
         for (order, workspaces) in [[child.clone(), main.clone()], [main.clone(), child.clone()]].iter().enumerate() {
@@ -1429,7 +1540,7 @@ mod tests {
                 while !root.join("release").exists() { thread::sleep(Duration::from_millis(10)); }
             };
             let runtime = Runtime { source: &root, work: None, mounts: &[], jj: &jj, config: &config, config_home: &config_home,
-                after_author_update: if role == "A" { Some(&pause) } else { None } };
+                push: None, after_author_update: if role == "A" { Some(&pause) } else { None } };
             let argv: Vec<String> = match role.as_str() {
                 "A" => ["-R", "../relocated", "commit", "root:selected", "-m", "A commit"].into_iter().map(str::to_owned).collect(),
                 "B" => ["-R", "../relocated", "commit", "root:second", "-m", "B commit"].into_iter().map(str::to_owned).collect(),
@@ -1460,7 +1571,7 @@ mod tests {
         let config = root.join("trusted.toml");
         let config_home = root.join("config");
         fs::create_dir_all(&config_home).unwrap();
-        let runtime = Runtime { source: &root, work: None, mounts: &[], jj: &jj, config: &config, config_home: &config_home, after_author_update: None };
+        let runtime = Runtime { source: &root, work: None, mounts: &[], jj: &jj, config: &config, config_home: &config_home, push: None, after_author_update: None };
         let policy = policy::Policy::load(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/policy.toml"))).unwrap();
         let request_for = |cwd: &str, args: &[&str]| Request { version: PROTOCOL_VERSION, mode: RequestMode::Mutate,
             cwd: root.join(cwd).to_str().unwrap().into(), argv: args.iter().map(|arg| (*arg).into()).collect(),
@@ -1703,7 +1814,7 @@ mod tests {
                 require_eof(&mut server).unwrap();
                 let source = File::open(&worker_root).unwrap();
                 let config = worker_root.join("trusted.toml"); let config_home = worker_root.join("config");
-                let runtime = Runtime { source: &worker_root, work: None, mounts: &[], jj: &worker_jj, config: &config, config_home: &config_home, after_author_update: None };
+                let runtime = Runtime { source: &worker_root, work: None, mounts: &[], jj: &worker_jj, config: &config, config_home: &config_home, push: None, after_author_update: None };
                 let policy = policy::Policy::load(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/policy.toml"))).unwrap();
                 // The complete half-closed request is decoded while another
                 // owner holds the target lock. No JJ mutation can yet be admitted.
@@ -1741,7 +1852,7 @@ mod tests {
         let source = File::open(&root).unwrap();
         let config = root.join("trusted.toml"); let config_home = root.join("config");
         let runtime = Runtime { source: &root, work: None, mounts: &[], jj: &jj, config: &config, config_home: &config_home,
-            after_author_update: Some(&disconnect_after_hook) };
+            push: None, after_author_update: Some(&disconnect_after_hook) };
         let policy = policy::Policy::load(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/policy.toml"))).unwrap();
         let started = Request { version: PROTOCOL_VERSION, mode: RequestMode::Mutate, cwd: repo.to_str().unwrap().into(),
             argv: ["commit", "root:started-file", "-m", "started request"].into_iter().map(str::to_owned).collect(),
