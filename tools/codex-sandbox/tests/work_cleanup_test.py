@@ -1,5 +1,6 @@
 """Preserve real JJ work while collecting ignored files, with volume exclusion."""
 import importlib.util
+import errno
 import json
 import os
 from pathlib import Path
@@ -12,8 +13,8 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from work_cleanup_guest import clean_volume
-from work_storage import volume_admission, idle_workspaces, cleanup_work_storage
+from work_cleanup_guest import clean_volume, main as cleanup_guest
+from work_storage import SCRATCH_RETRIES, volume_admission, idle_workspaces, cleanup_work_storage
 from workspace_layout import discover_workspace, ensure_request_lock, workspace_work_volume, workspace_work_root
 
 
@@ -121,6 +122,29 @@ class WorkCleanupTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "scratch contains a mount"):
                 clean_volume(self.authority)
         self.assertTrue((mounted / "keep").exists())
+
+    def test_guest_reports_only_recursive_scratch_permission_denials_for_retry(self):
+        scratch = self.volume / "test-scratch"
+        scratch.mkdir()
+        self.authority["scratch"] = str(scratch)
+        self.authority["lock"] = str(self.layout.lock_file)
+        report = self.directory / "retries.json"
+        args = ["work-cleanup", json.dumps([self.authority]), str(report)]
+        for error_number, invocation in ((errno.EPERM, args), (errno.EACCES, args[:2]), (errno.EACCES, args)):
+            denial = PermissionError(error_number, os.strerror(error_number), scratch)
+            should_retry = error_number == errno.EACCES and len(invocation) == 3
+            with self.subTest(errno=error_number, retry_enabled=len(invocation) == 3), \
+                    patch.object(sys, "argv", invocation), \
+                    patch("work_cleanup_guest.shutil") as deletion:
+                deletion.rmtree.side_effect = denial
+                self.assertEqual(cleanup_guest(), not should_retry)
+                self.assertEqual(report.exists(), should_retry)
+        self.assertEqual(json.loads(report.read_text()), [str(self.volume)])
+        report.unlink()
+        with patch.object(sys, "argv", args), patch(
+                "work_cleanup_guest.workspace_candidates", side_effect=denial):
+            self.assertEqual(cleanup_guest(), 1)
+        self.assertFalse(report.exists())
 
     def test_deleted_tracked_file_stays_deleted_and_conflicted_file_survives(self):
         ignored = self.ignored_output()
@@ -233,6 +257,7 @@ class WorkCleanupTest(unittest.TestCase):
             launches.append((options, json.loads(arguments[1])))
             yield SimpleNamespace(wait=lambda: 0)
         runtime = SimpleNamespace(
+            provider='lima-docker',
             resource_owner_label=lambda kind: 'owner',
             run=lambda args, **kwargs: SimpleNamespace(stdout=(
                 json.dumps([{'Labels': {'owner': owner}}]) if args[0] == 'volume' else '')),
@@ -249,6 +274,51 @@ class WorkCleanupTest(unittest.TestCase):
         self.assertEqual(str(destination), authority[0]['volume'])
         self.assertEqual(str(self.layout.guest_root), authority[0]['root'])
         self.assertFalse(destination.is_relative_to(self.layout.guest_root))
+
+    def test_scratch_retry_gets_only_the_scratch_subpath_and_stops_on_failure(self):
+        from contextlib import contextmanager
+        volume, owner = workspace_work_volume(self.layout)
+        root = str(workspace_work_root(self.layout))
+        for fail_at in (None, 2, 3):
+            launches = []
+
+            @contextmanager
+            def workload(image, name, options, arguments):
+                launches.append((options, arguments))
+                if len(launches) == 1:
+                    tmp = next(item for item in options if item.endswith(",dst=/tmp"))
+                    staging = Path(tmp.removeprefix('type=bind,src=').removesuffix(',dst=/tmp'))
+                    (staging / SCRATCH_RETRIES).write_text(json.dumps([root]))
+                yield SimpleNamespace(wait=lambda: 7 if len(launches) == fail_at else 0)
+
+            runtime = SimpleNamespace(
+                provider='lima-docker', host_bind_identity=lambda: (0, 0), inspect_image=lambda image: image,
+                workload=workload, resource_owner_label=lambda kind: 'owner',
+                run=lambda args, **kwargs: SimpleNamespace(stdout=(
+                    json.dumps([{'Labels': {'owner': owner}}]) if args[0] == 'volume' else '')),
+            )
+            checkout = 'type=bind,src=/checkout,dst=/checkout'
+            mounts = lambda staging: ['--mount', checkout, '--mount', f'type=volume,src={volume},dst={root}']
+            if fail_at:
+                with self.assertRaisesRegex(ValueError, 'exit 7'):
+                    cleanup_work_storage(runtime, [self.layout], 'fixture-image', mounts, self.directory)
+                self.assertEqual(len(launches), fail_at)
+            else:
+                cleanup_work_storage(runtime, [self.layout], 'fixture-image', mounts, self.directory)
+                self.assertEqual(len(launches), 3)
+            if len(launches) == 3:
+                self.assertNotIn('--cap-add=DAC_OVERRIDE', launches[2][0])
+                self.assertEqual(launches[2][1], ['/volume/.sandbox-scratch-v1'])
+            self.assertNotIn('--cap-add=DAC_OVERRIDE', launches[0][0])
+            retry_options, retry_arguments = launches[1]
+            self.assertIn('--cap-add=DAC_OVERRIDE', retry_options)
+            retry_mounts = [retry_options[index + 1] for index, option in enumerate(retry_options)
+                            if option == '--mount']
+            self.assertEqual(len(retry_mounts), 2)
+            self.assertIn(f'type=volume,src={volume},volume-nocopy,dst=/scratch,'
+                          'volume-subpath=.sandbox-scratch-v1', retry_mounts)
+            self.assertTrue(any(mount.endswith(',dst=/work-cleanup.py,readonly') for mount in retry_mounts))
+            self.assertEqual(retry_arguments, ['/work-cleanup.py', '--clear-scratch-mount'])
 
     def test_wrong_volume_owner_prevents_maintenance(self):
         runtime = SimpleNamespace(

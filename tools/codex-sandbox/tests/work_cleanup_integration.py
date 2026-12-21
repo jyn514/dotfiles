@@ -37,7 +37,8 @@ def main():
         layout = assign_work_roots([discover_workspace(repo, Path('/home/codex/src/fixture'), root)])[0]
         ensure_request_lock(layout)
         volume, owner = workspace_work_volume(layout)
-        runtime.create_owned_volume(volume, os.getuid(), os.getgid(), owner, role='workspace-work')
+        uid, gid = runtime.host_bind_identity()
+        runtime.create_owned_volume(volume, uid, gid, owner, role='workspace-work')
         try:
             protected = root / 'protected'
             protected.mkdir()
@@ -50,25 +51,26 @@ def main():
                 return arguments
             for mode in ('seed', 'check'):
                 if mode == 'check':
-                    # Exercise actual nested mounts in the maintenance process,
-                    # then verify the session entrypoint can repeat maintenance.
-                    cleanup_work_storage(runtime, [layout], image.reference, mounts, runtime.host.state / 'scratch')
+                    # Recover the failed scratch deletion through the session
+                    # entrypoint, then repeat with a real nested mount.
                     helpers.cleanup_session_work_storage(
                         {'version': 4, 'accepted': {'images': {'agent': image.reference}}},
                         {'runtime': runtime_identity(runtime),
                          'proxies': [{'name': 'jj', 'workspaces': [layout.to_dict()]}]})
+                    cleanup_work_storage(runtime, [layout], image.reference, mounts, runtime.host.state / 'scratch')
                 staging = root / ('mounts-' + mode)
                 staging.mkdir()
                 (staging / 'tmp').mkdir()
                 probe = Path(__file__).with_name('work_cleanup_probe.py')
-                options = ['--network', 'none', '--user', f'{os.getuid()}:{os.getgid()}',
+                options = ['--network', 'none', '--user', f'{uid}:{gid}',
                            '--cap-drop=ALL', '--read-only', '--mount', f'type=bind,src={staging / "tmp"},dst=/tmp',
                            '--env', 'XDG_CONFIG_HOME=/tmp/config', '--env', 'XDG_CACHE_HOME=/tmp/cache',
                            '--env', f'SANDBOX_WORK={workspace_work_root(layout)}',
                            '--entrypoint', 'python3', '--workdir', str(layout.guest_root),
                            '--mount', f'type=bind,src={probe},dst=/probe.py,readonly', *mounts(staging)]
+                fixture_options = [*options, '--cap-add=CHOWN'] if mode == 'seed' else options
                 with runtime.workload(image, 'work-cleanup-fixture-' + uuid.uuid4().hex[:12],
-                                      options, ['/probe.py', mode]) as process:
+                                      fixture_options, ['/probe.py', mode]) as process:
                     assert process.wait() == 0
                 if mode == 'seed':
                     nested_mount = True

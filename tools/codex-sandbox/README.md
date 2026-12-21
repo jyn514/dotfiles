@@ -138,6 +138,8 @@ Use `$SANDBOX_KEEP` for linked JJ workspaces and files you explicitly want to ke
 Both directories are on the same volume, which survives replacement of either consumer.
 After the last agent or trusted proxy using a volume exits, the launcher snapshots its registered JJ workspaces, removes ignored files within them, and deletes the scratch directory.
 Tracked files, JJ metadata, workspace registrations, and unclassified files elsewhere in the volume survive.
+On Lima Docker, `EACCES` during recursive scratch deletion triggers one retry with extra permissions and access to just the scratch directory from the work volume.
+Workspace snapshotting and ignored-file deletion never run with those extra permissions.
 Ignored local data is deleted too; keep anything that must survive tracked or outside these guest-only workspaces.
 Idle proxies retain their existing five-minute timeout, so cleanup follows their teardown rather than the last Pi pane closing.
 Deferred cleanup diagnostics stay in `~/.cache/codex-sandbox-proxies/<repository-identity>/cleanup.log`; failures retain session recovery metadata.

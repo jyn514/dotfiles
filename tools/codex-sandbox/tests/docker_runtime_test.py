@@ -188,6 +188,24 @@ class DockerRuntimeTest(unittest.TestCase):
                           'ReadOnly': True, 'BindOptions': {'NonRecursive': True}},
                          config['HostConfig']['Mounts'][0])
 
+    def test_workload_config_preserves_scratch_subpath_and_capability_override(self):
+        runtime = backend()
+        image = Image('reference', 'content', 'sha256:' + '1' * 64, 'rootfs')
+        config = runtime._workload_config(image, [
+            '--cap-drop=ALL', '--cap-add=DAC_OVERRIDE',
+            '--mount', 'type=volume,src=owned,dst=/scratch,volume-nocopy,volume-subpath=scratch',
+        ], [], interactive=False)
+        host = config['HostConfig']
+        self.assertEqual(host['CapDrop'], ['ALL'])
+        self.assertEqual(host['CapAdd'], ['DAC_OVERRIDE'])
+        self.assertEqual(host['Mounts'], [
+            {'Type': 'volume', 'Source': 'owned', 'Target': '/scratch', 'ReadOnly': False,
+             'VolumeOptions': {'NoCopy': True, 'Subpath': 'scratch'}},
+        ])
+        for subpath in ('', '.', '..', '/scratch', 'scratch/../../outside'):
+            with self.subTest(subpath=subpath), self.assertRaisesRegex(RuntimeError, 'volume mount options'):
+                runtime._mount(f'type=volume,src=owned,dst=/scratch,volume-subpath={subpath}')
+
     def test_workload_config_preserves_existing_publish_forms(self):
         runtime = backend()
         image = Image('reference', 'content', 'sha256:' + '1' * 64, 'rootfs')

@@ -592,6 +592,15 @@ class Docker(VMRuntime):
             if recursive != 'disabled':
                 raise RuntimeError('unsupported Docker bind recursion mode')
             mount['BindOptions'] = {'NonRecursive': True}
+        subpath = options.get('volume-subpath')
+        no_copy = 'volume-nocopy' in flags
+        if subpath is not None or no_copy:
+            if kind != 'volume' or (subpath is not None and (
+                    not Path(subpath).parts or Path(subpath).is_absolute() or '..' in Path(subpath).parts)):
+                raise RuntimeError('unsupported Docker volume mount options')
+            mount['VolumeOptions'] = {'NoCopy': no_copy}
+            if subpath is not None:
+                mount['VolumeOptions']['Subpath'] = subpath
         return mount
 
     @staticmethod
@@ -648,6 +657,8 @@ class Docker(VMRuntime):
                 host['ReadonlyRootfs'] = True
             elif argument.startswith('--cap-drop'):
                 host.setdefault('CapDrop', []).append(value(argument))
+            elif argument.startswith('--cap-add'):
+                host.setdefault('CapAdd', []).append(value(argument))
             elif argument.startswith('--security-opt'):
                 host.setdefault('SecurityOpt', []).append(value(argument))
             elif argument.startswith('--mount'):

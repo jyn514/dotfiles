@@ -6,6 +6,7 @@ matcher, never deletion or index-based tracked-file identity.
 """
 from __future__ import annotations
 
+import errno
 import fcntl
 import json
 import os
@@ -14,6 +15,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
+
+
+class ScratchPermissionError(PermissionError):
+    """Only recursive deletion of the validated scratch directory was denied."""
+
+    def __init__(self, error, ignored_count):
+        super().__init__(error.errno, error.strerror, error.filename)
+        self.ignored_count = ignored_count
 
 
 def output(arguments, root, *, environment=None):
@@ -128,12 +137,33 @@ def clean_volume(authority):
         if scratch.is_symlink():
             scratch.unlink()
         elif scratch.exists():
-            shutil.rmtree(scratch)
+            try:
+                shutil.rmtree(scratch)
+            except PermissionError as error:
+                if error.errno != errno.EACCES:
+                    raise
+                raise ScratchPermissionError(error, len(candidates)) from error
             print(f"Work cleanup: removed scratch at {scratch}", flush=True)
     return len(candidates)
 
 
+def clear_scratch_mount(scratch):
+    """Delete contents only; this process cannot see the volume root."""
+    if any(mount != scratch and mount.is_relative_to(scratch) for mount in mountpoints()):
+        raise ValueError(f"scratch contains a mount: {scratch}")
+    for path in scratch.iterdir():
+        if path.is_symlink() or not path.is_dir():
+            path.unlink()
+        else:
+            shutil.rmtree(path)
+
+
 def main():
+    if sys.argv[1:] == ["--clear-scratch-mount"]:
+        clear_scratch_mount(Path("/scratch"))
+        return 0
+    retry_file = Path(sys.argv[2]) if len(sys.argv) > 2 else None
+    retries = []
     failures = []
     for authority in json.loads(sys.argv[1]):
         try:
@@ -142,8 +172,15 @@ def main():
                 count = clean_volume(authority)
             print(f"Work cleanup: {authority['volume']}: removed {count} ignored files", flush=True)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
+            if retry_file is not None and isinstance(error, ScratchPermissionError):
+                retries.append(authority["volume"])
+                print(f"Work cleanup: {authority['volume']}: removed {error.ignored_count} ignored files; "
+                      f"retrying scratch: {error}", flush=True)
+                continue
             failures.append(authority["volume"])
             print(f"Work cleanup incomplete for {authority['volume']}: {error}; files retained where possible", file=sys.stderr)
+    if retries:
+        retry_file.write_text(json.dumps(retries))
     return bool(failures)
 
 

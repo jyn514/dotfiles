@@ -7,16 +7,18 @@ import sys
 root = Path.cwd()
 volume = Path(os.environ['SANDBOX_WORK'])
 workspace = volume / 'child'
+scratch = volume / '.sandbox-scratch-v1'
 jj = os.environ['JJ_REAL']
 
 def run(*arguments, cwd=workspace):
-    return subprocess.run([jj, *arguments], cwd=cwd, check=True, capture_output=True, text=True).stdout
+    return subprocess.run([jj, *arguments], cwd=cwd, check=True, stdout=subprocess.PIPE, text=True).stdout
 
 if sys.argv[1] == 'hold':
     import signal
     signal.pause()
 elif sys.argv[1] == 'busy':
     assert (workspace / 'out.tmp').exists()
+    assert (scratch / 'extracted/tool').exists()
 elif sys.argv[1] == 'seed':
     run('workspace', 'add', '--no-colocate', str(workspace), cwd=root)
     (workspace / '.gitignore').write_text('*.tmp\ncache/\n')
@@ -27,7 +29,13 @@ elif sys.argv[1] == 'seed':
     (volume / 'unclassified').write_text('keep outside registered workspace')
     (root / 'host-canary.tmp').write_text('host-backed canary')
     (workspace / 'escape.tmp').symlink_to(root / 'host-canary.tmp')
+    extracted = scratch / 'extracted'
+    extracted.mkdir(parents=True, mode=0o755)
+    (extracted / 'tool').touch()
+    (extracted / 'outside').symlink_to(volume / 'unclassified')
+    os.chown(extracted, 1001, 1001)
 else:
+    assert not scratch.exists()
     assert not (workspace / 'out.tmp').exists()
     assert not (workspace / 'cache/large').exists()
     assert (workspace / 'keep').read_text() == 'pending work'
