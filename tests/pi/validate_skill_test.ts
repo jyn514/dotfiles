@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EventEmitter } from "node:events";
-import validateSkill, { createValidateSkillTool, validateSkillWorker } from "../../config/pi-agent/pi-extensions/validate-skill";
+import validateSkill, { createValidateSkillTool } from "../../config/pi-agent/pi-extensions/validate-skill";
+import { validateSkillWorker } from "../../config/pi-agent/pi-extensions/validate-skill-worker";
 
 let cwd: string;
 beforeEach(() => { cwd = mkdtempSync(join(tmpdir(), "validate-skill-test-")); });

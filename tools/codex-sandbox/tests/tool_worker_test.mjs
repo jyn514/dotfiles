@@ -124,7 +124,7 @@ test("startup listens before loading the Pi tool module", async () => {
 });
 
 test("native skill validation uses the portable entry and ignores default skills", async () => {
-  const entry = { module: pathToFileURL(resolve(here, "../../../config/pi-agent/pi-extensions/validate-skill.ts")).href,
+  const entry = { module: pathToFileURL(resolve(here, "../../../config/pi-agent/pi-extensions/validate-skill-worker.ts")).href,
     export: "validateSkillWorker" };
   async function validate(path) {
     const socket = await connect({ tool: "validate_skill", params: { path }, entry }, nativeSocket);
