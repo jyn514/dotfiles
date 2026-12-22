@@ -84,6 +84,25 @@ class PrivateCommitTests(unittest.TestCase):
         self.assertEqual(self.rev('description(exact:"next public change\\n")-'), public)
         self.assertEqual(self.rev("@", "empty"), "true")
 
+    def assert_private_commit(self, private_parent, working):
+        self.assertEqual(self.rev("@-", "change_id"), working)
+        self.assertEqual(self.rev("@--"), private_parent)
+        self.assertNotEqual(self.rev("@", "change_id"), working)
+        self.assertEqual(self.rev("@-", "description.first_line()"), "secret: new settings")
+        self.assertEqual(self.rev("dev"), self.base)
+
+    def test_new_private_commit_keeps_its_place_above_the_stack(self):
+        private_parent = self.rev(self.private_stack())
+        working = self.rev("@", "change_id")
+        self.write("settings", "local edit\n")
+        self.write("remaining", "keep working\n")
+
+        self.jj("c", "--message=secret: new settings", "--", "settings")
+
+        self.assert_private_commit(private_parent, working)
+        self.assertEqual(self.jj("diff", "-r", "@-", "--name-only").stdout.strip(), "settings")
+        self.assertEqual(self.jj("diff", "--name-only").stdout.strip(), "remaining")
+
     def test_public_commit_leaves_other_children_of_its_base_unchanged(self):
         self.jj("new", self.base)
         self.write("bot", "bot change\n")
@@ -182,6 +201,13 @@ class PrivateCommitTests(unittest.TestCase):
         self.assertIn("--into", result.stderr)
         self.assertEqual(self.operation(), operation)
 
+    def test_new_private_commit_needs_no_public_destination(self):
+        left, right = self.ambiguous_stack()
+        working = self.rev("@", "change_id")
+        self.jj("c", "-msecret: new settings")
+        self.assertEqual(self.rev("@-", "change_id"), working)
+        self.assertEqual(set(self.rev("@--", 'commit_id ++ "\\n"').splitlines()), {left, right})
+
     def test_explicit_public_head_resolves_ambiguity(self):
         left, right = self.ambiguous_stack()
         self.jj("c", "--into", left, "-m", "public change")
@@ -191,7 +217,7 @@ class PrivateCommitTests(unittest.TestCase):
 
     def test_no_eligible_head_fails_without_rewriting(self):
         self.config.write_text(self.config.read_text().replace(
-            'private-commits = \'description("secret:*")\'', 'private-commits = "all()"'))
+            'private-commits = \'description("secret:*")\'', 'private-commits = "root()"'))
         operation = self.operation()
         result = self.jj("c", "-m", "public change", check=False)
         self.assertEqual(result.returncode, 2)
@@ -257,11 +283,11 @@ class PrivateCommitTests(unittest.TestCase):
         self.assertTrue(marker.exists())
         self.assert_public_commit()
 
-    def description_editor(self):
+    def description_editor(self, description="public change"):
         marker = self.directory / "description-editor-ran"
         editor = self.directory / "describe"
         editor.write_text(
-            f"#!/bin/sh\ntouch '{marker}'\nprintf '%s\\n' 'public change' > \"$1\"\n"
+            f"#!/bin/sh\ntouch '{marker}'\nprintf '%s\\n' '{description}' > \"$1\"\n"
         )
         editor.chmod(0o755)
         self.env["JJ_EDITOR"] = str(editor)
@@ -284,13 +310,36 @@ class PrivateCommitTests(unittest.TestCase):
         self.assertTrue(marker.exists())
         self.assert_public_commit()
 
+    def test_editor_can_change_a_public_draft_to_a_private_commit(self):
+        private_parent = self.rev(self.private_stack())
+        working = self.rev("@", "change_id")
+        self.write("settings", "local edit\n")
+        marker = self.description_editor("secret: new settings")
+
+        self.jj("c", "--editor", "-m", "public draft")
+
+        self.assertTrue(marker.exists())
+        self.assert_private_commit(private_parent, working)
+        self.assertEqual(self.rev("@", "empty"), "true")
+
     def test_explicit_editor_can_accompany_message_without_duplicate_flags(self):
         self.private_stack()
         self.write("public", "public edit\n")
         marker = self.description_editor()
-        self.jj("c", "--editor", "-m", "initial description")
+        self.jj("c", "--editor", "-m", "secret: initial description")
         self.assertTrue(marker.exists())
         self.assert_public_commit()
+
+    def test_unchanged_private_draft_description_is_used(self):
+        private_parent = self.rev(self.private_stack())
+        self.jj("describe", "-m", "secret: new settings")
+        working = self.rev("@", "change_id")
+        self.write("settings", "local edit\n")
+        self.env["JJ_EDITOR"] = "true"
+
+        self.jj("c")
+
+        self.assert_private_commit(private_parent, working)
 
     def test_message_looking_filename_does_not_suppress_editor(self):
         self.write("-m", "file content\n")
@@ -300,7 +349,24 @@ class PrivateCommitTests(unittest.TestCase):
         self.assertEqual(self.rev("@-", "description.first_line()"), "public change")
         self.assertEqual(self.jj("file", "show", "-r", "@-", "--", "-m").stdout, "file content\n")
 
-    def test_squash_failure_exit_status_propagates(self):
+    def test_repo_change_during_description_edit_stops_the_commit(self):
+        self.write("public", "public edit\n")
+        editor = self.directory / "describe-and-change-repo"
+        editor.write_text(
+            "#!/bin/sh\nset -e\njj new -m 'concurrent work'\n"
+            "printf '%s\\n' 'public change' > \"$1\"\n"
+        )
+        editor.chmod(0o755)
+        self.env["JJ_EDITOR"] = str(editor)
+
+        result = self.jj("c", check=False)
+
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("the repo changed while preparing the description", result.stderr)
+        self.assertEqual(self.rev("@", "description.first_line()"), "concurrent work")
+        self.assertEqual(self.rev('description(exact:"public change\\n")'), "")
+
+    def test_description_editor_failure_does_not_commit(self):
         self.write("public", "public edit\n")
         # The deliberately failing editor is supplied by this disposable fixture.
         result = self.jj("c", "--editor", check=False)

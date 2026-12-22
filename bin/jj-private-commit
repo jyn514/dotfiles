@@ -4,11 +4,11 @@
 
 (def usage "Usage: jj c [-m MESSAGE] [-i] [--tool TOOL] [--editor] [--into REVSET] [FILESETS...]
 
-Create a public commit while keeping private changes in the working copy.
-Select the sole public head in @'s ancestry, excluding git.private-commits
-and their descendants. Use --into to choose among ambiguous public heads.
-Insert only on paths to @, not on sibling branches from the public head.
-Keep @ in place, and do not advance the public base bookmark.")
+Commit a private description in place, like jj commit.
+For a public description, insert after the sole public head in @'s ancestry,
+excluding git.private-commits and their descendants. Use --into to choose a head.
+Public insertion keeps @ in place and leaves sibling branches and the base
+bookmark untouched.")
 
 (defn fail [message]
   (binding [*out* *err*]
@@ -18,60 +18,100 @@ Keep @ in place, and do not advance the public base bookmark.")
 (defn parse-args [args]
   ;; Only commit-style options pass through: squash's source/destination options
   ;; would let a later argument bypass public-history selection.
-  (loop [[arg & more] args, forwarded [], destination nil, description-option? false]
-    (let [result {:forwarded forwarded :destination destination :default-editor? (not description-option?)}]
+  (loop [[arg & more] args, selection [], description [], destination nil]
+    (let [result {:selection selection :description description :destination destination}]
       (cond
         (nil? arg) result
         (#{"-h" "--help"} arg) (do (println usage) (System/exit 0))
-        (= "--" arg) (assoc result :forwarded (into forwarded (cons arg more)))
-        (#{"-i" "--interactive" "--editor"} arg)
-        (recur more (conj forwarded arg) destination (or description-option? (= arg "--editor")))
+        (= "--" arg) (assoc result :selection (into selection (cons arg more)))
+        (= "--editor" arg) (recur more selection (conj description arg) destination)
+        (#{"-i" "--interactive"} arg)
+        (recur more (conj selection arg) description destination)
         (#{"-m" "--message" "--tool" "--into"} arg)
         (do
           (when (nil? (first more)) (fail (str arg " requires a value")))
-          (if (= arg "--into")
-            (recur (next more) forwarded (first more) description-option?)
-            (recur (next more) (into forwarded [arg (first more)]) destination
-                   (or description-option? (contains? #{"-m" "--message"} arg)))))
+          (case arg
+            "--into" (recur (next more) selection description (first more))
+            "--tool" (recur (next more) (into selection [arg (first more)]) description destination)
+            (recur (next more) selection (into description [arg (first more)]) destination)))
         (str/starts-with? arg "--message=")
-        (recur more (conj forwarded arg) destination true)
+        (recur more selection (conj description arg) destination)
         (str/starts-with? arg "--tool=")
-        (recur more (conj forwarded arg) destination description-option?)
+        (recur more (conj selection arg) description destination)
         (str/starts-with? arg "--into=")
-        (recur more forwarded (subs arg (count "--into=")) description-option?)
+        (recur more selection description (subs arg (count "--into=")))
         (and (str/starts-with? arg "-m") (> (count arg) 2))
-        (recur more (into forwarded ["-m" (subs arg 2)]) destination true)
+        (recur more selection (into description ["-m" (subs arg 2)]) destination)
         (str/starts-with? arg "-") (fail (str "unsupported option " arg "\n" usage))
-        :else (recur more (conj forwarded arg) destination description-option?)))))
+        :else (recur more (conj selection arg) description destination)))))
 
 (defn jj-output [& args]
   (let [{:keys [exit out]} @(process/process (into ["jj"] args) {:out :string :err :inherit})]
     (when-not (zero? exit) (System/exit exit))
-    (str/trim out)))
+    out))
 
-(let [{:keys [forwarded destination default-editor?]} (parse-args *command-line-args*)
-      ;; Squash can silently reuse an empty description; commit must ask for one.
-      forwarded (if default-editor? (into ["--editor"] forwarded) forwarded)
-      private (jj-output "config" "get" "git.private-commits")
-      candidates (str "heads(::@- ~ (" private ")::)")
-      selected (if destination (str "(" candidates ") & (" destination ")") candidates)
-      ids (str/split-lines (jj-output "log" "--no-graph" "--color=never" "-r" selected
-                                     "-T" "commit_id ++ \"\\n\""))
-      ids (remove str/blank? ids)]
-  (case (count ids)
-    0 (fail "no eligible public destination; --into must select a public head in @'s ancestry")
-    1 (let [public-head (first ids)
-            ;; --insert-after alone reparents every child, including other branches.
-            working-children (str public-head "+ & ::@")
-            {:keys [exit]} @(process/process
-                            (into ["jj" "squash" "--insert-after" public-head
-                                   "--insert-before" working-children "--keep-emptied"] forwarded)
-                            {:in :inherit :out :inherit :err :inherit})]
-        (System/exit exit))
-    (do
-      (binding [*out* *err*]
-        (println "jj-private-commit: multiple public heads; choose one with --into REVSET:")
-        (print (jj-output "log" "--no-graph" "--color=never" "-r" selected
-                          "-T" "commit_id.short() ++ \" \" ++ description.first_line() ++ \"\\n\""))
-        (println))
-      (System/exit 2))))
+(defn run-jj [args]
+  (System/exit (:exit @(process/process (into ["jj"] args)
+                                        {:in :inherit :out :inherit :err :inherit}))))
+
+(defn draft-operation [base description]
+  ;; Let jj combine -m paragraphs and clean up the editor's message. Describe
+  ;; off the operation log so cancellation does not rename the working change.
+  (let [{:keys [exit err]} @(process/process
+                            (into ["jj" "--color=never" "--at-op" base
+                                   "--no-integrate-operation" "describe"] description)
+                            {:in :inherit :out :inherit :err :string})
+        receipt #"(?m)^Operation left uncommitted because --no-integrate-operation was requested: ([0-9a-f]+)\r?\n"
+        unchanged #"(?m)^Nothing changed\.\r?\n"
+        [_ operation] (re-find receipt err)]
+    (binding [*out* *err*]
+      (print (if (zero? exit)
+               (-> err (str/replace receipt "") (str/replace unchanged ""))
+               err))
+      (flush))
+    (when-not (zero? exit) (System/exit exit))
+    (cond
+      operation operation
+      ;; jj does not create an operation if the description did not change.
+      (re-find unchanged err) base
+      :else (fail "could not locate the draft description operation"))))
+
+(defn insert-public [private destination commit-args]
+  (let [candidates (str "heads(::@- ~ (" private ")::)")
+        selected (if destination (str "(" candidates ") & (" destination ")") candidates)
+        ids (remove str/blank?
+                    (str/split-lines (jj-output "log" "--no-graph" "--color=never" "-r" selected
+                                                "-T" "commit_id ++ \"\\n\"")))]
+    (case (count ids)
+      0 (fail "no eligible public destination; --into must select a public head in @'s ancestry")
+      1 (let [public-head (first ids)
+              ;; --insert-after alone reparents every child, including other branches.
+              working-children (str public-head "+ & ::@")]
+          (run-jj (into ["squash" "--insert-after" public-head
+                         "--insert-before" working-children "--keep-emptied"] commit-args)))
+      (do
+        (binding [*out* *err*]
+          (println "jj-private-commit: multiple public heads; choose one with --into REVSET:")
+          (print (jj-output "log" "--no-graph" "--color=never" "-r" selected
+                            "-T" "commit_id.short() ++ \" \" ++ description.first_line() ++ \"\\n\""))
+          (flush))
+        (System/exit 2)))))
+
+(let [{:keys [selection description destination]} (parse-args *command-line-args*)
+      private (str/trim (jj-output "config" "get" "git.private-commits"))
+      base (str/trim (jj-output "op" "log" "--no-graph" "-n" "1" "-T" "id"))
+      draft (draft-operation base description)
+      private-draft? (not (str/blank? (jj-output "--at-op" draft "log" "--no-graph"
+                                                "-r" (str "@ & (" private ")") "-T" "commit_id")))
+      message (jj-output "--at-op" draft "log" "--no-graph" "--color=never"
+                         "-r" "@" "-T" "description")
+      commit-args (into [(str "--message=" message)] selection)]
+  ;; Do not apply a description drafted for a different working change.
+  (when-not (= base (str/trim (jj-output "--at-op=@" "op" "log" "--no-graph"
+                                        "-n" "1" "-T" "id")))
+    (fail "the repo changed while preparing the description; rerun jj c"))
+  (if private-draft?
+    (if destination
+      (fail "--into only applies to public commits")
+      (run-jj (into ["commit"] commit-args)))
+    (insert-public private destination commit-args)))
