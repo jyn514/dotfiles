@@ -533,7 +533,7 @@ class TestEnvironmentTest(unittest.TestCase):
                 self.assertEqual(before, self.snapshot(self.old_home))
 
     def test_java_home_overrides_inherited_options_and_supports_spaces_and_nesting(self) -> None:
-        executable = os.environ.get("DOTFILES_TEST_JAVA_REAL") or shutil.which("java")
+        executable = shutil.which(os.environ.get("DOTFILES_TEST_JAVA_REAL") or "java")
         if not executable:
             self.skipTest("Java is required")
         fixture = ROOT / "tests/fixtures/TestEnvironmentHomeProbe.java"

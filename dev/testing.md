@@ -5,19 +5,18 @@ See the [development index](README.md) for change guidelines and maintenance tas
 
 ## Dependencies and setup
 
-Before running native JavaScript suites or compaction replays, install the locked dependencies on first setup or after dependency changes.
-This requires Node/npm; Pi tests and replays also require Bun.
-Run the install before starting tests, not alongside them:
+Install the checkout's locked JavaScript dependencies before running `dev/test`, native JavaScript suites, or compaction replays. The default test suite uses the locked Pi SDK to inspect exported sessions. Run this from the checkout on first setup and after lockfile changes, including in the Pi sandbox:
 
 ```sh
 npm ci --ignore-scripts --no-audit --no-fund
+```
+
+The native Pi tests and replays also need Bun. For the native pi-link and `bsky-read` suites, install their locked dependencies before starting the tests:
+
+```sh
 npm ci --prefix tools/pi-link --ignore-scripts --no-audit --no-fund
 npm ci --prefix tools/bsky-read --ignore-scripts --no-audit --no-fund
 ```
-
-The second command installs the local pi-link fork's locked WebSocket dependency for its native regression tests.
-The third installs `bsky-read`'s locked dependencies for its native regression tests.
-This makes tests and replays use the locked Pi SDK instead of Bun's auto-installed or cached version.
 
 Install the Python runtime requirements in `install/python.txt` in the same environment as pytest.
 Native integration cases also use SQLite's `sqlite3` command, Java, `xdg-mime`, Codex, mosh, and restic;
