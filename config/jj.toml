@@ -38,13 +38,9 @@ bookmark-advance-to = "heads(::@- ~ private()::)"
 # i use a bunch of emails; easier to just track author name
 log = '@ | trunk()..author(substring:"jyn" | "325577925+one-esk-nineteen@users.noreply.github.com") ~ (trunk()..untracked_remote_bookmarks() ~ untracked_remote_bookmarks()) | trunk()'
 
-[[--rust]]
+[[--scope]]
 --when.repositories = ["~/work"]
-[--rust.git]
-private-commits = 'subject(exact:"apfs-workaround")'
-[--rust.revsets]
-bookmark-advance-to = "closest_pushable(@-)"
-[--rust.agent]
+[--scope.agent]
 identity = "default"
 
 [revset-aliases]

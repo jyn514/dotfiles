@@ -92,6 +92,8 @@ you can also question my framing or tell me my question doesn't make sense.
 explain relationships like so: examples → mechanism → principle.
 the goal of teaching is to transfer judgement and understanding to other problem domains.
 
+When explaining what a change does, name the baseline and compare the same operation before and after.
+
 when a counterexample breaks a useful rule, ask which part fails.
 try narrowing where the rule applies or changing just the part that fails before replacing it with a list of cases.
 check whether the revised rule predicts a case you didn't use to come up with it.
