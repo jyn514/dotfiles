@@ -2363,13 +2363,20 @@ class ManifestTest(unittest.TestCase):
         adapter_mounts.clear()
         args.prefix = "next-instance"
         args.state = str(self.repo / "next-state")
+        # A runtime can map the launcher's UID and GID to different container IDs.
+        mapped_identity = (os.getuid() + 1, os.getgid() + 1)
         with mock.patch.object(sandbox_proxies, "OUTER_RUNTIME", runtime), \
+                mock.patch.object(sandbox_proxies, "proxy_container_identity", return_value=mapped_identity), \
                 mock.patch.object(sandbox_proxies, "runtime_directory", return_value=self.repo), \
                 mock.patch.object(sandbox_proxies, "resolve_caddy_image", return_value=image), \
+                mock.patch.object(sandbox_proxies, "accepted_caddy_image", return_value=image), \
                 mock.patch.object(sandbox_proxies, "proxy_repository_mount_args", return_value=[]), \
                 mock.patch.object(sandbox_proxies.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "")):
+            command = self.command(argv=["zulip-proxy"], network=True)
             next_proxy = sandbox_proxies.start_one_proxy(args, self.repo, "repository", {"zulip": "sha256:" + "0" * 64},
-                {"proxies": []}, threading.Lock(), "zulip", self.command(argv=["zulip-proxy"], network=True))
+                {"proxies": []}, threading.Lock(), "zulip", command)
+            saved_proxy = json.loads(Path(args.state).read_text())["proxies"][0]
+            sandbox_proxies._validate_proxy_implementation(saved_proxy, command, uid=os.getuid(), gid=os.getgid())
         self.assertNotEqual(first_pair_token, next_proxy["pair-token"])
         self.assertEqual([next_proxy["pair-token"]], helper_tokens)
         self.assertEqual(next_proxy["pair-token"], adapter_environment["ZULIP_CADDY_TOKEN"])

@@ -1716,10 +1716,10 @@ def start_one_proxy(
         resolved = resolved_zulip_broker_plan(
             Path(__file__).parents[1] / "zulip-proxy",
             Path(__file__).with_name("auth-proxy") / "typed_broker.py",
-            images[name], os.getuid(), os.getgid(), selected_network,
+            images[name], container_uid, container_gid, selected_network,
         )
         helper = resolved_zulip_helper_plan(Path(__file__).with_name("auth-proxy"),
-                                            helper_image, os.getuid(), os.getgid())
+                                            helper_image, container_uid, container_gid)
         caddy_identity = resolve_caddy_image(OUTER_RUNTIME)
         upstream = zulip_site(Path(args.zuliprc))
         pair_token = uuid.uuid4().hex + "." + uuid.uuid4().hex + "." + uuid.uuid4().hex
