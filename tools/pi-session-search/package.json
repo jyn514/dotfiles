@@ -34,6 +34,8 @@
   "files": [
     "cli.ts",
     "index.ts",
+    "session-store.ts",
+    "edit-candidate-schema.ts",
     "LICENSE",
     "COPYRIGHT",
     "README.md",

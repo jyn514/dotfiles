@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { EventEmitter } from "node:events";
 import { join } from "node:path";
 import type { SessionInfo } from "@earendil-works/pi-coding-agent";
-import sessionTools, { readSessionWorker } from "../../config/pi-agent/pi-extensions/session-tools.ts";
+import sessionTools from "../../config/pi-agent/pi-extensions/session-tools.ts";
+import { readSessionWorker } from "../../config/pi-agent/pi-extensions/read-session-worker.ts";
 import sessionTitle, {
   editHistoricSessionTitles,
   normalizeSessionTitle,

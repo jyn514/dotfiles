@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-import { access, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, cp, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -16,6 +16,73 @@ const packageDir = process.env.PI_PACKAGE_DIR ?? "/opt/agent-pi/src/packages/cod
 const manifest = JSON.parse(await readFile(join(packageDir, "package.json"), "utf8"));
 const sdkUrl = pathToFileURL(resolve(packageDir, manifest.exports["."].import)).href;
 const sdk = await import(sdkUrl);
+
+test("read_session worker runs in Bun without checkout dependencies or auto-install", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "slim-guest-reader-"));
+  const source = join(dir, "source");
+  const guest = join(dir, "guest");
+  const sessions = join(dir, "sessions");
+  await Promise.all([guest, sessions].map(path => mkdir(path)));
+  for (const path of ["config/pi-agent/pi-extensions", "tools/pi-session-search", "libexec"]) {
+    await mkdir(dirname(join(source, path)), { recursive: true });
+    await cp(join(root, path), join(source, path), { recursive: true,
+      filter: path => !path.split("/").includes("node_modules") });
+  }
+  // A parent's node_modules would make the copied worker resolve checkout-like
+  // dependencies, hiding the missing-dependency failure this test protects.
+  for (let path = source; ; path = dirname(path)) {
+    assert.equal(fs.existsSync(join(path, "node_modules")), false, `unexpected dependencies above ${source}`);
+    if (path === dirname(path)) break;
+  }
+  const manager = sdk.SessionManager.create(guest, sessions);
+  manager.appendMessage({ role: "user", content: "slim guest transcript", timestamp: Date.now() });
+  manager.appendSessionInfo("Slim guest title");
+  manager.ensurePersisted();
+  const sessionFile = manager.getSessionFile();
+  const socket = join(dir, "worker.sock");
+  const ready = join(dir, "worker-ready");
+  const worker = spawn("bun", ["--no-install", join(root, "tools/codex-sandbox/image/tool-worker.mjs")], {
+    cwd: guest,
+    env: { ...process.env, CODEX_SANDBOX_TOOL_SOCKET: socket, CODEX_SANDBOX_TOOL_READY: ready,
+      CODEX_SANDBOX_PI_TOOL_MODULE: sdkUrl, PI_SESSION_SEARCH_ROOT: sessions,
+      BUN_INSTALL_CACHE_DIR: join(dir, "empty-bun-cache") },
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  let stderr = "";
+  worker.stderr.on("data", chunk => { stderr += chunk; });
+  const keys = ["CODEX_SANDBOX_TOOL_CONTAINER", "CODEX_SANDBOX_TOOL_CONNECT", "CODEX_SANDBOX_TOOL_COMMAND",
+    "CODEX_SANDBOX_GUEST_CWD", "CODEX_SANDBOX_GUEST_REPO", "PI_SESSION_SEARCH_ROOT"];
+  const saved = Object.fromEntries(keys.map(key => [key, process.env[key]]));
+  t.after(async () => {
+    for (const key of keys) saved[key] === undefined ? delete process.env[key] : process.env[key] = saved[key];
+    if (worker.exitCode === null && worker.signalCode === null) {
+      const exited = once(worker, "exit"); worker.kill(); await exited;
+    }
+    await rm(dir, { recursive: true, force: true });
+  });
+  for (let n = 0; ; n++) {
+    try { await access(ready); break; } catch {
+      assert.ok(n < 100 && worker.exitCode === null, `worker failed: ${stderr}`);
+      await new Promise(resolveDelay => setTimeout(resolveDelay, 20));
+    }
+  }
+  Object.assign(process.env, {
+    CODEX_SANDBOX_TOOL_CONTAINER: "fixture",
+    CODEX_SANDBOX_TOOL_CONNECT: join(root, "tools/codex-sandbox/sandbox-tool-connect"),
+    CODEX_SANDBOX_GUEST_CWD: guest, CODEX_SANDBOX_GUEST_REPO: guest,
+    PI_SESSION_SEARCH_ROOT: sessions,
+    CODEX_SANDBOX_TOOL_COMMAND: JSON.stringify(["/usr/bin/env", `CODEX_SANDBOX_TOOL_SOCKET=${socket}`,
+      process.execPath, join(root, "tools/codex-sandbox/image/tool-connect.mjs")]),
+  });
+  const attachment = createGuestAttachment(process.env);
+  const entry = { module: pathToFileURL(join(source, "config/pi-agent/pi-extensions/read-session-worker.ts")).href,
+    export: "readSessionWorker" };
+  const result = await attachment.call("read_session", { sessionFile }, { model: null, session: null },
+    undefined, undefined, undefined, undefined, entry);
+  assert.notEqual(result.isError, true, JSON.stringify(result));
+  assert.match(JSON.stringify(result), /slim guest transcript/);
+  assert.equal(result.details.sessionTitle, "Slim guest title");
+});
 
 test("registered read_session reads a guest session through the actual worker", async t => {
   const dir = await mkdtemp(join(tmpdir(), "routed-reader-"));
