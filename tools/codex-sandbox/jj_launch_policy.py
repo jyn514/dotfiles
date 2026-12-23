@@ -151,15 +151,29 @@ def parse_policy(text: str, path: Path) -> dict:
         raise ValueError(f"invalid TOML in JJ policy: {path}") from None
 
 
-def check_command_policy(text: str, path: Path) -> None:
-    """Reject grants in the global file rather than silently dropping them."""
-    policy = parse_policy(text, path)
-    rules = policy.get("when", {})
-    if not isinstance(rules, dict) or not all(isinstance(entry, dict) for entry in rules.values()):
+def scoped_push_rules(policy: dict, path: Path, home: Path) -> dict[Path, dict[str, str]]:
+    """Interpret host-side push selectors; the proxy never authorizes from this TOML."""
+    conditions = policy.get("when", {})
+    if not isinstance(conditions, dict) or not all(isinstance(entry, dict) for entry in conditions.values()):
         raise ValueError(f"JJ policy 'when' and its entries must be tables: {path}")
-    if "push" in policy or any("push" in entry for entry in rules.values()):
-        raise ValueError(f"JJ push rules no longer belong in {path}; move each rule to a top-level [push] "
-                         f"table in {POLICY_NAME} in a parent directory of the checkout, outside any checkout")
+    if "push" in policy:
+        raise ValueError(f'Global JJ push policy requires [when."checkout-under:PATH".push]: {path}')
+    rules = {}
+    for selector, entry in conditions.items():
+        if "push" not in entry:
+            continue
+        prefix = "checkout-under:"
+        if not selector.startswith(prefix):
+            raise ValueError(f"Unsupported JJ push selector {selector!r}; expected checkout-under:PATH: {path}")
+        directory = selector.removeprefix(prefix)
+        scope = home / directory[2:] if directory.startswith("~/") else Path(directory)
+        if (scope.anchor != "/" or scope == Path("/") or ".." in scope.parts or
+                any(char in directory for char in ("\0", "\r", "\n")) or directory.startswith("~//")):
+            raise ValueError(f"JJ push selector requires an absolute directory or ~/path, without '..': {selector!r} in {path}")
+        if scope in rules:
+            raise ValueError(f"Duplicate JJ push scope {scope}: {path}")
+        rules[scope] = check_push_rule(entry["push"], f"{path} ({selector})")
+    return rules
 
 
 def selected_push(checkout: Path, *, forbidden: tuple[Path, ...]) -> dict[str, str] | None:
@@ -178,15 +192,18 @@ def selected_push(checkout: Path, *, forbidden: tuple[Path, ...]) -> dict[str, s
 def parse_push_policy(text: str, path: Path) -> dict[str, str]:
     """Require a dedicated push file, not a second source of command rules."""
     policy = parse_policy(text, path)
-    push = policy.get("push")
-    if (set(policy) != {"push"} or not isinstance(push, dict) or
-            set(push) != {"remote", "github_owner", "branch_prefix"} or
+    if set(policy) != {"push"}:
+        raise ValueError(f"JJ ancestor policy must contain only [push]: {path}")
+    return check_push_rule(policy["push"], str(path))
+
+
+def check_push_rule(push: object, location: str) -> dict[str, str]:
+    if (not isinstance(push, dict) or set(push) != {"remote", "github_owner", "branch_prefix"} or
             not all(isinstance(value, str) for value in push.values()) or
             not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", push["remote"]) or
             not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", push["github_owner"]) or
             not push["branch_prefix"].endswith("/") or "\x00" in push["branch_prefix"]):
-        raise ValueError(f"JJ push policy must contain only [push] with a valid remote, github_owner, "
-                         f"and branch_prefix: {path}")
+        raise ValueError(f"JJ push rule requires a valid remote, github_owner, and branch_prefix: {location}")
     return push
 
 
@@ -248,14 +265,22 @@ def snapshot_policy(*, home: Path, checkout: Path, config: Path,
         xdg = home / ".config"
     command_path = xdg / "codex-sandbox" / POLICY_NAME
     toml = read_host_file(command_path, forbidden=forbidden, limit=POLICY_LIMIT)
+    rules = {}
     if toml is None:
         toml = read_fallback()
     else:
-        check_command_policy(toml, command_path)
-    selected = selected_push(checkout, forbidden=(*writable, command_path))
+        policy = parse_policy(toml, command_path)
+        rules = scoped_push_rules(policy, command_path, home)
+        if rules and policy.keys() == {"when"}:
+            toml = read_fallback()
+    # Compare literal scope components to the canonical checkout. Following a
+    # selector symlink could redirect a previously approved path to another repo.
+    selected = next((rules[root] for root in (checkout, *checkout.parents) if root in rules), None)
     if selected is None:
-        notice_push(f"no eligible {POLICY_NAME} above the checkout; to opt in, put a [push] rule in a parent "
-                    "directory outside all checkouts and sandbox-writable trees.")
+        selected = selected_push(checkout, forbidden=(*writable, command_path))
+    if selected is None:
+        notice_push('no host policy matches this checkout; to opt in, add '
+                    f'[when."checkout-under:PATH".push] in {command_path}.')
         return PolicySnapshot(toml)
     push = pin_push(selected, config)
     if push is None:

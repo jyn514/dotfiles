@@ -465,8 +465,9 @@ The proxy does not maintain a remote-name allowlist or validate remote URLs or t
 Requests cannot add remotes, change remote URLs, or override configuration to select helpers, hooks, or SSH commands.
 The launcher mounts the existing fetch credential at `/run/secrets/github-token`.
 
-The launcher looks for a push policy above the canonical active host checkout, not above the invocation directory or shared JJ backing store.
-The nearest policy outside any checkout or sandbox-writable tree can bind the active root to one approved GitHub HTTPS destination and branch prefix.
+The launcher selects push policy for the canonical active host checkout, not the invocation directory or shared JJ backing store.
+It prefers the most specific matching host `checkout-under:` rule, then the nearest eligible ancestor policy.
+Policy outside all checkouts and sandbox-writable trees can bind the active root to one approved GitHub HTTPS destination and branch prefix.
 A push may select multiple branches, but each must be explicitly named and match the approved prefix.
 The proxy checks every actual ref update and rejects the whole batch before handing it to Git for publication if any update violates policy, including branch deletion or tag updates.
 An update may replace published history without an extra flag or setting.

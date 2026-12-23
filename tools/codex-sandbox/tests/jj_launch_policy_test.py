@@ -25,6 +25,10 @@ branch_prefix = "dev/"
 '''
 
 
+def scoped_rule(directory, prefix):
+    return RULE.replace("[push]", f'[when."checkout-under:{directory}".push]').replace("dev/", prefix)
+
+
 class JjLaunchPolicyTest(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -82,8 +86,8 @@ class JjLaunchPolicyTest(unittest.TestCase):
         stage.assert_not_called()
         self.assertIsNone(launch.push)
         self.assertEqual(
-            "notice: JJ push disabled: no eligible jj-policy.toml above the checkout; "
-            "to opt in, put a [push] rule in a parent directory outside all checkouts and sandbox-writable trees.\n",
+            'notice: JJ push disabled: no host policy matches this checkout; to opt in, add '
+            f'[when."checkout-under:PATH".push] in {self.policy_file}.\n',
             stderr.getvalue(),
         )
 
@@ -152,11 +156,54 @@ class JjLaunchPolicyTest(unittest.TestCase):
         self.assertEqual(COMMANDS, snapshot.toml)
         self.assertIsNone(snapshot.push)
 
-    def test_legacy_global_push_requires_migration_even_with_an_ancestor_grant(self):
+    def test_scoped_rule_only_uses_reviewed_commands_and_grants_inside_writable_checkout(self):
         self.enable()
-        self.policy_file.write_text(RULE.replace("[push]", '[when."checkout-under:~/src/team".push]'))
-        with self.assertRaisesRegex(ValueError, r"move each rule to a top-level \[push\]"):
-            self.snapshot()
+        (self.repo.parent / ".jj").mkdir()
+        self.policy_file.write_text(scoped_rule("~/src/team", "scoped/"))
+        alias = self.home / "alias"
+        alias.symlink_to(self.repo)
+        snapshot = self.snapshot(alias)
+        self.assertEqual(policy.FALLBACK.read_bytes(), snapshot.toml.encode("utf-8"))
+        self.assertEqual("scoped/", json.loads(snapshot.push.json)["branch_prefix"])
+        self.assertEqual(snapshot.push, self.snapshot(self.repo.parent).push)
+        with mock.patch.object(policy, "boot_credential") as stage:
+            self.assertIsNone(self.snapshot(self.other).stage(self.runtime).push)
+        stage.assert_not_called()
+
+    def test_most_specific_global_scope_wins_then_ancestor_policy_is_fallback(self):
+        self.enable()
+        scope = self.repo.parent
+        text = COMMANDS + scoped_rule("~/src", "outer/") + scoped_rule(str(scope), "inner/")
+        self.policy_file.write_bytes(text.encode("utf-8"))
+        snapshot = self.snapshot()
+        self.assertEqual(text, snapshot.toml)
+        self.assertEqual("inner/", json.loads(snapshot.push.json)["branch_prefix"])
+        self.assertEqual("outer/", json.loads(self.snapshot(self.other).push.json)["branch_prefix"])
+        self.policy_file.write_text(scoped_rule("~/src/team-other", "other/"))
+        self.assertEqual("dev/", json.loads(self.snapshot().push.json)["branch_prefix"])
+
+    def test_scoped_policy_does_not_follow_selector_symlink_outside_tree(self):
+        self.enable()
+        self.push_file.unlink()
+        alias = self.repo.parent / "moved"
+        alias.symlink_to(self.other)
+        self.policy_file.write_text(scoped_rule("~/src/team/moved", "scoped/"))
+        self.assertIsNone(self.snapshot(alias).push)
+
+    def test_bad_global_push_rules_do_not_fall_back_to_ancestor_grant(self):
+        self.enable()
+        for raw, error in (
+                (RULE, "Global JJ push policy requires"),
+                (RULE.replace("[push]", '[when."remote:upstream".push]'), "Unsupported JJ push selector"),
+                (scoped_rule("src/team", "scoped/"), "absolute directory"),
+                (scoped_rule("~/src/../other", "scoped/"), "absolute directory"),
+                (scoped_rule("~//outside", "scoped/"), "absolute directory"),
+                (scoped_rule("~/src/team", "a/") + scoped_rule(str(self.repo.parent), "b/"), "Duplicate JJ push scope"),
+                (scoped_rule("~/unrelated", "missing-slash"), "valid remote, github_owner, and branch_prefix")):
+            with self.subTest(raw=raw):
+                self.policy_file.write_text(raw)
+                with self.assertRaisesRegex(ValueError, error):
+                    self.snapshot()
 
     def test_unsafe_or_malformed_nearest_push_file_never_falls_back(self):
         self.enable()

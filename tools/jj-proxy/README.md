@@ -154,20 +154,26 @@ For `op diff`, use `--from` and `--to`; the policy blocks `--operation`.
 Only provision a push credential when you trust the host launcher and proxy image sources.
 The [writable dotfiles checkout](../codex-sandbox/README.md#execution-model-and-workspace-access) can contain host launcher code; the policy rules do not protect a later startup from unreviewed edits to that code.
 
-On the host, put a `jj-policy.toml` file in the directory that holds the checkouts you want to enable. For example, put this in `~/src/acme/jj-policy.toml` if the checkouts are under `~/src/acme/`:
+To enable push for `~/work` and its nested checkouts, add this rule to `~/.config/codex-sandbox/jj-policy.toml` on the host (or use `$XDG_CONFIG_HOME` if set):
 
 ```toml
-[push]
+[when."checkout-under:~/work".push]
 remote = "origin"
 github_owner = "acme"
 branch_prefix = "jyn/"
 ```
 
-The launcher starts at the active checkout's parent and uses the nearest policy file outside any checkout or sandbox-writable tree. Put the file at its real host path, not behind a symlink; it must belong to your host user and must not be writable by other users. An invalid or unsafe policy at an eligible location stops startup instead of falling back to a broader grant.
+Use the real host directory, as an absolute path or a path starting with `~/`.
+The launcher matches the active checkout's canonical path and uses the most specific matching rule.
+A file containing only scoped push rules keeps the [default command policy](./policy.toml); an existing command override can include these rules alongside its command tables.
+This file is separate from native JJ configuration.
+
+If no scoped rule matches, the launcher still looks for a dedicated `jj-policy.toml` with a top-level `[push]` table in the active checkout's parent directories and uses the nearest eligible one.
+Both policy locations must be outside all checkouts and sandbox-writable trees.
+The file must belong to your host user, must not be writable by other users, and cannot be reached through a symlink.
+An invalid or unsafe policy at an eligible location stops startup instead of falling back to a broader grant.
 
 The launcher checks the GitHub owner and pins the configured HTTPS remote of the active checkout. A secondary mounted checkout cannot supply or use the grant.
-
-`~/.config/codex-sandbox/jj-policy.toml` (or the equivalent under `$XDG_CONFIG_HOME`) still overrides the [default command policy](./policy.toml). If it contains a legacy `when.…push` rule, remove that block and put its fields under `[push]` in the directory it used to name, provided that directory is outside all checkouts.
 
 Provision the [separate proxy credential](../codex-sandbox/lima/credentials.md#provision-the-jj-push-credential), then start a fresh sandbox.
 An existing session keeps the policy it was started with.
@@ -244,7 +250,8 @@ The Rust suite covers command and Landlock execution policy, linked-workspace cr
 For the security model, mount topology, protocol, and rationale, read the [design](./design.typ).
 The checked-in [`policy.toml`](./policy.toml) is the default policy for command permissions, blocked options, and author hooks.
 The launcher reads the host policy at startup and supplies a snapshot to the proxy, which validates it before opening the readiness socket.
-The launcher checks for a separate [parent-directory push policy](#opt-in-to-push) for the active checkout. The proxy receives only the resulting grant and enforces it on each push.
+The launcher selects a [push rule](#opt-in-to-push) for the active checkout and passes the resulting grant separately from command policy.
+The proxy enforces the grant on each push.
 Requests cannot change either the policy or the grant.
 
 ### Policy format

@@ -653,7 +653,10 @@ The trusted launcher supplies `JJ_PROXY_REPO` as the active root and `JJ_PROXY_W
 `root`, `git_dir`, `common_dir`, `jj_repo`, and `lock`.
 Derive this set from the #link("launcher-interface.typ")[launcher workspace descriptions], deduplicating identical roots.
 Validate it before readiness; guest cwd and selectors cannot add startup backing-repository authority.
-The launcher snapshots the host-owned JJ command policy at startup. Separately, it looks for the nearest host-owned `jj-policy.toml` above the active checkout, skipping locations inside any checkout or sandbox-writable tree.
+The launcher snapshots the host-owned JJ policy at startup.
+For push, it uses the most specific `checkout-under:` rule matching the canonical active checkout.
+If no scoped rule matches, it looks for the nearest host-owned `jj-policy.toml` above that checkout.
+Neither source can grant push from inside a checkout or sandbox-writable tree.
 The grant applies only to the active root and pins its GitHub destination and branch prefix.
 The write credential is mounted only into the authorized JJ proxy, separately from the token exposed as `GH_TOKEN`.
 Linked workspaces inherit the matched backing repository's authority and request lock by filesystem identity without adding mounts.

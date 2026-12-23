@@ -356,8 +356,9 @@ class WorkspaceProxyTest(unittest.TestCase):
         policy = helpers.jj_launch_policy
         runtime = mock.Mock(spec=policy.VMRuntime)
 
-        rule = '[push]\nremote = "publish"\ngithub_owner = "acme"\nbranch_prefix = "dev/"\n'
-        # Put the secondary checkout's policy on a separate ancestor chain.
+        rule = 'remote = "publish"\ngithub_owner = "acme"\nbranch_prefix = "dev/"\n'
+        command_path = xdg / "codex-sandbox/jj-policy.toml"
+        command_path.parent.mkdir(parents=True)
         secondary = self.root / "secondary"
         secondary.mkdir()
         records = [self.records[0], self.record(secondary / "dotfiles", "/home/codex/src/dotfiles-2")]
@@ -366,14 +367,16 @@ class WorkspaceProxyTest(unittest.TestCase):
         for record, repo_name in zip(records, ("active", "secondary")):
             subprocess.run(["git", "config", "--file", str(Path(record["common_dir"]) / "config"),
                             "remote.publish.url", f"https://github.com/acme/{repo_name}"], check=True)
-        (secondary / "jj-policy.toml").write_text(rule)
+        command_path.write_text(f'[when."checkout-under:{secondary}".push]\n{rule}')
         with mock.patch.dict(os.environ, XDG_CONFIG_HOME=str(xdg)), \
                 mock.patch.object(helpers, "OUTER_RUNTIME", runtime), \
                 mock.patch.object(policy.sys, "platform", "linux"):
             self.assertIsNone(helpers.current_jj_policy(args, self.repo).push)
-            (self.repo.parent / "jj-policy.toml").write_text(rule)
-            grant = helpers.current_jj_policy(args, self.repo).push
-            self.assertEqual("https://github.com/acme/active", json.loads(grant.json)["url"])
+            with command_path.open("a") as output:
+                output.write(f'[when."checkout-under:{self.repo.parent}".push]\n{rule}')
+            snapshot = helpers.current_jj_policy(args, self.repo)
+            self.assertEqual(policy.FALLBACK.read_text(), snapshot.toml)
+            self.assertEqual("https://github.com/acme/active", json.loads(snapshot.push.json)["url"])
 
     def test_idle_push_always_refreshes_even_when_policy_text_matches(self):
         policy = helpers.jj_launch_policy
