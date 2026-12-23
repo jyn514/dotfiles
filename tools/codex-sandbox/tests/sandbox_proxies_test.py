@@ -1101,7 +1101,8 @@ class ManifestTest(unittest.TestCase):
                                container_repo=str(self.container_repo))
         rendezvous = threading.Barrier(2)
 
-        def validate(*_args, **_kwargs):
+        def validate(*_args, operation, **_kwargs):
+            self.assertEqual("publishing a freshly started sandbox", operation)
             self.assertFalse((self.repo / "session.json").exists())
             rendezvous.wait(timeout=2)
 
@@ -2349,6 +2350,18 @@ class ManifestTest(unittest.TestCase):
         with mock.patch.object(sandbox_proxies, "accepted_caddy_image", return_value=image):
             sandbox_proxies.validate_live_proxy(runtime, persisted, "repository",
                 self.command(argv=["zulip-proxy"], network=True), uid=os.getuid(), gid=os.getgid())
+            for field, component in (("helper-implementation", "helper"),
+                                     ("pair-implementation", "Caddy/helper pair"),
+                                     ("implementation-identity", "broker")):
+                with self.subTest(field=field):
+                    changed = {**persisted, field: "sha256:" + "f" * 64}
+                    with self.assertRaisesRegex(sandbox_proxies.ConfigError,
+                                                f"joining an active sandbox: Zulip {component} fingerprint mismatch"):
+                        sandbox_proxies.validate_live_proxies(
+                            runtime, [changed], "repository",
+                            commands={"zulip": self.command(argv=["zulip-proxy"], network=True)},
+                            operation="joining an active sandbox",
+                        )
             wrong_token = {**persisted, "pair-token": "a.b.c"}
             with self.assertRaisesRegex(sandbox_proxies.ConfigError, "pair is not ready"):
                 sandbox_proxies.validate_live_proxy(runtime, wrong_token, "repository",

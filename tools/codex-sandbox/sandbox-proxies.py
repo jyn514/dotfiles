@@ -831,6 +831,7 @@ def publish_session(repo: Path, container_repo: str, state: dict[str, Any],
     jj_push_summary = validate_live_proxies(
         OUTER_RUNTIME, proxies, repository_identity(repo),
         commands=manifest["commands"], uid=parameters.get("uid"), gid=parameters.get("gid"),
+        operation="publishing a freshly started sandbox",
     )
     services = {p["name"]: _service_record(p["name"], p, owner) for p in proxies}
     if state.get("auth") is not None:
@@ -1209,6 +1210,7 @@ def accepted_session(args: SessionRequest, repo: Path, metadata: Any, *,
         jj_push_summary = validate_live_proxies(
             OUTER_RUNTIME, proxies, repository_identity(repo), snapshots=snapshots,
             commands=manifest["commands"], uid=args.uid, gid=args.gid,
+            operation="joining an active sandbox",
         )
         if OUTER_RUNTIME.provider == "lima-docker":
             from lima.proxy_forward import check
@@ -2226,7 +2228,8 @@ def _managed_proxy_record(proxy: Any, *, recovery: bool = False) -> dict[str, An
 
 
 def _validate_proxy_implementation(proxy: dict[str, Any], command: dict[str, Any],
-                                   *, uid: int | None = None, gid: int | None = None) -> None:
+                                   *, uid: int | None = None, gid: int | None = None,
+                                   operation: str = "validating a sandbox proxy") -> None:
     managed = _managed_proxy_record(proxy)
     if managed is None:
         return
@@ -2249,18 +2252,27 @@ def _validate_proxy_implementation(proxy: dict[str, Any], command: dict[str, Any
         helper = resolved_zulip_helper_plan(Path(__file__).with_name("auth-proxy"),
                                             managed["helper-image"], parameters["uid"], parameters["gid"])
         caddy = accepted_caddy_image(managed["caddy-image-chain"], OUTER_RUNTIME)
+        if helper.implementation_identity != managed["helper-implementation"]:
+            raise ConfigError(
+                f"{operation}: Zulip helper fingerprint mismatch for container UID/GID "
+                f"{parameters['uid']}:{parameters['gid']}"
+            )
         material = {"caddy": caddy.__dict__, "configuration": managed["configuration"]["digest"],
                     "helper": helper.implementation_identity}
         pair = "sha256:" + hashlib.sha256(json.dumps(
             material, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
-        if (helper.implementation_identity != managed["helper-implementation"] or
-                pair != managed["pair-implementation"]):
-            raise ConfigError("managed Zulip pair implementation identity changed")
-    else:
-        expected = _command_proxy_resolved(
-            managed["name"], command, managed["image"], parameters["network"],
-            parameters["uid"], parameters["gid"],
-        ).implementation_identity
+        if pair != managed["pair-implementation"]:
+            raise ConfigError(f"{operation}: Zulip Caddy/helper pair fingerprint mismatch")
+        if expected != managed["implementation-identity"]:
+            raise ConfigError(
+                f"{operation}: Zulip broker fingerprint mismatch for container UID/GID "
+                f"{parameters['uid']}:{parameters['gid']}"
+            )
+        return
+    expected = _command_proxy_resolved(
+        managed["name"], command, managed["image"], parameters["network"],
+        parameters["uid"], parameters["gid"],
+    ).implementation_identity
     if expected != managed["implementation-identity"]:
         raise ConfigError(
             "managed proxy implementation identity changed; the existing proxy was "
@@ -2658,7 +2670,8 @@ def stop_main(args: argparse.Namespace) -> int:
 
 
 def validate_live_proxies(owner, proxies, repository, *, snapshots=None, commands=None,
-                          uid=None, gid=None) -> dict[str, str] | None:
+                          uid=None, gid=None,
+                          operation="validating a sandbox proxy") -> dict[str, str] | None:
     """Validate every live service and return the JJ service's public push summary."""
     # Bound SSH concurrency and join every inspection before publication or
     # failure recovery can change the containers being inspected.
@@ -2668,19 +2681,19 @@ def validate_live_proxies(owner, proxies, repository, *, snapshots=None, command
                 owner, proxy, repository,
                 (commands.get(proxy["name"], proxy["name"])
                  if commands is not None else proxy["name"]),
-                uid=uid, gid=gid,
+                uid=uid, gid=gid, operation=operation,
                 **({'snapshot': snapshots[proxy['container']]} if snapshots is not None else {})), proxies,
         ))
     return next((summary for summary in results if summary is not None), None)
 
 
-def validate_live_proxy(owner, proxy, repository, command, *, snapshot=None, uid=None, gid=None
-                        ) -> dict[str, str] | None:
+def validate_live_proxy(owner, proxy, repository, command, *, snapshot=None, uid=None, gid=None,
+                        operation="validating a sandbox proxy") -> dict[str, str] | None:
     """Validate one proxy; only JJ can return a push summary."""
     jj_push_summary = None
     command_name = proxy["name"] if isinstance(command, dict) else command
     if isinstance(command, dict):
-        _validate_proxy_implementation(proxy, command, uid=uid, gid=gid)
+        _validate_proxy_implementation(proxy, command, uid=uid, gid=gid, operation=operation)
     else:
         _managed_proxy_record(proxy)
     if "service-owner" in proxy:
@@ -2909,7 +2922,8 @@ def route_main(args: argparse.Namespace) -> int:
     if not isinstance(command, dict):
         raise ConfigError("service endpoint lacks accepted implementation authority")
     validate_live_proxy(owner, recovery, identity, command, snapshot=snapshot,
-                        uid=parameters.get("uid"), gid=parameters.get("gid"))
+                        uid=parameters.get("uid"), gid=parameters.get("gid"),
+                        operation="opening a proxy in an active sandbox")
     return owner.forward_proxy(service["container"]["name"])
 
 
