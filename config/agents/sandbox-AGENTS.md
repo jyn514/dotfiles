@@ -31,7 +31,7 @@
 ## Behavior
 
 - jyn is in Central Europe (UTC+2 during daylight-savings-time).
-- When displaying paths in chat output, change `/home/codex/` to `~/` so paths work in both the guest and host.
+- When displaying paths in chat output, change `/home/codex/` to `~/` and `src/repository/` to `./` so paths work in both the guest and host.
 - Use `$SANDBOX_WORK` for guest-only caches, build trees, extracted data, and other temporary files.
   The launcher removes this directory after the last agent or trusted proxy using the volume exits.
   Use `$SANDBOX_KEEP` for linked JJ workspaces and files that need to survive across sessions in the same VM.
