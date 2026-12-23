@@ -176,17 +176,30 @@ def scoped_push_rules(policy: dict, path: Path, home: Path) -> dict[Path, dict[s
     return rules
 
 
-def selected_push(checkout: Path, *, forbidden: tuple[Path, ...]) -> dict[str, str] | None:
-    """Use the nearest host policy outside a checkout, never one inside the active checkout."""
+def select_ancestor_push(checkout: Path, *, forbidden: tuple[Path, ...],
+                         command_path: Path) -> tuple[dict[str, str] | None, Path | None]:
+    """Return the nearest eligible ancestor rule, or the nearest ignored policy path."""
+    ignored = None
     for directory in checkout.parents:
         path = directory / POLICY_NAME
+        if path == command_path:
+            continue  # The host command file was already checked for scoped rules.
         try:
             text = read_host_file(path, forbidden=forbidden, limit=POLICY_LIMIT)
         except IneligiblePolicyPath:
+            if ignored is None:
+                ignored = path
             continue
         if text is not None:
-            return parse_push_policy(text, path)
-    return None
+            return parse_push_policy(text, path), None
+    # The active checkout is never a policy source. Check only for presence
+    # to improve the notice, without opening it or making startup depend on it.
+    local = checkout / POLICY_NAME
+    try:
+        local.lstat()
+    except OSError:
+        return None, ignored
+    return None, local
 
 
 def parse_push_policy(text: str, path: Path) -> dict[str, str]:
@@ -277,11 +290,13 @@ def snapshot_policy(*, home: Path, checkout: Path, config: Path,
     # selector symlink could redirect a previously approved path to another repo.
     selected = next((rules[root] for root in (checkout, *checkout.parents) if root in rules), None)
     if selected is None:
-        selected = selected_push(checkout, forbidden=(*writable, command_path))
-    if selected is None:
-        notice_push('no host policy matches this checkout; to opt in, add '
-                    f'[when."checkout-under:PATH".push] in {command_path}.')
-        return PolicySnapshot(toml)
+        selected, ignored = select_ancestor_push(checkout, forbidden=(*writable, command_path),
+                                                 command_path=command_path)
+        if selected is None:
+            reason = (f"ignored {str(ignored)!r} because it is inside a checkout or sandbox-writable tree"
+                      if ignored is not None else "no host policy matches this checkout")
+            notice_push(f'{reason}; to opt in, add [when."checkout-under:PATH".push] in {command_path}.')
+            return PolicySnapshot(toml)
     push = pin_push(selected, config)
     if push is None:
         return PolicySnapshot(toml)

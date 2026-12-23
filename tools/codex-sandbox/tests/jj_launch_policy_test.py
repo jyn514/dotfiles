@@ -79,7 +79,7 @@ class JjLaunchPolicyTest(unittest.TestCase):
 
     def test_no_eligible_policy_explains_where_to_opt_in(self):
         self.enable()
-        self.push_file.rename(self.repo / self.push_file.name)
+        self.push_file.unlink()
         with mock.patch.dict(os.environ, CODEX_SANDBOX_QUIET_NOTICES=""), \
                 redirect_stderr(StringIO()) as stderr, mock.patch.object(policy, "boot_credential") as stage:
             launch = self.snapshot().stage(self.runtime)
@@ -90,6 +90,26 @@ class JjLaunchPolicyTest(unittest.TestCase):
             f'[when."checkout-under:PATH".push] in {self.policy_file}.\n',
             stderr.getvalue(),
         )
+
+    def test_ignored_policy_names_the_file_and_explains_where_to_opt_in(self):
+        self.enable()
+        self.push_file.unlink()
+        for path, is_checkout in ((self.repo / self.push_file.name, False), (self.push_file, True)):
+            with self.subTest(path=path):
+                if is_checkout:
+                    (path.parent / ".jj").mkdir()
+                path.write_text("malformed policy is never read")
+                with mock.patch.dict(os.environ, CODEX_SANDBOX_QUIET_NOTICES=""), \
+                        redirect_stderr(StringIO()) as stderr, mock.patch.object(policy, "boot_credential") as stage:
+                    launch = self.snapshot().stage(self.runtime)
+                stage.assert_not_called()
+                self.assertIsNone(launch.push)
+                self.assertEqual(
+                    f'notice: JJ push disabled: ignored {str(path)!r} because it is inside a checkout '
+                    f'or sandbox-writable tree; to opt in, add [when."checkout-under:PATH".push] in {self.policy_file}.\n',
+                    stderr.getvalue(),
+                )
+                path.unlink()
 
     def test_fallback_drift_refuses_even_a_no_push_edit(self):
         drifted = self.home / "drifted.toml"
@@ -146,7 +166,9 @@ class JjLaunchPolicyTest(unittest.TestCase):
         self.push_file.write_text(RULE)
         self.assertIsNone(self.snapshot().push)
         (self.repo.parent.parent / self.push_file.name).write_text(RULE.replace("dev/", "broad/"))
-        self.assertEqual("broad/", json.loads(self.snapshot().push.json)["branch_prefix"])
+        with mock.patch.dict(os.environ, CODEX_SANDBOX_QUIET_NOTICES=""), redirect_stderr(StringIO()) as stderr:
+            self.assertEqual("broad/", json.loads(self.snapshot().push.json)["branch_prefix"])
+        self.assertEqual("", stderr.getvalue())
 
     def test_global_command_file_is_not_a_push_file_even_on_the_ancestor_chain(self):
         self.enable()
