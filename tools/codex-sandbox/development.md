@@ -369,7 +369,10 @@ For allowed helper metadata and forbidden log contents, follow the Readiness and
 [the authenticated-egress specification](spec/proxy-design.typ).
 Passing admission checks alone does not establish compliance with its logging exclusions.
 
-The Pi runtime staging step uses `npm ls --omit=dev` for the coding-agent workspace's installed dependency graph.
+The `pi-package` stage assembles the Pi runtime separately from the project base.
+It reads a one-file marker to select Alpine's Node bundle or the standalone binary for other bases.
+Changing a base without changing the variant can reuse the packaged tree.
+The staging step uses `npm ls --omit=dev` for the coding-agent workspace's installed dependency graph.
 It copies linked workspaces using npm's published file lists and preserves ordinary production dependencies at their installed paths.
 It also retains each selected workspace's `src/` directory for inspecting the exact source used to build the installed Pi.
 Runtime imports still use the published entrypoints in `dist/`.

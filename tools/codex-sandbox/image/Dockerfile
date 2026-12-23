@@ -6,7 +6,14 @@ ARG JJ_IMAGE
 FROM ${JJ_IMAGE} AS jj
 FROM ghcr.io/astral-sh/uv:0.13.12@sha256:32a7bb39b496babbd997b0a39a4d66c126bdaf5661b302bf6f06abda8deca6ff AS uv-tool
 
-FROM ${BASE_IMAGE} AS agent-deps
+FROM ${BASE_IMAGE} AS runtime-base
+
+# Pi packaging needs the variant, not the contents of the project base.
+FROM runtime-base AS pi-variant
+RUN if [ -e /etc/alpine-release ]; then variant=alpine; else variant=standalone; fi \
+    && printf '%s\n' "$variant" > /pi-runtime-variant
+
+FROM runtime-base AS agent-deps
 COPY ./tools/codex-sandbox/image/install-deps.sh /usr/local/bin/install-agent-deps
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
@@ -50,10 +57,6 @@ COPY --from=buildx-tool /usr/local/lib/docker/cli-plugins/docker-buildx /usr/loc
 COPY --from=jj /trusted/bin/jj /opt/agent-tools/libexec/jj
 RUN /opt/agent-tools/libexec/jj --version
 
-FROM node:24-alpine3.22 AS pi-extensions
-COPY ./tools/pi-npm/package.json ./tools/pi-npm/package-lock.json /opt/pi-npm/
-RUN npm ci --ignore-scripts --prefix /opt/pi-npm
-
 FROM alpine:3.22 AS pi-source
 RUN apk add --no-cache curl libarchive-tools
 ARG PI_REVISION
@@ -83,27 +86,36 @@ COPY --from=pi-source /REVISION /opt/agent-pi/REVISION
 RUN if [ -d packages/ai/src/providers/data ]; then rm -r packages/ai/src/providers/data; fi \
     && npm run hydrate:pinned-model-data --prefix /opt/agent-pi/src \
     && chmod -R a+rX packages/ai/src/providers/data \
-    && npm run build:offline --prefix /opt/agent-pi/src \
-    &&  node scripts/build-coding-agent-binary.mjs --outfile packages/coding-agent/dist/pi \
-    && npm --prefix packages/coding-agent run copy-binary-assets
+    && npm run build:offline --prefix /opt/agent-pi/src
+# Alpine runs the Node bundle, not the standalone glibc binary.
+RUN --mount=type=bind,from=pi-variant,source=/pi-runtime-variant,target=/pi-runtime-variant \
+    variant=$(cat /pi-runtime-variant) \
+    && if [ "$variant" = standalone ]; then \
+        node scripts/build-coding-agent-binary.mjs --outfile packages/coding-agent/dist/pi; \
+    fi
+RUN npm --prefix packages/coding-agent run copy-binary-assets
+
+# Reuse this tree when only the project base changes. The single-file mount
+# lets BuildKit key this step on the variant's contents, not the base image.
+FROM node:24-bookworm-slim AS pi-package
+COPY ./tools/codex-sandbox/image/stage-pi-runtime.mjs /opt/stage-pi-runtime.mjs
+RUN --mount=type=bind,from=pi-build,source=/opt/agent-pi,target=/opt/pi-build \
+    --mount=type=bind,from=pi-variant,source=/pi-runtime-variant,target=/pi-runtime-variant \
+    variant=$(cat /pi-runtime-variant) \
+    && if [ "$variant" = alpine ]; then set -- --omit-standalone; else set --; fi \
+    && node /opt/stage-pi-runtime.mjs /opt/pi-build /opt/agent-pi \
+        --npm-cli /usr/local/lib/node_modules/npm/bin/npm-cli.js "$@"
 
 FROM agent-deps AS pi-runtime
-COPY ./tools/codex-sandbox/image/stage-pi-runtime.mjs /opt/stage-pi-runtime.mjs
-# Select runtime files directly from the build mount, without an intermediate copy.
-RUN --mount=type=bind,from=pi-build,source=/opt/agent-pi,target=/opt/pi-build \
-    --mount=type=bind,from=pi-build,source=/usr/local/lib/node_modules/npm,target=/opt/npm \
-    --mount=type=bind,from=pi-extensions,source=/opt/pi-npm/package.json,target=/opt/pi-npm/package.json \
-    if [ -e /etc/alpine-release ]; then set -- --omit-standalone; else set --; fi \
-    && node /opt/stage-pi-runtime.mjs /opt/pi-build /opt/agent-pi \
-        --npm-cli /opt/npm/bin/npm-cli.js --extensions /opt/pi-npm "$@" \
-    && rm /opt/stage-pi-runtime.mjs
-COPY --from=pi-extensions /opt/pi-npm /opt/pi-npm
-# Runtime libc follows BASE_IMAGE. Select the matching binary rather than using
-# gcompat to approximate glibc behavior beyond startup on Alpine.
+COPY --link --from=pi-package /opt/agent-pi /opt/agent-pi
+# Select the pinned binary for the runtime's libc. If the base already has
+# those bytes, leave them in the base layer rather than copying them again.
 RUN --mount=type=bind,from=bun-build,source=/usr/local/bin/bun,target=/opt/bun-glibc \
     --mount=type=bind,from=bun-runtime,source=/usr/local/bin/bun,target=/opt/bun-musl \
     if [ -e /etc/alpine-release ]; then bun_variant=musl; else bun_variant=glibc; fi \
-    && cp "/opt/bun-${bun_variant}" /usr/local/bin/bun
+    && if ! cmp -s "/opt/bun-${bun_variant}" /usr/local/bin/bun; then \
+        cp "/opt/bun-${bun_variant}" /usr/local/bin/bun; \
+    fi
 COPY --chmod=755 ./tools/codex-sandbox/image/pi /opt/agent-pi/bin/pi
 COPY --chmod=755 ./tools/codex-sandbox/image/agent-entrypoint /opt/agent-tools/bin/agent-entrypoint
 COPY ./tools/codex-sandbox/image/tool-worker.mjs /opt/agent-tools/bin/tool-worker.mjs

@@ -1,15 +1,14 @@
 import { execFileSync } from "node:child_process";
 import {
     copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync,
-    readFileSync, readlinkSync, realpathSync, symlinkSync,
+    readlinkSync, realpathSync, symlinkSync,
 } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 const { values, positionals } = parseArgs({
     options: {
-        "omit-standalone": { type: "boolean" }, extensions: { type: "string" },
-        "npm-cli": { type: "string" },
+        "omit-standalone": { type: "boolean" }, "npm-cli": { type: "string" },
     },
     allowPositionals: true,
 });
@@ -75,18 +74,6 @@ for (const directory of [source, ...workspaces]) {
         const target = join(destination, relative(source, path));
         const link = readlinkSync(path);
         if (existsSync(resolve(dirname(target), link))) copy(path, target);
-    }
-}
-
-// Extension dependencies resolve beside their own package, preserving Pi's lockfile graph.
-// The extension tree remains at this path in the final image.
-if (values.extensions) {
-    const extensions = resolve(values.extensions);
-    const manifest = JSON.parse(readFileSync(join(extensions, "package.json"), "utf8"));
-    for (const name of Object.keys(manifest.dependencies ?? {})) {
-        const target = join(destination, "node_modules", name);
-        mkdirSync(dirname(target), { recursive: true });
-        symlinkSync(join(extensions, "node_modules", name), target);
     }
 }
 

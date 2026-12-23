@@ -1,7 +1,0 @@
-{
-  "name": "dotfiles-pi-extensions",
-  "private": true,
-  "dependencies": {
-    "pi-mcp-adapter": "7.0.1"
-  }
-}

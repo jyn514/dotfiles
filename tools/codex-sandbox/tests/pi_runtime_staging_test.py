@@ -83,18 +83,6 @@ class PiRuntimeStagingTest(unittest.TestCase):
                 "npm", "install", "--ignore-scripts", "--offline", "--no-audit", "--no-fund",
             ], cwd=source, check=True, capture_output=True, text=True)
 
-            extensions = Path(directory) / "extensions"
-            adapter = extensions / "node_modules/fixture-adapter"
-            adapter.mkdir(parents=True)
-            (extensions / "package.json").write_text(json.dumps({"dependencies": {"fixture-adapter": "1.0.0"}}))
-            (adapter / "package.json").write_text(json.dumps({"name": "fixture-adapter", "type": "module",
-                                                             "main": "index.js"}))
-            (adapter / "index.js").write_text("export { external } from '@fixture/external';\n")
-            extension_external = extensions / "node_modules/@fixture/external"
-            extension_external.mkdir(parents=True)
-            (extension_external / "package.json").write_text((external / "package.json").read_text())
-            (extension_external / "index.js").write_text("export const external = 99;\n")
-
             # Changing the package's published file list needs no staging-code edit.
             node = shutil.which("node")
             npm_cli = subprocess.run([
@@ -112,8 +100,7 @@ class PiRuntimeStagingTest(unittest.TestCase):
                     output = Path(directory) / f"runtime-{include_asset}-{omit_standalone}"
                     options = ["--omit-standalone"] if omit_standalone else []
                     staged_result = subprocess.run([node, str(STAGE), str(built), str(output),
-                                                    "--npm-cli", npm_cli,
-                                                    "--extensions", str(extensions), *options],
+                                                    "--npm-cli", npm_cli, *options],
                                                    env=staging_env, capture_output=True, text=True)
                     self.assertEqual(0, staged_result.returncode, staged_result.stderr)
                     staged = output / "src/packages/coding-agent"
@@ -141,23 +128,9 @@ class PiRuntimeStagingTest(unittest.TestCase):
                         "import { value, external } from '@fixture/coding-agent'; console.log(value + external)",
                     ], cwd=output / "src", check=True, capture_output=True, text=True)
                     self.assertEqual("49\n", result.stdout)
-                    adapter_result = subprocess.run([
-                        "node", "--input-type=module", "-e",
-                        "import { external } from 'fixture-adapter'; console.log(external)",
-                    ], cwd=output / "src", check=True, capture_output=True, text=True)
-                    self.assertEqual("99\n", adapter_result.stdout)
                     helper = subprocess.run([str(output / "src/node_modules/.bin/runtime-helper")],
                                             check=True, capture_output=True, text=True)
                     self.assertEqual("runtime-helper-ok\n", helper.stdout)
-
-            (extensions / "package.json").write_text(json.dumps({
-                "dependencies": {"@fixture/external": "2.0.0"},
-            }))
-            collision = subprocess.run([node, str(STAGE), str(built), str(Path(directory) / "collision"),
-                                        "--npm-cli", npm_cli, "--extensions", str(extensions)],
-                                       env=staging_env, capture_output=True, text=True)
-            self.assertNotEqual(0, collision.returncode)
-            self.assertIn("EEXIST", collision.stderr)
 
 
 if __name__ == "__main__":

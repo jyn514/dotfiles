@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { accessSync, existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { createRequire } from 'node:module';
 
 const root = '/opt/agent-pi';
 const pkg = `${root}/src/packages/coding-agent`;
@@ -29,11 +28,6 @@ for (const name of readdirSync(themes)) {
 }
 accessSync(join(config.getExportTemplateDir(), 'template.html'));
 
-// Resolve extension entrypoints as the SDK does, through their isolated package tree.
-const sdkRequire = createRequire(`${pkg}/package.json`);
-const extensionRoot = '/opt/pi-npm';
-const extensions = JSON.parse(readFileSync(`${extensionRoot}/package.json`, 'utf8'));
-for (const name of Object.keys(extensions.dependencies)) {
-    const entry = sdkRequire.resolve(name);
-    assert(realpathSync(entry).startsWith(`${extensionRoot}/node_modules/`), entry);
-}
+// The guest worker needs the SDK, not a separately installed MCP adapter.
+assert(!existsSync('/opt/pi-npm'));
+assert(!existsSync(`${root}/src/node_modules/pi-mcp-adapter`));
