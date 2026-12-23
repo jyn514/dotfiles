@@ -1484,6 +1484,54 @@ mod tests {
     }
 
     #[test]
+    fn real_jj_nested_independent_startup_roots_select_the_requested_repository() {
+        let Some(jj) = real_jj() else { eprintln!("SKIP nested independent startup roots: no real JJ"); return; };
+        let root = env::temp_dir().join(format!("jj-proxy-family-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let root = fs::canonicalize(root).unwrap();
+        for name in ["family", "family/platform", "family/sibling", "family/unlisted"] {
+            native(&jj, &root, &["git", "init", "--no-colocate", root.join(name).to_str().unwrap()]);
+        }
+        let workspaces: Vec<_> = ["family/platform", "family", "family/sibling"].iter()
+            .map(|name| test_authority(&root, name)).collect();
+        for workspace in &workspaces { fs::write(&workspace.lock, "").unwrap(); }
+        let config = root.join("trusted.toml");
+        fs::write(&config, include_str!("../jj.toml")).unwrap();
+        let config_home = root.join("config");
+        fs::create_dir_all(&config_home).unwrap();
+        let runtime = Runtime { source: &root, work: None, mounts: &[], jj: &jj, config: &config,
+            config_home: &config_home, push: None, after_author_update: None };
+        let policy = policy::Policy::load(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/policy.toml"))).unwrap();
+        let source = File::open(&root).unwrap();
+        let run = |args: &[&str]| {
+            let request = Request { version: PROTOCOL_VERSION, mode: RequestMode::Mutate,
+                cwd: workspaces[0].root.clone(), argv: args.iter().map(|arg| (*arg).into()).collect(),
+                agent_split: None, user: None, email: None };
+            execute_with_runtime(&request, &policy, source.as_raw_fd(), &workspaces,
+                root.to_str().unwrap(), &runtime, Instant::now() + Duration::from_secs(10), None)
+        };
+        for (args, expected) in [
+            (vec!["commit", "-m", "platform change"], "platform change"),
+            (vec!["-R", "..", "commit", "-m", "parent change"], "parent change"),
+            (vec!["-R", "../sibling", "commit", "-m", "sibling change"], "sibling change"),
+        ] {
+            let response = run(&args);
+            assert_eq!(0, response.exit, "{expected}: {}", response.stderr);
+        }
+        for (workspace, expected) in workspaces.iter().zip(["platform change", "parent change", "sibling change"]) {
+            assert_eq!(expected, native(&jj, &root, &["-R", &workspace.root, "log", "-r", "@-", "--no-graph", "-T", "description.first_line()"]));
+        }
+        let denied = run(&["-R", "../unlisted", "commit", "-m", "denied"]);
+        assert_eq!(2, denied.exit, "unlisted repository mutation succeeded: {}", denied.stderr);
+        assert!(denied.stderr.contains("command is not allowed"), "{}", denied.stderr);
+        let inspection = run(&["-R", "../unlisted", "status"]);
+        assert_eq!(0, inspection.exit, "unlisted repository inspection failed: {}", inspection.stderr);
+        assert!(!native(&jj, &root, &["-R", root.join("family/unlisted").to_str().unwrap(), "log", "--no-graph", "-T", "description"])
+            .contains("denied"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn real_jj_shared_store_startup_roots_snapshot_through_either_selector() {
         let Some(jj) = real_jj() else { eprintln!("SKIP shared-store startup roots: no real JJ"); return; };
         let root = env::temp_dir().join(format!("jj-proxy-startup-roots-{}", std::process::id()));

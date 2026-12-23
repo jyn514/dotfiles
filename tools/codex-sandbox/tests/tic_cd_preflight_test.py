@@ -185,6 +185,17 @@ class TicCdPreflightTest(unittest.TestCase):
         self.replacements['discover_launch_workspaces'].assert_not_called()
         self.assertEqual(self.events, [])
 
+    def test_configured_workspace_family_is_validated_even_without_tic(self):
+        from workspace_layout import WorkspaceError
+        self.selected = False
+        self.replacements['discover_launch_workspaces'].side_effect = WorkspaceError('invalid family member')
+        with self.patched(), mock.patch.dict('os.environ', {
+                'CODEX_SANDBOX_WORKSPACE_ROOT': str(self.repository)}):
+            code, output, errors = self.prepare()
+        self.assertEqual((code, output), (1, ''))
+        self.assertIn('invalid family member', errors)
+        self.compiler.assert_not_called()
+
     def test_unsupported_context_allows_handoff_after_build_and_matches_fresh_startup(self):
         self.broker_status = 23
         with self.patched():

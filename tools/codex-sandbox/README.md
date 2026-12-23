@@ -115,11 +115,11 @@ When dotfiles is the active workspace, the launcher retains that path and dedupl
 A worktree nested inside dotfiles also retains dotfiles' existing source path when the host and guest nesting agree.
 The parent checkout mounts writable there; the nested worktree keeps its own mount and read-only metadata and policy overlays.
 Use the launcher's selected path rather than assuming `/home/codex/src/dotfiles`.
-Other source siblings remain inspection-only.
-Both writable checkouts retain protection for `.git`, `.jj`, external metadata backing paths, and `.agents/sandbox` through every exposed alias.
+Other source siblings remain inspection-only by default; see [Work across a tree of JJ checkouts](#work-across-a-tree-of-jj-checkouts) for opt-in access.
+Writable checkouts retain protection for `.git`, `.jj`, external metadata backing paths, and `.agents/sandbox` through every exposed alias.
 The active project's accepted policy owns services and credentials; exposing dotfiles does not accept its optional capabilities.
 
-One JJ proxy per active shared session accepts exactly those workspace roots, with no additional dotfiles service.
+One JJ proxy per active shared session accepts the validated workspace roots, with no additional dotfiles service.
 For a scoped commit from another project, use a root-relative fileset and the selected dotfiles path:
 
 ```sh
@@ -180,6 +180,23 @@ dev/test-environment python3 tools/codex-sandbox/tests/repository_mounts_integra
 
 A failure is not a passing compatibility check.
 Do not create a synthetic `.git` directory in the host workspace to bypass the failure.
+
+### Work across a tree of JJ checkouts
+
+To make a tree of host checkouts writable from the same sandbox, export `CODEX_SANDBOX_WORKSPACE_ROOT` on the host before launching Pi.
+Set it to the absolute path of an existing Git-backed JJ workspace, for example `set -Ux CODEX_SANDBOX_WORKSPACE_ROOT "$HOME/work"` in Fish.
+This grants agents write access to ordinary files throughout that tree, not just to the checkout you launch from.
+Launches outside the configured tree keep the usual mounts.
+
+For example, launch Pi from `~/work/platform`.
+Plain `jj status` uses `platform`, `jj -R .. status` uses the parent, and `jj -R ../other-repo status` uses that sibling.
+The active checkout still selects project instructions, service permissions, and any JJ push grant.
+This setting does not grant push or TicGit access to the additional checkouts.
+
+A fresh launch discovers existing JJ roots without following directory symlinks.
+Initialize any Git-only checkout in the tree before launching; the launcher refuses to expose it without metadata protection.
+Automatically included workspaces must keep their Git and JJ backing stores within the tree.
+The session keeps its startup mounts, so close it before moving an existing checkout into or out of the tree and start a fresh one afterward.
 
 ### Host instructions and guest-readable guidance
 

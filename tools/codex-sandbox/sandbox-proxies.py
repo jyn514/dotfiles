@@ -739,8 +739,8 @@ def cleanup_session_work_storage(metadata, state):
 def workspace_records(value: Any, *, recovery: bool = False) -> list[dict[str, str]]:
     """Parse persisted authority without opening paths needed only by live services."""
     from workspace_layout import WorkspaceLayout
-    if not isinstance(value, list) or not 1 <= len(value) <= 2:
-        raise ConfigError("workspace authority must contain one or two workspaces")
+    if not isinstance(value, list) or not value:
+        raise ConfigError("workspace authority must contain at least one workspace")
     try:
         if recovery:
             keys = {"host_root", "guest_root", "git_dir", "common_dir", "jj_repo", "lock_file"}
@@ -1454,11 +1454,11 @@ def shared_workspace_mount_args(records: list[dict[str, str]], staging: Path, *,
     mounts: dict[Path, Path] = {}
     for source, target in [*((item.host_root, item.guest_root) for item in layouts), *backing, *aliases]:
         previous = mounts.get(target)
-        if previous is not None:
-            if previous != source:
-                raise ConfigError(f"conflicting workspace mount destination: {target}")
-            continue
+        if previous is not None and previous != source:
+            raise ConfigError(f"conflicting workspace mount destination: {target}")
         mounts[target] = source
+    # An ancestor mounted later would hide the nested workspace or metadata.
+    for target, source in sorted(mounts.items(), key=lambda item: len(item[0].parts)):
         arguments += ["--mount", f"type=bind,src={source},dst={target},{runtime.nonrecursive_bind}"]
     for item in layouts:
         volume, _ = workspace_work_volume(item)

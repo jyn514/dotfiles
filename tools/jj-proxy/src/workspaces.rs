@@ -312,6 +312,9 @@ mod tests {
         assert!(validate_description(&[one.clone(), one.clone()]).is_err());
         let linked = workspace("/home/codex/src/linked");
         assert!(validate_description(&[one.clone(), linked.clone()]).is_ok());
+        let nested = workspace("/home/codex/src/relocated/platform");
+        let sibling = workspace("/home/codex/src/relocated/sibling");
+        assert!(validate_description(&[nested, one.clone(), sibling, linked.clone()]).is_ok());
         let mut mismatch = linked.clone(); mismatch.lock = "/run/jj-locks/123456.lock".into();
         assert!(validate_description(&[one.clone(), mismatch]).is_err());
         let mut independent = linked; independent.jj_repo = "/home/codex/src/other/.jj/repo".into();

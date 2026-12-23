@@ -90,6 +90,54 @@ class WorkspaceProxyTest(unittest.TestCase):
         with self.assertRaisesRegex(helpers.ConfigError, "active repository"):
             helpers.requested_workspaces(args)
 
+    def test_multiple_nested_workspaces_keep_active_first_and_mount_parents_first(self):
+        family = self.root / "work"
+        parent = self.record(family, "/home/codex/src/family")
+        active = self.record(family / "platform", "/home/codex/src/family/platform")
+        sibling = self.record(family / "sibling", "/home/codex/src/family/sibling")
+        # Force source-view staging while a real source directory occupies the
+        # mapped family name. Its unrelated contents must not replace the family.
+        source_family = self.home / "src/family"
+        source_family.mkdir()
+        (source_family / "unrelated").mkdir()
+        self.records = [active, self.records[1], parent, sibling]
+        self.repo = Path(active["host_root"])
+        self.authority.write_text(json.dumps(self.records))
+        request = SimpleNamespace(workspaces=self.authority, repo=self.repo,
+                                  container_repo=active["guest_root"])
+        self.assertEqual(self.records, helpers.requested_workspaces(request))
+        self.assertEqual(self.records, helpers.workspace_records(self.records, recovery=True))
+        mounts = self.mounts()
+        targets = [item["dst"] for item in mounts]
+        self.assertEqual(len(targets), len(set(targets)))
+        for record in self.records:
+            mount = next(item for item in mounts if item["dst"] == record["guest_root"])
+            self.assertEqual(record["host_root"], mount["src"])
+            self.assertTrue(mount["RW"])
+        self.assertLess(targets.index(parent["guest_root"]), targets.index(active["guest_root"]))
+        self.assertLess(targets.index(parent["guest_root"]), targets.index(sibling["guest_root"]))
+        for index, target in enumerate(targets):
+            for earlier in targets[:index]:
+                self.assertFalse(Path(earlier).is_relative_to(target), (earlier, target))
+        self.assertFalse(any(target.startswith(parent["guest_root"] + "/unrelated") for target in targets))
+        self.assertFalse(next(item for item in mounts if item["dst"] == "/home/codex/src")["RW"])
+        snapshot = {"Config": {"Env": ["JJ_PROXY_REPO=" + active["guest_root"],
+                                       "JJ_PROXY_WORKSPACES=" + helpers.workspace_environment(self.records)]},
+                    "Mounts": [{"Destination": item["dst"], "Source": item["src"], "RW": item["RW"],
+                                "Type": item["type"], **({"Name": item["src"]} if item["type"] == "volume" else {})}
+                               for item in mounts]}
+        helpers.validate_workspace_snapshot(self.proxy(), snapshot)
+        envelope = self.metadata()
+        envelope["container_repository"] = active["guest_root"]
+        helpers._accepted_schema4(envelope, expected_parameters={"uid": 501, "gid": 20})
+        envelope["services"]["jj"]["recovery"]["workspaces"].pop()
+        with self.assertRaisesRegex(helpers.ConfigError, "workspace authority differs"):
+            helpers._accepted_schema4(envelope, expected_parameters={"uid": 501, "gid": 20})
+        args = helpers.agent_arguments(self.repo, active["guest_root"],
+                                       {"version": 1, "commands": {}}, {"proxies": [self.proxy()]})
+        self.assertIn("JJ_PROXY_ROOTS=" + json.dumps([r["guest_root"] for r in self.records],
+                                                    separators=(",", ":")), args)
+
     def test_persisted_authority_can_be_read_after_sources_disappear(self):
         for record in self.records:
             record["host_root"] += "-removed"

@@ -46,7 +46,8 @@ from host_gateway import (
 from source_view import check_mount_destinations, source_mounts
 from workspace_layout import (
     WorkspaceLayout, WorkspaceError, discover_repository_metadata, discover_workspace,
-    ensure_request_lock, workspace_guest_root, workspace_work_volume, workspace_work_root, SOURCE_ROOT,
+    ensure_request_lock, existing_workspace_family, family_guest_root, workspace_guest_root,
+    workspace_work_volume, workspace_work_root, SOURCE_ROOT,
 )
 from work_storage import SCRATCH_DIRECTORY, volume_admission, volume_locks, assign_work_roots
 from keychain_bridge import HostKeychainBridge
@@ -585,19 +586,48 @@ def discover_launch_workspaces(home: Path, repository: Path) -> list[WorkspaceLa
     # Pure discovery is shared with /cd preflight: it must cover the same guest
     # writable workspaces without creating request locks or publishing authority.
     dotfiles = DOTFILES.resolve(strict=True)
-    guest = container_repository_path(home, repository)
+    scope, guest_scope = workspace_family_mapping(home, repository)
+    guest = (guest_scope / repository.relative_to(scope) if scope is not None
+             else container_repository_path(home, repository))
     with validation_timing("active workspace discovery"):
         active = discover_workspace(repository, guest, home, runner=run)
-    dotfiles_guest = workspace_guest_root(
-        home, repository, guest, dotfiles, reserved=[
-            *active.metadata_mounts(),
-            *((active.host_root, alias) for alias in active.repository_aliases()),
-        ])
     workspaces = [active]
     if dotfiles != repository:
         with validation_timing("dotfiles workspace discovery"):
+            if scope is not None and dotfiles.is_relative_to(scope):
+                dotfiles_guest = guest_scope / dotfiles.relative_to(scope)
+            else:
+                reserved = [*active.metadata_mounts(),
+                            *((active.host_root, alias) for alias in active.repository_aliases())]
+                if scope is not None:
+                    reserved.append((scope, guest_scope))
+                dotfiles_guest = workspace_guest_root(home, repository, guest, dotfiles, reserved=reserved)
             workspaces.append(discover_workspace(dotfiles, dotfiles_guest, home, runner=run))
+    if scope is not None:
+        with validation_timing("workspace family discovery"):
+            for root in existing_workspace_family(scope):
+                if root in (repository, dotfiles):
+                    continue
+                layout = discover_workspace(root, guest_scope / root.relative_to(scope), home, runner=run)
+                if not all(path.is_relative_to(scope) for path in (layout.git_dir, layout.common_dir, layout.jj_repo)):
+                    raise WorkspaceError(f"Workspace family member uses metadata outside {scope}: {root}")
+                workspaces.append(layout)
     return workspaces
+
+
+def workspace_family_mapping(home: Path, repository: Path) -> tuple[Path, Path] | tuple[None, None]:
+    configured = os.environ.get("CODEX_SANDBOX_WORKSPACE_ROOT")
+    if not configured:
+        return None, None
+    path = Path(configured)
+    if not path.is_absolute():
+        raise WorkspaceError("CODEX_SANDBOX_WORKSPACE_ROOT must be an absolute host path")
+    scope = path.resolve()
+    if not repository.is_relative_to(scope):
+        return None, None
+    if home.resolve().is_relative_to(scope):
+        raise WorkspaceError(f"Workspace family must not contain the host home directory: {scope}")
+    return scope, family_guest_root(home, scope)
 
 
 def validate_repository(state: State, *, initialize_missing: bool = True) -> None:
@@ -1078,9 +1108,14 @@ def start_tic(state: State) -> list[str]:
         return []
 
 
+def tic_workspaces(state: State) -> list[WorkspaceLayout]:
+    # JJ family access does not enroll additional repositories in TicGit.
+    count = 1 if state.workspaces[0].host_root == DOTFILES.resolve() else 2
+    return state.workspaces[:count]
+
+
 def capture_tic_repositories(build: InstalledTicBuild, workspaces: list[WorkspaceLayout]) -> list[TicRepository]:
-    # Same admitted workspace set as JJ and writable mounts; never rediscover
-    # authority from filesystem modes or a guest-supplied host path.
+    # Use launcher-admitted workspaces, never a guest-supplied host path.
     repositories = []
     for workspace in workspaces:
         try:
@@ -1110,7 +1145,7 @@ def _start_tic(state: State) -> list[str]:
         build = resolved_tic_build(state)
     check_tic_cancelled(state)
     with service_timing("tic", "context-capture"):
-        repositories = capture_tic_repositories(build, state.workspaces)
+        repositories = capture_tic_repositories(build, tic_workspaces(state))
     check_tic_cancelled(state)
     # A Tic-only transport image is optional too. Do not make its build part
     # of required shared-service preparation when no other capability needs it.
@@ -1924,7 +1959,7 @@ def prepare_cd_tic(state: State, *, sidecar_selected: bool) -> None:
     _workspace_mount_plan(state)
     build = resolved_tic_build(state)
     try:
-        capture_tic_repositories(build, state.workspaces)
+        capture_tic_repositories(build, tic_workspaces(state))
     except LauncherError as error:
         # Unsupported optional TicGit context must not prevent Pi from starting.
         # Build/cache and workspace authority errors above remain fatal; target
@@ -1939,6 +1974,14 @@ def prepare_cd_images(state: State) -> None:
     # Build through the normal image owners, without session locks, attachment
     # release, terminal takeover, or destination service startup. Normal launch
     # revalidates and reuses these content-addressed builds after the handoff.
+    try:
+        scope, _ = workspace_family_mapping(state.home, state.repository)
+        if scope is not None:
+            state.workspaces = assign_work_roots(discover_launch_workspaces(state.home, state.repository))
+            state.container_repository = state.workspaces[0].guest_root
+            _workspace_mount_plan(state)
+    except WorkspaceError as error:
+        raise LauncherError(str(error)) from error
     load_repository_policy(state)
     manifest = command_session(state).policy
     sidecar_selected = bool(state.capabilities - {'tic'})

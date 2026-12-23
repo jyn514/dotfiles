@@ -79,6 +79,79 @@ class RepositoryMountsTest(unittest.TestCase):
 
 
 class SharedWorkspaceMountsTest(unittest.TestCase):
+    def test_workspace_family_keeps_active_cwd_and_mounts_nested_repositories(self):
+        from workspace_layout_test import git_fixture
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory).resolve()
+            dotfiles = git_fixture(home / "src/dotfiles")
+            (home / "src/work").mkdir()
+            outside = git_fixture(home / "src/outside")
+            scope = git_fixture(home / "work")
+            platform = git_fixture(scope / "platform")
+            (platform / "package").mkdir()
+            sibling = git_fixture(scope / "team/sibling")
+            (scope / "excluded-link").symlink_to(outside, target_is_directory=True)
+            launcher = runpy.run_path(str(LAUNCHER))
+            discover = launcher["discover_launch_workspaces"]
+            with mock.patch.dict(discover.__globals__, DOTFILES=dotfiles), mock.patch.dict(
+                    "os.environ", {"CODEX_SANDBOX_WORKSPACE_ROOT": str(scope)}):
+                workspaces = discover(home, platform)
+                self.assertEqual([outside, dotfiles], [item.host_root for item in discover(home, outside)])
+                self.assertEqual([scope, dotfiles, platform, sibling],
+                                 [item.host_root for item in discover(home, scope)])
+                self.assertEqual([platform, dotfiles], [item.host_root for item in
+                                 launcher["tic_workspaces"](SimpleNamespace(workspaces=workspaces))])
+            self.assertEqual([platform, dotfiles, scope, sibling], [item.host_root for item in workspaces])
+            guest_parent = Path("/home/codex/src/work-1")
+            self.assertEqual([guest_parent / "platform", Path("/home/codex/src/dotfiles"), guest_parent,
+                              guest_parent / "team/sibling"], [item.guest_root for item in workspaces])
+            self.assertEqual(guest_parent / "platform/package", launcher["container_working_directory_path"](
+                platform, workspaces[0].guest_root, platform / "package"))
+            state = SimpleNamespace(home=home, skills_tmp=home / "stage", workspaces=workspaces)
+            mounts = launcher["agent_repository_mounts"](state)
+            self.assertLess(next(i for i, arg in enumerate(mounts) if f"dst={guest_parent}," in arg),
+                            next(i for i, arg in enumerate(mounts) if f"dst={guest_parent}/platform," in arg))
+            self.assertIn(f"type=bind,src={home}/src/work,dst=/home/codex/src/work,readonly", mounts)
+            self.assertIn(f"type=bind,src={sibling}/.agents/sandbox,"
+                          f"dst={guest_parent}/team/sibling/.agents/sandbox,readonly", mounts)
+            for workspace in workspaces:
+                for source, target in workspace.metadata_mounts():
+                    self.assertIn(f"type=bind,src={source},dst={target},readonly", mounts)
+            self.assertFalse((home / ".cache").exists(), "discovery must not register workspaces or create locks")
+
+    def test_workspace_family_does_not_expose_unmanaged_nested_git_metadata(self):
+        from workspace_layout import WorkspaceError
+        from workspace_layout_test import git_fixture, native
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory).resolve()
+            dotfiles = git_fixture(home / "src/dotfiles")
+            scope = git_fixture(home / "work")
+            platform = git_fixture(scope / "platform")
+            unmanaged = scope / "git-only"
+            native("git", "init", "--quiet", str(unmanaged))
+            discover = runpy.run_path(str(LAUNCHER))["discover_launch_workspaces"]
+            with mock.patch.dict(discover.__globals__, DOTFILES=dotfiles), mock.patch.dict(
+                    "os.environ", {"CODEX_SANDBOX_WORKSPACE_ROOT": str(scope)}):
+                with self.assertRaisesRegex(WorkspaceError, "Initialize a Jujutsu workspace .*git-only"):
+                    discover(home, platform)
+            self.assertFalse((unmanaged / ".jj").exists())
+
+    def test_workspace_family_rejects_nonactive_backing_metadata_outside_scope(self):
+        from workspace_layout import WorkspaceError
+        from workspace_layout_test import git_fixture, native
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory).resolve()
+            dotfiles = git_fixture(home / "src/dotfiles")
+            outside = git_fixture(home / "src/outside")
+            scope = git_fixture(home / "work")
+            platform = git_fixture(scope / "platform")
+            native("jj", "workspace", "add", "--no-colocate", str(scope / "linked"), cwd=outside)
+            discover = runpy.run_path(str(LAUNCHER))["discover_launch_workspaces"]
+            with mock.patch.dict(discover.__globals__, DOTFILES=dotfiles), mock.patch.dict(
+                    "os.environ", {"CODEX_SANDBOX_WORKSPACE_ROOT": str(scope)}):
+                with self.assertRaisesRegex(WorkspaceError, "member uses metadata outside .*linked"):
+                    discover(home, platform)
+
     def test_real_layouts_mount_two_writable_roots_once_and_protect_every_metadata_alias(self):
         from workspace_layout_test import git_fixture, native
         from workspace_layout import discover_workspace

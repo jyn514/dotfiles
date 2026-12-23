@@ -228,6 +228,41 @@ def ensure_request_lock(layout: WorkspaceLayout) -> None:
         os.close(fd)
 
 
+def existing_workspace_family(scope: Path) -> list[Path]:
+    """Find existing JJ roots without following directory symlinks or initializing repos."""
+    def walk_error(error: OSError) -> None:
+        raise WorkspaceError(f"Cannot inspect workspace family {scope}: {error}") from error
+
+    if not (scope / ".jj").is_dir() or (scope / ".jj").is_symlink():
+        raise WorkspaceError(f"Workspace family must start at an existing Jujutsu workspace: {scope}")
+    roots = []
+    for directory, children, files in os.walk(scope, onerror=walk_error):
+        root = Path(directory)
+        has_jj = ".jj" in children or ".jj" in files
+        if has_jj:
+            roots.append(root)
+        elif ".git" in children or ".git" in files:
+            # The family root is a writable bind. A Git-only child would
+            # inherit those writes without the usual metadata overlays.
+            raise WorkspaceError(f"Initialize a Jujutsu workspace at {root} before including it in {scope}")
+        children[:] = [name for name in children if name not in {".git", ".jj"}]
+    return sorted(roots)
+
+
+def family_guest_root(home: Path, scope: Path) -> Path:
+    source = (home / "src").resolve(strict=True)
+    if scope == source:
+        raise WorkspaceError(f"Workspace family cannot replace the sandbox source view: {scope}")
+    if scope.is_relative_to(source):
+        return SOURCE_ROOT / scope.relative_to(source)
+    name = scope.name
+    suffix = 0
+    while os.path.lexists(source / name):
+        suffix += 1
+        name = f"{scope.name}-{suffix}"
+    return SOURCE_ROOT / name
+
+
 def workspace_guest_root(home: Path, active_host: Path, active_guest: Path, dotfiles: Path,
                          *, reserved: list[tuple[Path, Path]] | None = None) -> Path:
     """Keep the active mapping; prefer the existing source view for dotfiles."""

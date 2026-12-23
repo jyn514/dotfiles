@@ -3,8 +3,8 @@
 ## Differences between guest and host
 
 - Treat this process as a disposable container, not the host, but remember that mounted writes persist. Before changing configuration or diagnosing missing state, distinguish guest state, host mounts, and external services.
-- For guest tools, the active workspace and launcher dotfiles checkout are the two writable checkouts under `/home/codex/src`; ordinary files in both are writable. The launcher-selected dotfiles checkout is normally `/home/codex/src/dotfiles`; relocated checkouts or name collisions can use another path.
-  Other `/home/codex/src` repositories are inspection-only; use `/cd` before editing them.
+- For guest tools, the active workspace and launcher dotfiles checkout are writable under `/home/codex/src`. The launcher-selected dotfiles checkout is normally `/home/codex/src/dotfiles`; relocated checkouts or name collisions can use another path.
+  Other checkouts are inspection-only unless the launcher includes them in a configured workspace tree. Use `/cd` to switch the active checkout.
 - A command, credential, file, or daemon missing here may exist on the host. When that distinction matters, inspect the launcher, mounts, environment, or proxy boundary.
 - Choose the fix for the affected environment, not for the environment you can modify.
   If a host problem needs a one-off command and you cannot execute it, give the user that command.
@@ -18,7 +18,7 @@
 
 ## Permissions
 
-- Repository metadata and sandbox policy—including `.git`, `.jj`, their external backing paths, and `.agents/sandbox`—are protected in both writable checkouts.
+- Repository metadata and sandbox policy—including `.git`, `.jj`, their external backing paths, and `.agents/sandbox`—are protected in writable checkouts.
   Use ordinary wrapped commands such as `jj`; proxy failure is fail-closed and does not authorize bypassing the mount or invoking another binary.
   For a scoped cross-repository commit, use the selected dotfiles path and a root-relative fileset, for example:
   `jj -R /home/codex/src/dotfiles commit 'root:skills/example' -m 'Improve example guidance'`.
