@@ -75,9 +75,6 @@ function convert(messages: AgentMessage[], settings: SettingsManager) {
 function coldOptions(pi: ExtensionAPI, ctx: ExtensionContext, settings: SettingsManager): SimpleStreamOptions {
   const retry = settings.getProviderRetrySettings();
   const idle = settings.getHttpIdleTimeoutMs();
-  const telemetry = process.env.PI_TELEMETRY;
-  const attribution = telemetry === undefined ? settings.getEnableInstallTelemetry()
-    : ["1", "true", "yes"].includes(telemetry.toLowerCase());
   return {
     reasoning: ctx.thinkingLevel === "off" ? undefined : ctx.thinkingLevel,
     sessionId: ctx.sessionManager.getSessionId(),
@@ -87,7 +84,8 @@ function coldOptions(pi: ExtensionAPI, ctx: ExtensionContext, settings: Settings
     websocketConnectTimeoutMs: settings.getWebSocketConnectTimeoutMs(),
     maxRetries: retry.maxRetries,
     maxRetryDelayMs: retry.maxRetryDelayMs,
-    identity: { userAgent: "detailed", version: VERSION, attribution: attribution ? piAI.PI_ATTRIBUTION : null },
+    // Preserve the previous default: no optional provider attribution on cold requests.
+    identity: { userAgent: "detailed", version: VERSION, attribution: null },
     // These are the bundle's actual payload transformations, shared with their
     // normal handlers. A cold session has no captured SDK dispatcher to reuse.
     onPayload(payload) {
