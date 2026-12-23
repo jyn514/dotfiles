@@ -740,6 +740,36 @@ class DockerRuntimeTest(unittest.TestCase):
                     query.assert_called_once_with('/owned/sock/docker.sock', '/info', ['docker', 'info'])
                     host.verify_runtime.assert_called_once_with(host.record.return_value)
 
+    def test_local_build_exports_zstd_only_to_the_containerd_image_store(self):
+        stores = (
+            ([['driver-type', 'io.containerd.snapshotter.v1']],
+             '--output=type=docker,compression=zstd,compression-level=1,oci-mediatypes=true'),
+            ([['Backing Filesystem', 'extfs']], '--load'),
+            (None, '--load'),
+        )
+        for driver_status, exporter in stores:
+            with self.subTest(driver_status=driver_status), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                host = self.admission_host(str(root))
+                host.state = root
+                info = {'ID': 'owned-engine', 'SecurityOptions': ['name=rootless'],
+                        'OSType': 'linux', 'Architecture': 'x86_64', 'DriverStatus': driver_status}
+                with patch('docker_runtime.DockerHost', return_value=host), patch(
+                        'docker_runtime.inspect_docker', return_value=info) as query:
+                    runtime = Docker(root)
+                    runtime.client_argv = lambda arguments: arguments
+                    with patch.object(runtime, 'run_builder', return_value=subprocess.CompletedProcess([], 0)) as build, \
+                            patch.object(runtime, 'resolve_image', return_value=Mock()) as resolve, \
+                            patch.dict(os.environ, {'CODEX_SANDBOX_BUILDER_GROUP': '0'}):
+                        result = runtime.build('local:pi', root / 'Dockerfile', root)
+                    self.assertIs(result, resolve.return_value)
+                    resolve.assert_called_once_with('local:pi')
+                    query.assert_called_once()
+                build.assert_called_once_with([
+                    'buildx', 'build', '--builder', 'default', exporter, '--provenance=false',
+                    '--file', str(root / 'Dockerfile'), '--tag', 'local:pi', str(root),
+                ], capture=False)
+
     def test_relocated_lima_directory_keeps_the_recorded_engine_socket(self):
         host = self.admission_host('/recorded')
         host.machine.return_value = {'dir': '/resolved-symlink-target'}

@@ -379,6 +379,10 @@ Runtime imports still use the published entrypoints in `dist/`.
 Build tools, tests, build configuration, and unrelated workspaces stay in the build stage.
 The standalone entrypoint shares the coding-agent `dist` tree through a symlink, including its binary assets.
 
+Direct builds on Lima Docker export new layers with zstd level 1 when the admitted engine uses the containerd image store.
+They load the result into the same local engine. Other image stores and Bake builds keep their existing exporter.
+This does not invalidate already-built images.
+
 ### Git compatibility
 
 The shared image installs Git through the selected base's package manager.

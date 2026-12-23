@@ -260,6 +260,7 @@ class Docker(VMRuntime):
     host_address = 'host.lima.internal'
     host_loopback_access = True
     nonrecursive_bind = 'bind-recursive=disabled'
+    _direct_build_export = '--load'
 
     def host_bind_identity(self):
         # Rootless Docker maps container root to the Lima user that owns plain
@@ -278,6 +279,10 @@ class Docker(VMRuntime):
             # Build selection belongs to this admission, not later cleanup checks.
             arch = {'aarch64': 'arm64', 'x86_64': 'amd64'}.get(info['Architecture'], info['Architecture'])
             self._build_platform = info['OSType'] + '/' + arch
+            # The containerd image store can load OCI zstd layers. Keep the
+            # default local exporter for other stores and leave Bake alone.
+            if ['driver-type', 'io.containerd.snapshotter.v1'] in (info.get('DriverStatus') or []):
+                self._direct_build_export = '--output=type=docker,compression=zstd,compression-level=1,oci-mediatypes=true'
 
     def check_binds(self, sources):
         if self.recovery:
@@ -546,8 +551,8 @@ class Docker(VMRuntime):
             yield
 
     def build(self, tag, dockerfile, context, *, build_args=(), target=None, no_cache=False):
-        arguments = ['buildx', 'build', '--builder', 'default', '--load', '--provenance=false',
-                     '--file', str(dockerfile), '--tag', tag]
+        arguments = ['buildx', 'build', '--builder', 'default', self._direct_build_export,
+                     '--provenance=false', '--file', str(dockerfile), '--tag', tag]
         for value in build_args:
             arguments += ['--build-arg', value]
         if target:
