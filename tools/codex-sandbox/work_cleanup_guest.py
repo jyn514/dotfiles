@@ -17,6 +17,10 @@ import sys
 import tempfile
 
 
+class MissingWorkspaceError(ValueError):
+    """A registered workspace path did not resolve in the cleanup container."""
+
+
 class ScratchPermissionError(PermissionError):
     """Only recursive deletion of the validated scratch directory was denied."""
 
@@ -104,15 +108,24 @@ def workspace_candidates(root, volume, workspace_roots, *, mounts=None):
 def clean_volume(authority):
     """Discover all registered roots before any deletion under this authority."""
     seed, volume = Path(authority["root"]), Path(authority["volume"])
-    roots = [json.loads(line) for line in native_jj(
-        seed, "workspace", "list", "--ignore-working-copy", "-T",
-        r'json(root) ++ "\n"').splitlines()]
-    if any(root is None for root in roots):
-        raise ValueError("registered workspace lacks a recorded root; files retained")
-    selected = {Path(root) for root in roots if Path(root).is_relative_to(volume)}
+    selected = {}
+    for line in native_jj(seed, "workspace", "list", "--ignore-working-copy", "-T",
+                          r'json(name) ++ "\t" ++ json(root) ++ "\n"').splitlines():
+        name, recorded_root = map(json.loads, line.split(b"\t"))
+        if recorded_root is None:
+            raise ValueError(f"registered JJ workspace {name!r} lacks a recorded root")
+        root = Path(recorded_root)
+        if root.is_relative_to(volume):
+            selected[root] = name
     expected_repo = Path(authority["jj_repo"]).resolve(strict=True)
-    for root in selected:
-        if not within(root, volume):
+    for root, name in sorted(selected.items()):
+        try:
+            inside_volume = within(root, volume)
+        except FileNotFoundError as error:
+            raise MissingWorkspaceError(
+                f"registered JJ workspace {name!r} is missing from the cleanup container at {str(root)!r}"
+            ) from error
+        if not inside_volume:
             raise ValueError(f"registered workspace is unavailable: {root}")
         pointer = root / ".jj/repo"
         repo = (pointer.parent / pointer.read_text()
@@ -128,8 +141,9 @@ def clean_volume(authority):
             raise ValueError(f"scratch overlaps a registered workspace: {scratch}")
         if any(mount.is_relative_to(scratch) for mount in mounts):
             raise ValueError(f"scratch contains a mount: {scratch}")
-    candidates = [path for root in sorted(selected)
-                  for path in workspace_candidates(root, volume, selected, mounts=mounts)]
+    workspace_roots = selected.keys()
+    candidates = [path for root in sorted(workspace_roots)
+                  for path in workspace_candidates(root, volume, workspace_roots, mounts=mounts)]
     # Discovery and every snapshot/classification must succeed before deletion.
     for path in candidates:
         path.unlink()
@@ -179,6 +193,10 @@ def main():
                 continue
             failures.append(authority["volume"])
             print(f"Work cleanup incomplete for {authority['volume']}: {error}; files retained where possible", file=sys.stderr)
+            if isinstance(error, MissingWorkspaceError):
+                print("  On the host, run 'jj workspace list' from the checkout and check the last recorded commit.\n"
+                      "  Restore the directory, or use 'jj workspace forget' after saving any work you need.\n"
+                      "  Then retry reset.", file=sys.stderr)
     if retries:
         retry_file.write_text(json.dumps(retries))
     return bool(failures)

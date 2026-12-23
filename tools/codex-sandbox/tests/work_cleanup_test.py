@@ -1,9 +1,12 @@
 """Preserve real JJ work while collecting ignored files, with volume exclusion."""
+from contextlib import redirect_stderr
 import importlib.util
 import errno
+from io import StringIO
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -196,6 +199,47 @@ class WorkCleanupTest(unittest.TestCase):
         self.assertTrue((nested / ".jj").exists())
         self.assertFalse((nested / "out.tmp").exists())
         self.assertFalse((self.other / "link.tmp").is_symlink())
+
+    def test_missing_registered_workspace_names_it_and_preserves_volume_until_recovery(self):
+        ignored = self.ignored_output()
+        scratch = self.volume / 'scratch'
+        scratch.mkdir()
+        artifact = scratch / 'artifact'
+        artifact.write_text('scratch content')
+        name = 'finished-merge'
+        missing = self.volume / 'checkout-with-different-name'
+        self.run_jj('workspace', 'add', '--no-colocate', '--name', name, str(missing))
+        shutil.rmtree(missing)
+        self.authority.update(lock=str(self.layout.lock_file), scratch=str(scratch))
+
+        stderr = StringIO()
+        with patch.object(sys, 'argv', ['work-cleanup', json.dumps([self.authority])]), redirect_stderr(stderr):
+            self.assertEqual(cleanup_guest(), 1)
+        self.assertEqual(stderr.getvalue(),
+                         f"Work cleanup incomplete for {self.volume}: registered JJ workspace '{name}' "
+                         f"is missing from the cleanup container at '{missing}'; files retained where possible\n"
+                         "  On the host, run 'jj workspace list' from the checkout and check the last recorded commit.\n"
+                         "  Restore the directory, or use 'jj workspace forget' after saving any work you need.\n"
+                         "  Then retry reset.\n")
+        self.assertEqual(ignored.read_text(), 'discard')
+        self.assertEqual(artifact.read_text(), 'scratch content')
+        self.assertIn(name, self.run_jj('workspace', 'list'))
+
+        self.run_jj('workspace', 'forget', name)
+        self.assertEqual(clean_volume(self.authority), 1)
+        self.assertFalse(ignored.exists())
+        self.assertFalse(scratch.exists())
+
+    def test_missing_workspace_metadata_does_not_suggest_forgetting_workspace(self):
+        ignored = self.ignored_output()
+        (self.other / '.jj/repo').unlink()
+        self.authority['lock'] = str(self.layout.lock_file)
+        stderr = StringIO()
+        with patch.object(sys, 'argv', ['work-cleanup', json.dumps([self.authority])]), redirect_stderr(stderr):
+            self.assertEqual(cleanup_guest(), 1)
+        self.assertIn(str(self.other / '.jj/repo'), stderr.getvalue())
+        self.assertNotIn('workspace forget', stderr.getvalue())
+        self.assertTrue(ignored.exists())
 
     def test_failed_later_snapshot_preserves_all_candidates(self):
         ignored = self.ignored_output()
