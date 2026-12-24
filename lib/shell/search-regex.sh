@@ -43,10 +43,15 @@ bare_diagnostic="CMakeLists\\.txt${position}[[:space:]]"
 
 diagnostic_candidate="($parenthesized_colon|$parenthesized_comma|$comma_position|$traceback|$line_word|$bare_diagnostic)"
 
+# Single quotes let a filename contain spaces or stand alone without a directory.
+quoted_path='[][[:alnum:]_./~#$%&+=@" -]'
+quoted_file="($quoted_path*/$quoted_path+|$quoted_path*\\.$quoted_path+)"
+single_quoted="'$quoted_file($position)?'"
+
 # Require a separated token: a word boundary also occurs after URL slashes.
 # tmux's regex engine has no lookbehind, so the match consumes its separator;
 # open normalizes that delimiter before dispatch.
-regex="($diagnostic_candidate|^$path_tail|$word_start$word_candidate|$context_start$context_candidate)"
+regex="($diagnostic_candidate|$single_quoted|^$path_tail|$word_start$word_candidate|$context_start$context_candidate)"
 
 # Behavioral coverage uses tmux's regex engine directly; see
 # tests/tmux/search_regex_test.py.

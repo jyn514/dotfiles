@@ -129,7 +129,8 @@ class SearchRegexTest(unittest.TestCase):
             self.assertEqual(calls.read_text(), str(target.resolve()))
 
     def test_generated_regex_matches_tmux_configuration(self) -> None:
-        expected = f"send-keys -X search-backward '{self.regex}'"
+        escaped = self.regex.replace("'", r"'\''")
+        expected = f"send-keys -X search-backward '{escaped}'"
         self.assertIn(expected, TMUX_CONFIG.read_text())
 
     def test_matches_paths_using_tmux_regex_engine(self) -> None:
@@ -148,6 +149,65 @@ class SearchRegexTest(unittest.TestCase):
                 match = self.tmux_match(text)
                 self.assertIsNotNone(match)
                 self.assertIn(expected, match)
+
+    def test_backward_search_finds_second_path_after_one_space(self) -> None:
+        # Distinct filenames distinguish the first and second match.
+        for first, second in (
+            ("~/.config/tmux/dragon.sh", "~/.config/tmux/with-selection.py"),
+            ("foo/bar/baz-", "src/main.rs:12"),
+            ("/work/docs/guide.md", "'src/my file.rs'"),
+            ("'src/my file.rs'", "src/main.rs:12:3"),
+            ("bin/first", "bin/second"),
+        ):
+            with self.subTest(first=first, second=second):
+                match = self.tmux_match(f"; {first} {second}", backward=True)
+                self.assertIsNotNone(match)
+                self.assertEqual(match.strip(), second)
+
+    def test_backward_search_finds_second_path_after_extra_space_or_line_break(self) -> None:
+        first = "~/.config/tmux/dragon.sh"
+        second = "~/.config/tmux/with-selection.py"
+        for separator in ("  ", "\n"):
+            with self.subTest(separator=separator):
+                match = self.tmux_match(f"; {first}{separator}{second}", backward=True)
+                self.assertIsNotNone(match)
+                self.assertEqual(match.strip(), second)
+
+    def test_path_at_start_or_end_of_line(self) -> None:
+        for path in ("~/.config/tmux/dragon.sh", "src/main.rs:12:3", "'src/my file.rs'"):
+            for text in (path, f"; {path}", f"{path} trailing text", f"; {path}\nnext line"):
+                with self.subTest(text=text):
+                    match = self.tmux_match(text, backward=True)
+                    self.assertIsNotNone(match)
+                    self.assertEqual(match.strip(), path)
+
+    def test_path_ending_at_terminal_margin_or_wrapping_through_it(self) -> None:
+        path = "~/.config/tmux/dragon.sh"
+        text = f"; {path}"
+        for width in (len(text) - 1, len(text), len(text) + 1):
+            with self.subTest(width=width):
+                match = self.tmux_match(text, backward=True, width=width)
+                self.assertIsNotNone(match)
+                self.assertEqual(match.strip(), path)
+
+    def test_keeps_punctuation_in_path_components(self) -> None:
+        for path in (
+            "foo/bar/baz-",
+            "foo/bar/baz+",
+            "foo/bar/baz#",
+            "foo/bar/baz%",
+            "foo/bar/baz=",
+            "foo/bar/baz@",
+            "foo/bar/[draft]",
+            "src/routes/[id]/index.ts",
+            "build/c++/foo_bar.cc",
+            "tmp/a+b#c%20@d=e/file.txt",
+        ):
+            for following in ("", " trailing text"):
+                with self.subTest(path=path, following=following):
+                    match = self.tmux_match(f"; {path}{following}", backward=True)
+                    self.assertIsNotNone(match)
+                    self.assertEqual(match.strip(), path)
 
     def test_backward_search_finds_path_after_wrapped_command_line(self) -> None:
         text = "\n".join(
@@ -177,6 +237,22 @@ class SearchRegexTest(unittest.TestCase):
         for text, expected in cases.items():
             with self.subTest(text=text):
                 self.assertEqual(self.tmux_match(text), expected)
+
+    def test_matches_single_quoted_filenames_as_one_selection(self) -> None:
+        for path in (
+            "settings.toml",
+            ".hidden.conf",
+            "src/my file.rs",
+            "~/My Projects/Makefile",
+            "/work/My Projects/[draft]/report-",
+            "../My Projects/report.txt",
+        ):
+            with self.subTest(path=path):
+                quoted = f"'{path}'"
+                self.assertEqual(self.tmux_match(f"open {quoted} now", backward=True), quoted)
+
+    def test_rejects_unpaired_quote_before_bare_filename(self) -> None:
+        self.assertIsNone(self.tmux_match("Missing closing quote: 'settings.toml"))
 
     def test_rejects_non_paths_using_tmux_regex_engine(self) -> None:
         for text in (
@@ -210,14 +286,25 @@ class SearchRegexTest(unittest.TestCase):
             "git@github.com:owner/project.git",
             "ssh://host/src/main.rs",
             "file:///work/src/main.rs",
+            "'https://example.com/src/main.rs'",
+            '"https://example.com/a/b.txt"',
+            "https://example.com/a/b.txt?file=src/main.rs:12",
+            "https://example.com/a/b.txt#src/main.rs",
+            "git://example.com/a/b.git",
+            "ftp://example.com/a/b.txt",
         ):
             with self.subTest(url=url):
                 self.assertIsNone(self.tmux_match(url))
 
     def test_matches_path_beside_url_without_selecting_url_suffix(self) -> None:
-        match = self.tmux_match("https://example.com/a/b src/main.rs:12")
-        self.assertIsNotNone(match)
-        self.assertEqual(match.strip(), "src/main.rs:12")
+        path = "src/main.rs:12"
+        url = "https://example.com/a/b.txt"
+        for text in (f"{url} {path}", f"{path} {url}", f"{url}\n{path}"):
+            for backward in (False, True):
+                with self.subTest(text=text, backward=backward):
+                    match = self.tmux_match(text, backward=backward)
+                    self.assertIsNotNone(match)
+                    self.assertEqual(match.strip(), path)
 
     def test_matches_abbreviated_prompt_path_through_final_component(self) -> None:
         match = self.tmux_match("(-fish@hephaestus) ~/.../llms/pi (jj: main)")
