@@ -459,7 +459,17 @@ if first_run then
 					end,
 				})
 			end,
-		}
+		},
+		{
+			'Julian/lean.nvim',
+			ft = 'lean',
+			init = function()
+				---@type lean.Config
+				vim.g.lean_config = { -- see the manual for full configuration options
+					mappings = true,
+				}
+			end,
+		},
 		--https://github.com/smoka7/hop.nvim  -- random access within file
 
 		-- not going to bother setting this up until

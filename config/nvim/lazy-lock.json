@@ -12,6 +12,7 @@
   "jj-diffconflicts": { "branch": "main", "commit": "a2aa9a247b56d2c1a6f6be81bcf41c5450cc82ff" },
   "lazy.nvim": { "branch": "main", "commit": "306a05526ada86a7b30af95c5cc81ffba93fef97" },
   "lazydev.nvim": { "branch": "main", "commit": "ff2cbcba459b637ec3fd165a2be59b7bbaeedf0d" },
+  "lean.nvim": { "branch": "main", "commit": "22a6cf97b18b10c04cff1d1f48c777c12f26cd98" },
   "mdnotes.nvim": { "branch": "main", "commit": "a28c75f9839ae7b67d765d90a961ca7e7b9afe4e" },
   "mini.icons": { "branch": "main", "commit": "5d58117d176c133f4cb5585ec8cb3450881c89a0" },
   "mini.nvim": { "branch": "main", "commit": "5de9ae29a88d8ef668b70752aefa31af37dbc281" },
