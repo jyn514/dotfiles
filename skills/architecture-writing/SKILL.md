@@ -38,6 +38,17 @@ Introduce unfamiliar concepts when the explanation needs them, after the prerequ
 Use a connected, evidence-supported example to show how the operation moves through the important boundaries and why a distinction matters.
 Give mechanisms the space the reader needs rather than equal space for each module or type.
 
+When a reader might ask why a component sits in the path, choose an example that answers that question.
+Compare the same operation through the component and through a simpler arrangement.
+Show what work the component takes on or what behavior the simpler path would give up.
+For example, a browser fetching a logo doesn't explain the CDN: the origin server can serve the logo directly.
+A request that hits the CDN cache does: the browser gets the same logo without the request reaching the origin.
+This comparison explains what the boundary does today without claiming it was the only possible design.
+
+When a diagram or walkthrough includes optional resources, say what works without them and which operations require them.
+Name the operation and its prerequisite before relying on a mode label: “The origin can serve images directly. To cache them closer to readers, configure a CDN” says more than “image delivery is feature-dependent.”
+When an operation needs multiple resources, name what each supplies: to serve those images on a custom HTTPS hostname, DNS directs browsers to the CDN and a TLS certificate lets browsers verify the hostname.
+
 A bird's-eye model, entry points, a code and dataflow map, boundary responsibilities and invariants, cross-cutting concerns, and routes from common changes to their owners and tests can all help when they serve that explanation.
 Explain deliberate absences where evidence establishes them and where they affect a reader's decision.
 Name concrete paths, symbols, and data at the level needed to navigate; explain why the boundaries matter and what a reader should not assume across them.
