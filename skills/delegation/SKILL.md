@@ -65,6 +65,8 @@ For required full-file coverage, size reads to avoid clipping and continue from 
 If blocked, report exact unread ranges and why.
 Return at the stopping condition or before work would cross the assignment's authority or resource limits.
 
+**Example: package an exact evidence archive.** Tell the worker which records must stay intact and which fields are out of scope. An address written in a captured message is part of the record; an unneeded account-profile field is not. Use a secret scan to flag candidates for inspection, not to decide what to remove. Ask the worker to flag suspected credentials without repeating their values and to document any authorized redaction.
+
 ### Carry evidence to its consumer
 
 Send material changes while they can affect the next decision.

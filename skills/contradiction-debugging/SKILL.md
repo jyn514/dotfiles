@@ -111,6 +111,16 @@ Establish the effective state reached, not merely the nominal inputs.
 If only the new binary fails to activate the configuration, that failure can itself support an upgrade-dependent mechanism.
 Successful activation is required only for conclusions that assume it.
 
+**Bisect where a change applies.**
+If enabling a change everywhere reliably reproduces the disputed failure and disabling it everywhere makes it disappear, look for a way to toggle it by function, call site, or call stack.
+Keep the rest of the test setup fixed and try enabling the change in each half of the candidate locations.
+If one half reproduces the same failure, narrow that half.
+If neither half does but both together do, keep one half enabled while narrowing the other, then keep the reduced set enabled while narrowing the first half.
+Recheck the resulting combination and inspect what happens there: a set sufficient to reproduce the symptom tells you where to look for the mechanism.
+
+In [Russ Cox’s timer example](https://research.swtch.com/bisect), the code set a one-minute timeout, so a change that made very short timers fire more reliably seemed irrelevant.
+Bisecting by call stack pointed to test middleware that rewrote the one-minute timeout to 1 ns.
+
 Passing component tests may omit, replace, or assume the disputed boundary; composition can still fail.
 Trace the original operation before extending a fix; reproduce it on the unchanged implementation when feasible.
 A test of a proposed fix need not explain the incident.
