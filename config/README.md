@@ -32,6 +32,35 @@ It stops on missing or ambiguous controls and preserves existing draft text; use
 This depends on Google Voice's English UI and current form structure, rather than a supported SMS compose API.
 Reload Glide's configuration after installing the script.
 
+## NVIDIA reload before the SDDM greeter
+
+This opt-in setup is for CachyOS with NVIDIA DKMS and SDDM's KWin Wayland greeter.
+It checks the loaded NVIDIA driver against the module available for the running kernel each time SDDM starts the greeter.
+Matching or unavailable versions start the greeter without a reload.
+A known mismatch requests one non-forced reload, after the previous session exits and before KWin opens the GPU.
+If a loaded NVIDIA module has a reference the planned unload order cannot account for, the helper skips the reload without removing anything.
+The reference check is a snapshot; a module can still become busy before removal.
+If the reload fails, the helper tries to reinsert any modules it removed, then the wrapper starts the greeter anyway.
+The old module files may be gone, so reinsertion is not a rollback and the screen can still be blank.
+
+Keep a working SSH session before enabling this.
+Review the [wrapper](../global/sddm-nvidia-preflight), [root helper](../global/sddm-nvidia-reload), [sudoers rule](../global/sddm-nvidia-reload.sudoers), and [KWin command](../global/90-nvidia-preflight.conf).
+This setup only replaces the greeter command; make sure its KWin arguments match your existing SDDM configuration.
+From the repository root in Fish:
+
+```fish
+sudo -u root -- visudo -c -f global/sddm-nvidia-reload.sudoers
+and sudo -u root -- install -o root -g root -m 755 global/sddm-nvidia-reload /usr/local/libexec/sddm-nvidia-reload
+and sudo -u root -- install -o root -g root -m 440 global/sddm-nvidia-reload.sudoers /etc/sudoers.d/sddm-nvidia-reload
+and sudo -u root -- install -o root -g root -m 755 global/sddm-nvidia-preflight /usr/local/libexec/sddm-nvidia-preflight
+and sudo -u root -- install -o root -g root -m 644 global/90-nvidia-preflight.conf /etc/sddm.conf.d/90-nvidia-preflight.conf
+```
+
+Leave SDDM running and use the next normal logout to check the hook.
+Read the result with `journalctl -b -g 'sddm-nvidia-(preflight|reload):'`.
+After a reload, check `nvidia-smi` and confirm that the greeter is visible.
+To disable the hook, remove `/etc/sddm.conf.d/90-nvidia-preflight.conf` before removing `/etc/sudoers.d/sddm-nvidia-reload` and the two installed helpers.
+
 ## Glide and 1Password on Linux
 
 `./setup dotfiles` links 1Password's existing Firefox native-messaging manifest into Glide's separate `~/.glide-browser/native-messaging-hosts/` directory.

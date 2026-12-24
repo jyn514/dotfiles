@@ -1,0 +1,131 @@
+#!/usr/bin/python3 -I
+"""Attempt one non-forced NVIDIA reload before the SDDM compositor starts."""
+
+import fcntl
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+MODULES = ("nvidia", "nvidia_modeset", "nvidia_uvm", "nvidia_drm")
+SYS_MODULE = Path("/sys/module")
+PACMAN_LOCK = Path("/var/lib/pacman/db.lck")
+RELOAD_LOCK = Path("/run/sddm-nvidia-reload.lock")
+COMMAND_ENV = {"PATH": "/usr/bin", "LC_ALL": "C"}
+
+
+def log(message: str) -> None:
+    print(f"sddm-nvidia-reload: {message}", file=sys.stderr, flush=True)
+
+
+def installed_version(module: str) -> str:
+    return subprocess.check_output(
+        ["/usr/bin/modinfo", "-F", "version", module],
+        env=COMMAND_ENV,
+        cwd="/",
+        timeout=2,
+        text=True,
+    ).strip()
+
+
+def module_command(program: str, module: str) -> bool:
+    try:
+        subprocess.run(
+            [program, module], env=COMMAND_ENV, cwd="/", check=True
+        )
+        return True
+    except (OSError, subprocess.CalledProcessError) as error:
+        log(f"{program} {module} failed: {error}")
+        return False
+
+
+def reload_if_mismatched() -> int:
+    try:
+        loaded = (SYS_MODULE / "nvidia/version").read_text().strip()
+    except FileNotFoundError:
+        log("NVIDIA is not loaded; skipping")
+        return 0
+    installed = installed_version("nvidia")
+    if not loaded or not installed:
+        log("driver version unavailable; skipping")
+        return 1
+    if loaded == installed:
+        log(f"driver already matches ({loaded}); skipping")
+        return 0
+
+    active = [module for module in MODULES if (SYS_MODULE / module).is_dir()]
+    for module in active:
+        if module != "nvidia" and installed_version(module) != installed:
+            log(f"no matching replacement for {module}; skipping")
+            return 1
+
+    # Each tracked module holder accounts for one reference. Only discount
+    # holders we plan to remove first; other references may have no holder entry.
+    # This is a snapshot, so rmmod must still refuse busy modules at removal time.
+    unloading_first: set[str] = set()
+    for module in reversed(active):
+        holders = {entry.name for entry in (SYS_MODULE / module / "holders").iterdir()}
+        remaining_holders = holders.difference(unloading_first)
+        if remaining_holders:
+            log(f"{module} held by {', '.join(sorted(remaining_holders))}; skipping")
+            return 1
+        refs = int((SYS_MODULE / module / "refcnt").read_text())
+        if refs != len(holders):
+            log(f"{module} has {refs} references and {len(holders)} removable holders; skipping")
+            return 1
+        unloading_first.add(module)
+
+    if PACMAN_LOCK.exists():
+        log("pacman database is locked; skipping")
+        return 1
+
+    log(f"reloading NVIDIA {loaded} -> {installed}")
+    removed = []
+    for module in reversed(active):
+        # Remove only this module; the kernel refuses if it is still in use.
+        if not module_command("/usr/bin/rmmod", module):
+            break
+        removed.append(module)
+
+    # The old module files may be gone. This is best-effort recovery, not rollback.
+    for module in active:
+        if not (SYS_MODULE / module).is_dir():
+            module_command("/usr/bin/modprobe", module)
+
+    missing = [module for module in active if not (SYS_MODULE / module).is_dir()]
+    if missing:
+        log(f"could not restore {', '.join(missing)}; use SSH to inspect graphics")
+        return 1
+    if len(removed) != len(active):
+        log("unload stopped early; original modules are present, versions may still differ")
+        return 1
+
+    for module in active:
+        now = (SYS_MODULE / module / "version").read_text().strip()
+        if now != installed:
+            log(f"{module} version after reload is {now}, expected {installed}")
+            return 1
+    log(f"reload complete; loaded={installed}")
+    return 0
+
+
+def main() -> int:
+    if os.geteuid() != 0 or len(sys.argv) != 1:
+        log("requires root and accepts no arguments")
+        return 1
+    try:
+        # Keep the lock in root-writable /run, not in a user-writable directory.
+        with RELOAD_LOCK.open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                log("another reload is in progress; skipping")
+                return 1
+            return reload_if_mismatched()
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        log(f"could not check or reload the driver: {error}")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,2 @@
+# SDDM may request this one root-owned operation, with no arguments.
+sddm ALL=(root) NOPASSWD: NOSETENV: /usr/local/libexec/sddm-nvidia-reload ""

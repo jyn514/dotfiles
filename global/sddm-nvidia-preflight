@@ -1,0 +1,26 @@
+#!/bin/sh
+# Check the driver before the SDDM compositor opens the GPU.
+loaded=
+if [ -r /sys/module/nvidia/version ]; then
+	IFS= read -r loaded < /sys/module/nvidia/version
+fi
+installed=$(/usr/bin/timeout 2 /usr/bin/modinfo -F version nvidia 2>/dev/null) || installed=
+
+if [ -z "$loaded" ] || [ -z "$installed" ]; then
+	status=unavailable
+elif [ "$loaded" = "$installed" ]; then
+	status=match
+else
+	status=mismatch
+fi
+# SDDM forwards the compositor's stderr to its service journal.
+printf 'sddm-nvidia-preflight: status=%s loaded=%s installed=%s\n' \
+	"$status" "${loaded:-unavailable}" "${installed:-unavailable}" >&2
+
+if [ "$status" = mismatch ]; then
+	if ! /usr/bin/sudo -n -u root -- /usr/local/libexec/sddm-nvidia-reload; then
+		printf '%s\n' 'sddm-nvidia-preflight: reload did not complete; starting the greeter anyway' >&2
+	fi
+fi
+
+exec "$@"
