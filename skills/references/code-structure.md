@@ -106,6 +106,10 @@ Do not paraphrase statements or repeat what names, types, or straightforward cod
 Prefer clearer names and simpler code when those can remove the confusion; retain reasoning that code alone cannot express.
 Keep operator instructions and cross-component guarantees in their canonical documentation rather than duplicating them in comments.
 
+Keep existing comments by default.
+Remove a comment only when it is wrong, no longer applies, or its useful information is preserved elsewhere.
+When correcting a comment, retain the parts that still explain the code.
+
 Explain relationships that an expert in the language or tools would still need application-specific knowledge to understand.
 A useful explanation can be short: identify the purpose, the relevant distinction, and why it requires this mechanism.
 For example, this comment describes only the mechanics:
