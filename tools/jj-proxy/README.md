@@ -163,6 +163,10 @@ github_owner = "acme"
 branch_prefix = "jyn/"
 ```
 
+To allow several branch namespaces in the same checkout, set `branch_prefix = ["jyn/", "team/work/"]` instead.
+The list must not be empty, and each entry must be a Git branch namespace ending in `/`.
+Grant only namespaces in which you want the agent to be able to push to any branch.
+
 Use the real host directory, as an absolute path or a path starting with `~/`.
 The launcher matches the active checkout's canonical path and uses the most specific matching rule.
 A file containing only scoped push rules keeps the [default command policy](./policy.toml); an existing command override can include these rules alongside its command tables.
@@ -201,7 +205,7 @@ To push multiple branches together, name each bookmark explicitly:
 jj git push --remote origin --bookmark jyn/my-feature --bookmark jyn/my-followup
 ```
 
-Every branch must match the approved prefix; branch deletion and tag pushes are not allowed.
+Every branch must match at least one approved prefix; branch deletion and tag pushes are not allowed.
 If any update violates proxy policy, the proxy refuses the whole batch before contacting the remote.
 The same `jj git push --bookmark` command can replace published history without an extra flag or setting.
 Git checks each ref against the exact lease supplied by JJ: it rejects an update if the remote tip no longer matches the expected tip.

@@ -252,6 +252,25 @@ class JjLaunchPolicyTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid branch prefix"):
             self.snapshot()
 
+    def test_branch_prefix_list_survives_launch_and_reuse_summary(self):
+        prefixes = ["dev+one/", "team/feature/"]
+        self.enable(RULE.replace('"dev/"', json.dumps(prefixes)))
+        with mock.patch.object(policy, "boot_credential", return_value=TOKEN_PATH):
+            launch = self.snapshot().stage(self.runtime)
+        self.assertEqual({"remote": "upstream", "url": "https://github.com/acme/selected.git",
+                          "branch_prefix": prefixes}, json.loads(launch.push.json))
+        live = {"Config": {"Env": [value for value in launch.docker_args() if value.startswith("JJ_PROXY_")]},
+                "Mounts": [{"Destination": policy.PUSH_MOUNT, "Type": "bind", "Source": TOKEN_PATH, "RW": False}]}
+        self.assertTrue(policy.launch_matches(launch.record(), live))
+        self.assertEqual({"remote": "upstream", "branch_prefix": prefixes}, policy.validated_push_summary(live))
+
+    def test_branch_prefix_list_refuses_any_invalid_member(self):
+        for value in ('[]', '["dev/", 2]', '["dev/", "missing-slash"]', '["dev/", "dev../"]'):
+            with self.subTest(value=value):
+                self.enable(RULE.replace('"dev/"', value))
+                with self.assertRaisesRegex(ValueError, "branch_prefix|branch prefix"):
+                    self.snapshot()
+
     def test_remote_requires_one_literal_allowed_https_url_with_no_different_pushurl(self):
         self.enable()
         for url, extra in (

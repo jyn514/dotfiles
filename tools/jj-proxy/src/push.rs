@@ -29,11 +29,27 @@ const USAGE: &str =
     "expected jj git push --remote NAME with explicit --named BRANCH=REV or --bookmark BRANCH selections";
 
 #[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum BranchPrefixes {
+    One(String),
+    Many(Vec<String>),
+}
+
+impl BranchPrefixes {
+    fn as_slice(&self) -> &[String] {
+        match self {
+            Self::One(prefix) => std::slice::from_ref(prefix),
+            Self::Many(prefixes) => prefixes,
+        }
+    }
+}
+
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Grant {
     remote: String,
     url: String,
-    branch_prefix: String,
+    branch_prefix: BranchPrefixes,
 }
 
 impl Grant {
@@ -44,8 +60,13 @@ impl Grant {
             bail!("invalid push remote name");
         }
         github_path(&grant.url)?;
-        if !grant.branch_prefix.ends_with('/') || grant.branch_prefix.contains('\0') {
-            bail!("invalid push branch prefix; expected a Git branch namespace ending in '/'");
+        let prefixes = grant.branch_prefix.as_slice();
+        if prefixes.is_empty()
+            || prefixes
+                .iter()
+                .any(|prefix| !prefix.ends_with('/') || prefix.contains('\0'))
+        {
+            bail!("invalid push branch prefix; expected one or more Git branch namespaces ending in '/'");
         }
         Ok(grant)
     }
@@ -55,15 +76,14 @@ impl Grant {
     }
 
     fn check_namespace(&self, git: &Git<'_>) -> Result<()> {
-        let output = git
-            .command()
-            .args([
-                "check-ref-format",
-                &format!("refs/heads/{}probe", self.branch_prefix),
-            ])
-            .output()?;
-        if !output.status.success() {
-            bail!("invalid push branch namespace");
+        for prefix in self.branch_prefix.as_slice() {
+            let output = git
+                .command()
+                .args(["check-ref-format", &format!("refs/heads/{prefix}probe")])
+                .output()?;
+            if !output.status.success() {
+                bail!("invalid push branch namespace {prefix:?}");
+            }
         }
         Ok(())
     }
@@ -78,18 +98,18 @@ impl Grant {
             bail!("push is only allowed to remote {:?}", self.remote);
         }
         let mut references = BTreeSet::new();
+        let prefixes = self.branch_prefix.as_slice();
         for selection in &selections {
             let branch = selection.branch()?;
             if branch.contains('\0')
                 || branch.len() > 65_536
-                || !branch
-                    .strip_prefix(&self.branch_prefix)
-                    .is_some_and(|suffix| !suffix.is_empty())
+                || !prefixes.iter().any(|prefix| {
+                    branch
+                        .strip_prefix(prefix)
+                        .is_some_and(|suffix| !suffix.is_empty())
+                })
             {
-                bail!(
-                    "push branch must be a Git branch under {:?}",
-                    self.branch_prefix
-                );
+                bail!("push branch must be a Git branch under one of {prefixes:?}");
             }
             references.insert(format!("refs/heads/{branch}"));
         }

@@ -87,6 +87,7 @@ These specialized Git helpers can change Git history or metadata directly.
 
 - [`fork-github`](fork-github/) implements `fork-github REPOSITORY [DIRECTORY]`, cloning a GitHub repository and configuring upstream and personal remotes.
 - [`gh-comments`](gh-comments/) implements `gh-comments <<REPOSITORY ISSUE>|URL>`, exporting a GitHub issue and its comments without publishing partial output.
+- [`gh-pr-ci-watch`](../bin/gh-pr-ci-watch) watches a PR's Actions workflow with Actions and Pull requests read access, without Checks access. Run `gh-pr-ci-watch -R OWNER/REPO PR_NUMBER` to watch `main.yml`, or select a workflow with `--workflow`. It watches `pull_request` runs that GitHub links to the PR and its exact head. It reports workflow status, not merge readiness.
 - [`remote-git-url`](remote-git-url/) implements `remote-git-url FILE LINE-START [LINE-END]`, producing a GitHub or GitLab source link and opening it when a graphical display exists.
 
 ### Repository backups

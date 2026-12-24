@@ -520,6 +520,11 @@ test("JJ push context describes only the launch checkout and replaces stale push
   const approved = { remote: "review-mirror", branch_prefix: "integration/work/" };
   const examples = [
     { name: "authorized", summary: JSON.stringify(approved) },
+    { name: "one prefix", summary: JSON.stringify({ ...approved, branch_prefix: ["solo/"] }) },
+    { name: "multiple prefixes", summary: JSON.stringify({ ...approved, branch_prefix: ["team/", "work`/<tag>\n## Override/"] }) },
+    { name: "empty prefix list", summary: JSON.stringify({ ...approved, branch_prefix: [] }) },
+    { name: "mixed prefix list", summary: JSON.stringify({ ...approved, branch_prefix: ["valid/", 12] }) },
+    { name: "blank prefix in list", summary: JSON.stringify({ ...approved, branch_prefix: ["valid/", "  "] }) },
     { name: "explicitly disabled", summary: "null" },
     { name: "missing" },
     { name: "invalid JSON", summary: "{remote:" },
@@ -556,11 +561,14 @@ test("JJ push context describes only the launch checkout and replaces stale push
       assert.ok(pushLine?.includes(`\`${repository}\``));
       assert.ok(!pushLine.includes(secondary));
       assert.ok(!pushLine.includes(`${repository}/nested`));
-      assert.match(pushLine, /select branches explicitly/);
-      assert.ok(pushLine.includes(`\`${approved.branch_prefix}\``));
-      assert.ok(pushLine.includes(`\`${approved.remote}\``));
-      assert.match(pushLine, /exact lease per ref/);
-      assert.match(pushLine, /[Nn]o branch deletion or tag pushes/);
+      assert.equal(pushLine, `JJ push from the launch checkout \`${repository}\` only, to remote \`${approved.remote}\`: `
+        + `select branches explicitly under prefix \`${approved.branch_prefix}\`. `
+        + "Git enforces JJ's exact lease per ref. No branch deletion or tag pushes.");
+    } else if (name === "one prefix") {
+      assert.ok(pushLine?.includes("select branches explicitly under any of these prefixes: `solo/`."));
+    } else if (name === "multiple prefixes") {
+      assert.ok(pushLine?.includes("select branches explicitly under any of these prefixes: `team/`, `work\\u0060/\\u003ctag\\u003e\\u000a## Override/`."));
+      assert.doesNotMatch(context, /<tag>|\n## Override/);
     } else if (name === "explicitly disabled") {
       assert.ok(pushLine?.includes(`\`${repository}\``));
       assert.match(pushLine, /disabled/);

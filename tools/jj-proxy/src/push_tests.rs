@@ -8,7 +8,6 @@ use std::{
 const URL: &str = "https://github.com/acme/demo.git";
 const BRANCH: &str = "dev+preview/topic";
 const REF: &str = "refs/heads/dev+preview/topic";
-const SIBLING: &str = "dev+preview/sibling";
 const SIBLING_REF: &str = "refs/heads/dev+preview/sibling";
 
 fn test_git() -> Git<'static> {
@@ -161,6 +160,52 @@ fn exact_github_url_and_explicit_in_prefix_branches_are_required() {
             "accepted {invocation:?}"
         );
     }
+}
+
+#[test]
+fn a_push_batch_can_select_branches_from_multiple_namespaces() {
+    let grant = Grant::parse(
+        r#"{"remote":"origin","url":"https://github.com/acme/demo.git","branch_prefix":["dev+preview/","team/work/"]}"#,
+    )
+    .unwrap();
+    grant.check_namespace(&test_git()).unwrap();
+    let authority = authority(Path::new("/no-repo-needed"));
+    let invocation = args([
+        "--remote=origin",
+        "--bookmark=dev+preview/topic",
+        "--named=team/work/fix=@-",
+    ]);
+    let context = grant.prepare(&invocation, &authority).unwrap();
+    assert_eq!(
+        context.references,
+        [REF.into(), "refs/heads/team/work/fix".into()].into()
+    );
+
+    for outside in ["team/work", "team/work-alike/fix", "unrelated/fix"] {
+        let mut mixed = invocation.clone();
+        mixed.push(format!("--bookmark={outside}"));
+        assert!(
+            grant.prepare(&mixed, &authority).is_err(),
+            "accepted {outside}"
+        );
+    }
+}
+
+#[test]
+fn any_invalid_namespace_invalidates_the_grant() {
+    for value in [
+        "[]",
+        r#"["dev/", 2]"#,
+        r#"["dev/", ""]"#,
+        r#"["dev/", "missing-slash"]"#,
+        r#"["dev/", "bad\u0000/"]"#,
+    ] {
+        let grant = format!(r#"{{"remote":"origin","url":"{URL}","branch_prefix":{value}}}"#);
+        assert!(Grant::parse(&grant).is_err(), "accepted {value}");
+    }
+    let grant = Grant::parse(r#"{"remote":"origin","url":"https://github.com/acme/demo.git","branch_prefix":["dev/","team//"]}"#)
+        .unwrap();
+    assert!(grant.check_namespace(&test_git()).is_err());
 }
 
 #[test]
@@ -361,11 +406,13 @@ struct PushFixture {
     jj: PathBuf,
     checkout: PathBuf,
     remote: PathBuf,
+    grant: Grant,
 }
 
 impl PushFixture {
     /// Initialize an isolated colocated workspace and bare remote.
-    fn init() -> Option<Self> {
+    fn init(grant: Grant) -> Option<Self> {
+        grant.check_namespace(&test_git()).unwrap();
         let Some(jj) = crate::tests::real_jj() else {
             eprintln!("SKIP push workflow: no real JJ");
             return None;
@@ -379,6 +426,7 @@ impl PushFixture {
             jj,
             checkout,
             remote,
+            grant,
         };
         fs::write(fixture.root.0.join("jj.toml"), include_str!("../jj.toml")).unwrap();
         ok(fixture
@@ -444,7 +492,7 @@ impl PushFixture {
             .map(str::to_owned)
             .collect::<Vec<_>>();
         let mut command = self.native(&self.checkout);
-        fixture_grant(URL, "dev+preview/")?
+        self.grant
             .prepare(&options, &authority(&self.checkout))?
             .configure(&mut command, &self.root.0.join("push-git"))?;
         Ok(command
@@ -497,7 +545,7 @@ fn nul_args(raw: &str) -> Vec<String> {
 
 #[test]
 fn real_jj_updates_only_the_requested_branch_with_a_matching_lease() {
-    let Some(fixture) = PushFixture::init() else {
+    let Some(fixture) = PushFixture::init(fixture_grant(URL, "dev+preview/").unwrap()) else {
         return;
     };
     let PushFixture {
@@ -615,8 +663,14 @@ fn real_jj_updates_only_the_requested_branch_with_a_matching_lease() {
 }
 
 #[test]
-fn real_jj_pushes_explicit_bookmarks_in_one_leased_batch() {
-    let Some(fixture) = PushFixture::init() else {
+fn real_jj_pushes_explicit_bookmarks_from_two_namespaces_in_one_leased_batch() {
+    const SIBLING: &str = "alt/sibling";
+    const SIBLING_REF: &str = "refs/heads/alt/sibling";
+    let grant = Grant::parse(
+        r#"{"remote":"origin","url":"https://github.com/acme/demo.git","branch_prefix":["dev+preview/","alt/"]}"#,
+    )
+    .unwrap();
+    let Some(fixture) = PushFixture::init(grant) else {
         return;
     };
     let assert_refs = |topic: &str, sibling: &str| {
@@ -651,7 +705,7 @@ fn real_jj_pushes_explicit_bookmarks_in_one_leased_batch() {
 
     let third = fixture.commit("third");
     fixture.run(&["bookmark", "set", BRANCH, "-r", "@-"]);
-    let selected_bookmarks = ["--bookmark", BRANCH, "--bookmark=dev+preview/sibling"];
+    let selected_bookmarks = ["--bookmark", BRANCH, "--bookmark=alt/sibling"];
     ok(fixture.push(&selected_bookmarks).unwrap());
     assert_refs(&third, &second);
     assert_tracking(&third, &second);

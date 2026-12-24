@@ -125,10 +125,15 @@ function renderJjPushSummary(checkout: string, raw: string | undefined): string 
   if (summary === null) return `JJ push is disabled for the launch checkout \`${checkout}\`.`;
   if (typeof summary !== "object" || Array.isArray(summary)
     || !("remote" in summary) || typeof summary.remote !== "string" || !summary.remote.trim()
-    || !("branch_prefix" in summary) || typeof summary.branch_prefix !== "string" || !summary.branch_prefix.trim()) return;
+    || !("branch_prefix" in summary)) return;
+  const prefix = summary.branch_prefix;
+  const validPrefix = (value: unknown): value is string => typeof value === "string" && !!value.trim();
+  if (!validPrefix(prefix) && !(Array.isArray(prefix) && prefix.length > 0 && prefix.every(validPrefix))) return;
   const remote = escapePromptLiteral(summary.remote);
-  const prefix = escapePromptLiteral(summary.branch_prefix);
+  const branches = typeof prefix === "string"
+    ? `prefix \`${escapePromptLiteral(prefix)}\``
+    : `any of these prefixes: ${prefix.map((value) => `\`${escapePromptLiteral(value)}\``).join(", ")}`;
   return `JJ push from the launch checkout \`${checkout}\` only, to remote \`${remote}\`: `
-    + `select branches explicitly under prefix \`${prefix}\`. `
+    + `select branches explicitly under ${branches}. `
     + "Git enforces JJ's exact lease per ref. No branch deletion or tag pushes.";
 }

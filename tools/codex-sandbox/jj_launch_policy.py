@@ -11,6 +11,7 @@ import stat
 import subprocess
 import sys
 import tomllib
+from typing import TypedDict
 
 from sandbox_credentials import OnePasswordTokenUnavailable, boot_credential, read_1password_token
 from sandbox_runtime import VMRuntime
@@ -151,7 +152,16 @@ def parse_policy(text: str, path: Path) -> dict:
         raise ValueError(f"invalid TOML in JJ policy: {path}") from None
 
 
-def scoped_push_rules(policy: dict, path: Path, home: Path) -> dict[Path, dict[str, str]]:
+class PushSummary(TypedDict):
+    remote: str
+    branch_prefix: str | list[str]
+
+
+class PushRule(PushSummary):
+    github_owner: str
+
+
+def scoped_push_rules(policy: dict, path: Path, home: Path) -> dict[Path, PushRule]:
     """Interpret host-side push selectors; the proxy never authorizes from this TOML."""
     conditions = policy.get("when", {})
     if not isinstance(conditions, dict) or not all(isinstance(entry, dict) for entry in conditions.values()):
@@ -177,7 +187,7 @@ def scoped_push_rules(policy: dict, path: Path, home: Path) -> dict[Path, dict[s
 
 
 def select_ancestor_push(checkout: Path, *, forbidden: tuple[Path, ...],
-                         command_path: Path) -> tuple[dict[str, str] | None, Path | None]:
+                         command_path: Path) -> tuple[PushRule | None, Path | None]:
     """Return the nearest eligible ancestor rule, or the nearest ignored policy path."""
     ignored = None
     for directory in checkout.parents:
@@ -202,7 +212,7 @@ def select_ancestor_push(checkout: Path, *, forbidden: tuple[Path, ...],
     return None, local
 
 
-def parse_push_policy(text: str, path: Path) -> dict[str, str]:
+def parse_push_policy(text: str, path: Path) -> PushRule:
     """Require a dedicated push file, not a second source of command rules."""
     policy = parse_policy(text, path)
     if set(policy) != {"push"}:
@@ -210,21 +220,27 @@ def parse_push_policy(text: str, path: Path) -> dict[str, str]:
     return check_push_rule(policy["push"], str(path))
 
 
-def check_push_rule(push: object, location: str) -> dict[str, str]:
-    if (not isinstance(push, dict) or set(push) != {"remote", "github_owner", "branch_prefix"} or
-            not all(isinstance(value, str) for value in push.values()) or
-            not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", push["remote"]) or
-            not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", push["github_owner"]) or
-            not push["branch_prefix"].endswith("/") or "\x00" in push["branch_prefix"]):
-        raise ValueError(f"JJ push rule requires a valid remote, github_owner, and branch_prefix: {location}")
-    return push
+def check_push_rule(push: object, location: str) -> PushRule:
+    error = f"JJ push rule requires a valid remote, github_owner, and branch_prefix: {location}"
+    if not isinstance(push, dict) or set(push) != {"remote", "github_owner", "branch_prefix"}:
+        raise ValueError(error)
+    remote, owner, value = push["remote"], push["github_owner"], push["branch_prefix"]
+    prefixes = [value] if isinstance(value, str) else value
+    if (not isinstance(remote, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", remote) or
+            not isinstance(owner, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", owner) or
+            not isinstance(prefixes, list) or not prefixes or
+            not all(isinstance(prefix, str) and prefix.endswith("/") and "\x00" not in prefix
+                    for prefix in prefixes)):
+        raise ValueError(error)
+    return {"remote": remote, "github_owner": owner, "branch_prefix": value}
 
 
-def pin_push(rule: dict[str, str], config: Path) -> str | None:
+def pin_push(rule: PushRule, config: Path) -> str | None:
     remote = rule["remote"]
-    prefix = rule["branch_prefix"]
-    if run_git("check-ref-format", f"refs/heads/{prefix}probe").returncode:
-        raise ValueError("invalid branch prefix in JJ push rule")
+    value = rule["branch_prefix"]
+    for prefix in [value] if isinstance(value, str) else value:
+        if run_git("check-ref-format", f"refs/heads/{prefix}probe").returncode:
+            raise ValueError(f"invalid branch prefix {prefix!r} in JJ push rule")
     urls = config_values(config, f"remote.{remote}.url")
     push_urls = config_values(config, f"remote.{remote}.pushurl")
     if len(urls) != 1 or push_urls not in ([], urls):
@@ -235,7 +251,7 @@ def pin_push(rule: dict[str, str], config: Path) -> str | None:
             match[2].removesuffix(".git") in {"", ".", ".."}):
         warn_push(f"remote {remote} is not an allowed HTTPS GitHub repository")
         return None
-    return json.dumps({"remote": remote, "url": urls[0], "branch_prefix": prefix}, separators=(",", ":"))
+    return json.dumps({"remote": remote, "url": urls[0], "branch_prefix": value}, separators=(",", ":"))
 
 
 @dataclass(frozen=True)
@@ -355,7 +371,7 @@ def _environment_values(snapshot: dict, key: str) -> list[str]:
             if value.startswith(prefix)]
 
 
-def validated_push_summary(snapshot: dict) -> dict[str, str] | None:
+def validated_push_summary(snapshot: dict) -> PushSummary | None:
     """Project a grant after launch_matches has verified the proxy snapshot."""
     values = _environment_values(snapshot, "JJ_PROXY_PUSH")
     if not values:

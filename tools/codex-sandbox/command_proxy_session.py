@@ -18,9 +18,12 @@ from pathlib import Path
 import secrets
 import subprocess
 import tempfile
-from typing import Any
+from typing import Any, TYPE_CHECKING
 
 from proxy_session import SessionLock
+
+if TYPE_CHECKING:
+    from jj_launch_policy import PushSummary
 
 HELPER = Path(__file__).with_name("sandbox-proxies.py")
 IDLE_SECONDS = 300.0
@@ -76,7 +79,7 @@ class CommandProxySession:
         self._policy: dict[str, Any] | None = None
         self._images: dict[str, str] | None = None
         self._reused = False
-        self.jj_push_summary: dict[str, str] | None = None
+        self.jj_push_summary: PushSummary | None = None
         self._source_present = False
         self._zuliprc: Path | None = None
 
