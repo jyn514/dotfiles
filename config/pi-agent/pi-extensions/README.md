@@ -90,14 +90,11 @@ above 70% and red above 90%; unknown usage shows `?`. The provider appears when
 multiple providers are available and space permits. Directory, branch, session
 title, and extension statuses remain visible. Run `/reload` to activate it.
 
-Transport tracing is disabled by default. Start `PI_TRANSPORT_DIAGNOSTICS=1 pi`
-to enable `transport-diagnostics.ts`, which records Codex Responses HTTP attempt
-summaries in `~/.pi/agent/logs/transport-<pid>.jsonl`. Start Pi without the variable
-to disable it. Existing ordinary sessions stop tracing after `/reload`;
-sessions launched with the opt-in variable need a new process without it.
-Disabling tracing preserves existing log files. Successful and failed
-attempts are logged, with private directory/file permissions. Each record includes the Pi
-session ID, destination origin/path, elapsed time, response status and header
+Pi traces public OpenAI live-steering WebSockets by default and writes private logs to `~/.pi/agent/logs/transport-<pid>.jsonl`.
+Start `PI_TRANSPORT_DIAGNOSTICS=1 pi` on the host to also trace Codex Responses HTTP attempts and enable `/transport-probe`.
+Start `PI_TRANSPORT_DIAGNOSTICS=0 pi` to turn tracing off without deleting existing logs.
+The explicit `PI_HTTP_FAMILY=4` experiment below always enables tracing.
+HTTP attempt records include the Pi session ID, destination origin/path, elapsed time, response status and header
 timing when available, `x-request-id`, `cf-ray`, error codes, and available socket addresses
 and byte counters. Request bodies, authorization headers, URL credentials/query
 strings, and free-form error messages/stacks are omitted.
@@ -143,9 +140,19 @@ Raw requests outside this decorated provider have no parsed-event or signal cont
 Wall-clock start/end timestamps, process/session IDs, and attempt IDs support
 cross-agent comparisons; elapsed times use a monotonic clock.
 
-This observes Node's Undici diagnostic channels without changing parsing or
-retries. It covers HTTP/SSE, not WebSocket requests or transports that do not use
-Undici. A peer address identifies the connected endpoint, not why it closed.
+Tracing observes Node's Undici diagnostic channels without changing transport selection, parsing, or retries.
+It does not cover runtimes that do not emit these channels.
+A peer address identifies the connected endpoint, not why it closed.
+
+For live-steering warnings, look for `websocket_handshake` records from the same session and time.
+`http_response` records an HTTP response to an upgrade request, such as a `403` or `429`.
+`request_error` records a failure before a final response was observed, with error codes when Node supplies them.
+`opened` confirms a successful WebSocket upgrade.
+Where available, records include the status, `x-request-id`, and `cf-ray`, but no other WebSocket headers, frames, or free-form errors.
+A `websocket_close` record shares the successful upgrade's `connectionId` and reports the close code and milliseconds since open.
+The runtime does not link failed HTTP attempts to individual WebSocket close events, so compare those by timestamp rather than assuming a one-to-one match.
+A close code alone does not identify who ended the connection.
+
 Files are not automatically rotated; remove old logs when no longer needed.
 If writing fails, logging stops for that extension instance and reports the log
 path once on stderr. Shutdown and `/reload` unsubscribe and flush pending writes.

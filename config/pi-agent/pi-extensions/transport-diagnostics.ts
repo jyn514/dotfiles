@@ -13,7 +13,26 @@ import { isIP } from "node:net";
 import { connect } from "node:tls";
 import { createIpv4Fetch } from "./transport/ipv4.mjs";
 
-interface RequestInfo { origin: string; path: string; method: string }
+interface RequestInfo { origin: string; path: string; method: string; upgrade?: string }
+interface WebSocketObservation { start: number; sessionId?: string }
+
+function isOpenAIResponsesEndpoint(url: URL) {
+  return (url.origin === "https://api.openai.com" || url.origin === "wss://api.openai.com")
+    && url.pathname === "/v1/responses";
+}
+
+function openAIResponseIds(headers: unknown) {
+  // Request diagnostics carry alternating name/value buffers; the WebSocket open event carries an object.
+  const fields: Record<string, unknown> = Array.isArray(headers) ? diagnosticHeaders(headers)
+    : headers && typeof headers === "object" ? headers as Record<string, unknown> : {};
+  const ids: { requestId?: string; cfRay?: string } = {};
+  for (const [name, value] of Object.entries(fields)) {
+    if (typeof value !== "string") continue;
+    if (name.toLowerCase() === "x-request-id") ids.requestId = value;
+    if (name.toLowerCase() === "cf-ray") ids.cfRay = value;
+  }
+  return ids;
+}
 interface SocketInfo {
   localAddress?: string; localPort?: number; remoteAddress?: string; remotePort?: number;
   bytesRead?: number; bytesWritten?: number;
@@ -172,9 +191,13 @@ function errorCodes(error: unknown) {
 }
 
 /** Observe Node/Undici without changing dispatch, retries, or body consumption. */
-export function observeTransport(write: (record: object) => void, session: () => string | undefined = () => undefined) {
+export function observeTransport(write: (record: object) => void, session: () => string | undefined = () => undefined,
+    { traceCodexHttp = true } = {}) {
   const traces = new WeakMap<object, Trace>();
   const sockets = new WeakMap<object, { id: string; requests: number }>();
+  // Undici exposes the request on handshake failures and the WebSocket itself on open/close.
+  const upgradeRequests = new WeakMap<object, WebSocketObservation>();
+  const openWebSockets = new WeakMap<object, WebSocketObservation & { connectionId: string }>();
   const active = new Set<Trace>();
   const socketListeners = new Set<() => void>();
   let loopTimer: ReturnType<typeof setInterval> | undefined;
@@ -250,9 +273,31 @@ export function observeTransport(write: (record: object) => void, session: () =>
     source.subscribe(listener);
     subscriptions.push(() => source.unsubscribe(listener));
   }
+  function emitWebSocket(type: string, observation: WebSocketObservation, fields: object) {
+    emit({ type, timestamp: new Date().toISOString(), pid: process.pid, sessionId: observation.sessionId,
+      elapsedMs: performance.now() - observation.start, ...fields });
+  }
+  subscribe("undici:websocket:open", ({ websocket, handshakeResponse }) => {
+    if (!websocket || !isOpenAIResponsesEndpoint(new URL(websocket.url))) return;
+    const observation = { start: performance.now(), sessionId: session(), connectionId: randomUUID() };
+    openWebSockets.set(websocket, observation);
+    emit({ type: "websocket_handshake", timestamp: new Date().toISOString(), pid: process.pid,
+      sessionId: observation.sessionId, connectionId: observation.connectionId, outcome: "opened",
+      status: handshakeResponse?.status, ...openAIResponseIds(handshakeResponse?.headers) });
+  });
+  subscribe("undici:websocket:close", ({ websocket, code }) => {
+    const observation = openWebSockets.get(websocket);
+    if (!observation) return;
+    openWebSockets.delete(websocket);
+    emitWebSocket("websocket_close", observation, { connectionId: observation.connectionId, code });
+  });
   subscribe("undici:request:create", ({ request }: { request: RequestInfo }) => {
+    if (!traceCodexHttp && request.upgrade !== "websocket") return;
     const url = new URL(request.path, request.origin);
-    if (!/^\/(?:backend-api\/)?codex\/responses$/.test(url.pathname)) return;
+    if (request.upgrade === "websocket" && isOpenAIResponsesEndpoint(url)) {
+      upgradeRequests.set(request, { start: performance.now(), sessionId: session() });
+    }
+    if (!traceCodexHttp || !/^\/(?:backend-api\/)?codex\/responses$/.test(url.pathname)) return;
     const operation = operations.getStore();
     const trace: Trace = { start: performance.now(), startedAt: new Date().toISOString(), attemptId: randomUUID(),
       sessionId: session(),
@@ -264,7 +309,7 @@ export function observeTransport(write: (record: object) => void, session: () =>
     sampleLoop(); active.add(trace); startTimers();
     if (operation) { trace.attempt = ++operation.attempts; operation.current = trace; }
   });
-  subscribe("undici:client:sendHeaders", ({ request, socket, headers }) => {
+  if (traceCodexHttp) subscribe("undici:client:sendHeaders", ({ request, socket, headers }) => {
     const trace = traces.get(request);
     if (trace) {
       if (typeof headers === "string") trace.requestHeaders = diagnosticHeaders(headers);
@@ -294,6 +339,12 @@ export function observeTransport(write: (record: object) => void, session: () =>
     }
   });
   subscribe("undici:request:headers", ({ request, response }) => {
+    const upgrade = upgradeRequests.get(request);
+    if (upgrade && response.statusCode >= 200) {
+      upgradeRequests.delete(request);
+      emitWebSocket("websocket_handshake", upgrade, { outcome: "http_response", status: response.statusCode,
+        ...openAIResponseIds(response.headers) });
+    }
     const trace = traces.get(request);
     if (!trace) return;
     trace.headersMs = performance.now() - trace.start;
@@ -306,7 +357,7 @@ export function observeTransport(write: (record: object) => void, session: () =>
       if (String(response.headers[i]).toLowerCase() === "cf-ray") trace.cfRay = String(response.headers[i + 1]);
     }
   });
-  subscribe("undici:request:bodyChunkReceived", ({ request, chunk }) => {
+  if (traceCodexHttp) subscribe("undici:request:bodyChunkReceived", ({ request, chunk }) => {
     const trace = traces.get(request);
     if (!trace) return;
     const now = performance.now();
@@ -348,8 +399,15 @@ export function observeTransport(write: (record: object) => void, session: () =>
     if (trace.operation) trace.operation.records.push({ ...record, trace });
     else emit(record);
   }
-  subscribe("undici:request:trailers", ({ request }) => { finish(request); });
-  subscribe("undici:request:error", ({ request, error }) => { finish(request, error); });
+  if (traceCodexHttp) subscribe("undici:request:trailers", ({ request }) => { finish(request); });
+  subscribe("undici:request:error", ({ request, error }) => {
+    const upgrade = upgradeRequests.get(request);
+    if (upgrade) {
+      upgradeRequests.delete(request);
+      emitWebSocket("websocket_handshake", upgrade, { outcome: "request_error", errors: errorCodes(error) });
+    }
+    finish(request, error);
+  });
   return () => {
     stopped = true;
     stopTimers(); tcpChild?.kill();
@@ -390,8 +448,11 @@ export async function probeNetwork(hostname = "chatgpt.com", port = 443, timeout
 }
 
 export default function transportDiagnostics(pi: ExtensionAPI) {
-  if (process.env.PI_TRANSPORT_DIAGNOSTICS !== "1" && process.env.PI_HTTP_FAMILY !== "4") return;
-  const ipv4 = process.env.PI_HTTP_FAMILY === "4" ? createIpv4Fetch(process.argv[1]) : undefined;
+  const mode = process.env.PI_TRANSPORT_DIAGNOSTICS;
+  const forceIpv4 = process.env.PI_HTTP_FAMILY === "4";
+  const traceCodexHttp = mode === "1" || forceIpv4;
+  if (mode === "0" && !forceIpv4) return;
+  const ipv4 = forceIpv4 ? createIpv4Fetch(process.argv[1]) : undefined;
   const directory = join(homedir(), ".pi", "agent", "logs");
   const file = join(directory, `transport-${process.pid}.jsonl`);
   let pending = Promise.resolve();
@@ -407,15 +468,15 @@ export default function transportDiagnostics(pi: ExtensionAPI) {
       process.stderr.write(`Pi transport diagnostics: cannot write ${file}\n`);
     });
   };
-  const stop = observeTransport(write, () => sessionId);
+  const stop = observeTransport(write, () => sessionId, { traceCodexHttp });
   let original: Provider | undefined;
   pi.on("session_start", (_event, ctx) => {
     sessionId = ctx.sessionManager.getSessionId();
-    if (original) return;
+    if (!traceCodexHttp || original) return;
     original = ctx.modelRegistry.getProvider("openai-codex");
     if (original) pi.registerProvider(instrumentProvider(original, write, ipv4?.fetch as typeof fetch | undefined));
   });
-  pi.registerCommand("transport-probe", {
+  if (traceCodexHttp) pi.registerCommand("transport-probe", {
     description: "Compare direct ChatGPT IPv4/IPv6 DNS, TCP, and TLS connectivity (no model request)",
     handler: async (_args, ctx) => {
       try {

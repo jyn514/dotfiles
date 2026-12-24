@@ -28,13 +28,13 @@ afterEach(() => {
   else process.env.PI_HTTP_FAMILY = previousFamily;
 });
 
-test("default configuration registers no observers, hooks, or commands", () => {
-  delete process.env.PI_TRANSPORT_DIAGNOSTICS;
-  const source = channel("undici:request:error");
-  assert.equal(source.hasSubscribers, false);
+test("explicit opt-out registers no observers, hooks, or commands", () => {
+  process.env.PI_TRANSPORT_DIAGNOSTICS = "0";
+  const sources = ["undici:request:error", "undici:websocket:open", "undici:websocket:close"].map(channel);
+  assert.ok(sources.every(source => !source.hasSubscribers));
   transportDiagnostics({ on() { assert.fail("unexpected hook"); },
     registerCommand() { assert.fail("unexpected command"); } });
-  assert.equal(source.hasSubscribers, false);
+  assert.ok(sources.every(source => !source.hasSubscribers));
 });
 
 async function installedAiModule(subpath = ".") {
@@ -80,17 +80,20 @@ test("installed Pi loads the extension and releases its observers on reload", as
   const packaged = join(directory, "agent/pi-extensions");
   await cp(new URL("../../config/pi-agent/pi-extensions/", import.meta.url), packaged, { recursive: true });
   const extension = join(packaged, "transport-diagnostics.ts");
-  const source = channel("undici:request:error");
-  assert.equal(source.hasSubscribers, false);
+  const sources = ["undici:request:error", "undici:websocket:open", "undici:websocket:close"].map(channel);
+  assert.ok(sources.every(source => !source.hasSubscribers));
   try {
-    for (let reload = 0; reload < 2; reload++) {
+    for (const fullTracing of [false, true]) {
+      if (fullTracing) process.env.PI_TRANSPORT_DIAGNOSTICS = "1";
+      else delete process.env.PI_TRANSPORT_DIAGNOSTICS;
       const loaded = await discoverAndLoadExtensions([extension], directory, join(directory, "agent"));
       assert.deepEqual(loaded.errors, []);
-      assert.equal(source.hasSubscribers, true);
+      assert.ok(sources.every(source => source.hasSubscribers));
+      assert.equal(channel("undici:request:bodyChunkReceived").hasSubscribers, fullTracing);
       for (const handler of loaded.extensions[0].handlers.get("session_shutdown")) {
         await handler({ type: "session_shutdown", reason: "reload" }, {});
       }
-      assert.equal(source.hasSubscribers, false);
+      assert.ok(sources.every(source => !source.hasSubscribers));
     }
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
@@ -164,9 +167,111 @@ test("omits sensitive fields, ignores unrelated requests, and unsubscribes", () 
   assert.equal(records.length, 1);
 });
 
+test("websocket synthetic handshake responses and errors retain only safe diagnostics", () => {
+  const records = [];
+  const stop = observeTransport(record => records.push(record), () => "ws-session");
+  const request = overrides => ({ origin: "https://api.openai.com", path: "/v1/responses?private-query",
+    method: "GET", upgrade: "websocket", headers: "Authorization: Bearer private-token", ...overrides });
+  const create = request => channel("undici:request:create").publish({ request });
+  const headers = request => channel("undici:request:headers").publish({ request, response: {
+    statusCode: 403, headers: [Buffer.from("x-request-id"), Buffer.from("req-fixture"),
+      Buffer.from("cf-ray"), Buffer.from("ray-fixture"), Buffer.from("set-cookie"), Buffer.from("private-cookie")],
+  } });
+  const error = request => channel("undici:request:error").publish({ request,
+    error: Object.assign(new Error("private-message"), { code: "UND_ERR_SOCKET",
+      cause: Object.assign(new Error("private-prompt"), { code: "ECONNRESET" }) }) });
+  try {
+    for (const unrelated of [request({ origin: "https://example.com" }), request({ path: "/v1/other" }),
+      request({ method: "POST", upgrade: undefined }), request({ upgrade: undefined })]) {
+      create(unrelated); headers(unrelated); error(unrelated);
+      assert.deepEqual(records, [], `ignored request: ${JSON.stringify(unrelated)}`);
+    }
+    const rejected = request();
+    create(rejected); headers(rejected); error(rejected);
+    const failed = request();
+    create(failed); error(failed);
+    assert.equal(records.length, 2);
+    const [response, failure] = records;
+    assert.equal(response.type, "websocket_handshake");
+    assert.equal(response.outcome, "http_response");
+    assert.equal(response.status, 403);
+    assert.equal(response.requestId, "req-fixture");
+    assert.equal(response.cfRay, "ray-fixture");
+    assert.equal(failure.type, "websocket_handshake");
+    assert.equal(failure.outcome, "request_error");
+    assert.deepEqual(failure.errors.map(item => item.code), ["UND_ERR_SOCKET", "ECONNRESET"]);
+    assert.ok(failure.errors.every(item => typeof item.name === "string"));
+    assert.ok(records.every(record => record.sessionId === "ws-session"));
+    assert.doesNotMatch(JSON.stringify(records), /private|authorization|set-cookie/i);
+  } finally { stop(); }
+});
+
+test("websocket synthetic open and close correlate only tracked connections", () => {
+  const records = [];
+  const stop = observeTransport(record => records.push(record), () => "ws-session");
+  const open = websocket => channel("undici:websocket:open").publish({ websocket,
+    handshakeResponse: { status: 101, headers: { "x-request-id": "req-open",
+      "cf-ray": "ray-open", "set-cookie": "private-cookie" } } });
+  const close = websocket => channel("undici:websocket:close").publish({ websocket, code: 1001, reason: "private-reason" });
+  try {
+    const unrelated = { url: "wss://example.com/v1/responses?private-query" };
+    const unknown = { url: "wss://api.openai.com/v1/responses" };
+    open(unrelated); close(unrelated); close(unknown);
+    assert.deepEqual(records, []);
+    const websocket = { url: "wss://api.openai.com/v1/responses" };
+    open(websocket); close(websocket); close(websocket);
+    assert.equal(records.length, 2);
+    const [opened, closed] = records;
+    assert.equal(opened.type, "websocket_handshake");
+    assert.equal(opened.outcome, "opened");
+    assert.equal(opened.status, 101);
+    assert.equal(opened.requestId, "req-open");
+    assert.equal(opened.cfRay, "ray-open");
+    assert.equal(typeof opened.connectionId, "string");
+    assert.ok(opened.connectionId.length > 0);
+    assert.equal(closed.type, "websocket_close");
+    assert.equal(closed.connectionId, opened.connectionId);
+    assert.equal(closed.code, 1001);
+    assert.equal(typeof closed.elapsedMs, "number");
+    assert.ok(closed.elapsedMs >= 0);
+    assert.ok(records.every(record => record.sessionId === "ws-session"));
+    assert.doesNotMatch(JSON.stringify(records), /private|set-cookie/i);
+  } finally { stop(); }
+});
+
 test("diagnostics subscribers cannot break transport when logging throws", () => {
   const stop = observeTransport(() => { throw new Error("disk failed"); });
   try { assert.doesNotThrow(() => failRequest()); } finally { stop(); }
+});
+
+test("default configuration writes WebSocket failures but leaves Codex HTTP tracing off", async () => {
+  delete process.env.PI_TRANSPORT_DIAGNOSTICS;
+  const previousHome = process.env.HOME;
+  const home = await mkdtemp(join(tmpdir(), "pi-websocket-default-"));
+  process.env.HOME = home;
+  const hooks = new Map();
+  const pi = { on: (name, handler) => hooks.set(name, handler),
+    registerCommand() { assert.fail("unexpected HTTP probe command"); } };
+  try {
+    transportDiagnostics(pi);
+    assert.ok(hooks.has("session_start"));
+    hooks.get("session_start")({}, { sessionManager: { getSessionId: () => "default-session" },
+      modelRegistry: { getProvider() { assert.fail("unexpected Codex provider lookup"); } } });
+    failRequest();
+    const request = { origin: "https://api.openai.com", path: "/v1/responses", method: "GET", upgrade: "websocket" };
+    channel("undici:request:create").publish({ request });
+    channel("undici:request:headers").publish({ request, response: { statusCode: 429, headers: [] } });
+    await hooks.get("session_shutdown")();
+    const log = await readFile(join(home, `.pi/agent/logs/transport-${process.pid}.jsonl`), "utf8");
+    const records = log.trim().split("\n").map(line => JSON.parse(line));
+    assert.deepEqual(records.map(({ type, status, sessionId }) => ({ type, status, sessionId })),
+      [{ type: "websocket_handshake", status: 429, sessionId: "default-session" }]);
+  } finally {
+    await hooks.get("session_shutdown")?.();
+    if (previousHome === undefined) delete process.env.HOME;
+    else process.env.HOME = previousHome;
+    await rm(home, { recursive: true, force: true });
+  }
 });
 
 test("extension flushes its private log on shutdown and survives a write failure", async () => {
