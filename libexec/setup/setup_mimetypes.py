@@ -19,6 +19,7 @@ POLICY_PATH = ROOT / "lib/mimetypes.json"
 BROWSER_MIMES = ("text/html", "application/xhtml+xml", "image/svg+xml")
 BROWSER_SCHEMES = ("x-scheme-handler/http", "x-scheme-handler/https")
 MAIL_SCHEME = "x-scheme-handler/mailto"
+METABROWSER_DESKTOP = "dotfiles-metabrowser.desktop"
 BUNDLE_ID = "dev.jyn.nvim"
 MANAGED_UTI_PREFIXES = (
     "dev.jyn.nvim.document.",
@@ -457,16 +458,28 @@ def glide_sms_desktop(dry_run: bool) -> str:
 def linux_setup(policy: dict, dry_run: bool) -> None:
     linux_policy = policy["linux"]
     mimes = discover_editor_mimes(linux_policy, default_mime_directories())
+    # Keep Neovim available in Open With even when the user chose Metabrowser.
+    keep_metabrowser = {
+        mime
+        for mime in mimes
+        if mime in ("text/plain", "text/markdown")
+        and run(
+            ["xdg-mime", "query", "default", mime], stdout=subprocess.PIPE, text=True
+        ).stdout.strip() == METABROWSER_DESKTOP
+    }
+    editor_defaults = [mime for mime in mimes if mime not in keep_metabrowser]
     desktop = user_data_home() / "applications/nvim-generated.desktop"
     if dry_run:
         print("Neovim MIME defaults:")
-        for mime in mimes:
+        for mime in editor_defaults:
             print(f"  {mime}")
+        for mime in sorted(keep_metabrowser):
+            print(f"Keep {METABROWSER_DESKTOP} as default for {mime}")
     else:
         write_linux_desktop(ROOT / "config/applications/nvim.desktop", desktop, mimes)
         if command_exists("update-desktop-database"):
             run(["update-desktop-database", str(desktop.parent)])
-        for mime in mimes:
+        for mime in editor_defaults:
             run(["xdg-mime", "default", desktop.name, mime])
 
     directory_handler = linux_policy.get("directory_handler")

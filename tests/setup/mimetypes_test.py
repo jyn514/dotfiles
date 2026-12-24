@@ -216,6 +216,70 @@ class LinuxMimetypeTests(unittest.TestCase):
                 if value:
                     self.assertFalse((home / ".local/share/applications").exists())
 
+    @unittest.skipUnless(shutil.which("xdg-mime"), "xdg-mime is not installed")
+    def test_setup_preserves_metabrowser_defaults_on_rerun(self) -> None:
+        xdg_mime = shutil.which("xdg-mime")
+        home = self.mime / "metabrowser-home"
+        config = home / ".config"
+        data = home / ".local/share"
+        applications = data / "applications"
+        binaries = home / "bin"
+        config.mkdir(parents=True)
+        applications.mkdir(parents=True)
+        binaries.mkdir()
+        (binaries / "hx-hax").symlink_to(ROOT / "bin/hx-hax")
+        (data / "mime").mkdir()
+        (data / "mime/types").write_text("text/plain\ntext/markdown\ntext/x-rust\n")
+        metabrowser = applications / "dotfiles-metabrowser.desktop"
+        metabrowser.write_text(
+            "[Desktop Entry]\nType=Application\nName=Metabrowser\n"
+            "Exec=/bin/true %f\nMimeType=text/plain;text/markdown;text/x-rust;\n"
+        )
+        environment = os.environ | {
+            "HOME": str(home),
+            "PATH": f"{binaries}:{os.defpath}",
+            "XDG_CONFIG_HOME": str(config),
+            "XDG_CONFIG_DIRS": str(home / "missing-config"),
+            "XDG_DATA_HOME": str(data),
+            "XDG_DATA_DIRS": str(home / "missing-data"),
+            "XDG_CURRENT_DESKTOP": "X-Generic",
+            "SETUP_MIMETYPES_PLATFORM": "linux",
+        }
+
+        def run(*args: str) -> str:
+            return subprocess.run(
+                args, env=environment, cwd=home, text=True, capture_output=True, check=True
+            ).stdout
+
+        setup = (sys.executable, str(ROOT / "libexec/setup/setup_mimetypes.py"))
+        run(xdg_mime, "default", metabrowser.name, "text/plain", "text/markdown", "text/x-rust")
+        mimeapps = config / "mimeapps.list"
+        before = mimeapps.read_bytes()
+        preview = run(*setup, "--dry-run")
+        self.assertEqual(before, mimeapps.read_bytes())
+        for _ in range(2):
+            run(*setup)
+
+        editor = applications / "nvim-generated.desktop"
+        for mime in ("text/plain", "text/markdown"):
+            with self.subTest(mime=mime):
+                self.assertEqual(metabrowser.name, run(xdg_mime, "query", "default", mime).strip())
+                self.assertIn(f"{mime};", editor.read_text())
+                self.assertIn(f"Keep {metabrowser.name} as default for {mime}", preview)
+        self.assertEqual(editor.name, run(xdg_mime, "query", "default", "text/x-rust").strip())
+
+    def test_default_query_failure_stops_setup_before_writing(self) -> None:
+        error = subprocess.CalledProcessError(1, ["xdg-mime", "query", "default", "text/plain"])
+        with (
+            mock.patch.object(setup_mimetypes, "default_mime_directories", return_value=[self.mime]),
+            mock.patch.object(setup_mimetypes, "write_linux_desktop") as write_desktop,
+            mock.patch.object(setup_mimetypes, "run", side_effect=error),
+        ):
+            with self.assertRaises(subprocess.CalledProcessError):
+                setup_mimetypes.linux_setup({"linux": self.policy}, False)
+
+        write_desktop.assert_not_called()
+
     def test_mime_and_glide_helpers_default_unset_or_empty_data_home(self) -> None:
         for value in (None, ""):
             with self.subTest(data_home=value):
@@ -259,7 +323,10 @@ class LinuxMimetypeTests(unittest.TestCase):
         (data_root / "mime").symlink_to(self.mime, target_is_directory=True)
         log = self.mime / "xdg-mime.log"
         xdg_mime = binaries / "xdg-mime"
-        xdg_mime.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$MIME_LOG"\n')
+        xdg_mime.write_text(
+            '#!/bin/sh\n'
+            'if [ "$1" != query ]; then printf "%s\\n" "$*" >> "$MIME_LOG"; fi\n'
+        )
         xdg_mime.chmod(0o755)
         for command in ("mise", "xdg-settings"):
             executable = binaries / command
