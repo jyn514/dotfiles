@@ -8,6 +8,8 @@ Restructuring existing pages or navigation belongs to `reorganize-docs`.
 When changing behavior, update affected documentation, including code comments, in the same change.
 For user-facing changes, check canonical documentation, entrypoints, examples, command references,
 and installation or migration instructions for stale behavior before declaring the work complete.
+If a change alters the main data flow, a component boundary, or where developers should start debugging,
+check the existing `ARCHITECTURE.md` or equivalent guide for stale explanations.
 Do not duplicate guidance for reminder, reinforcement, or visibility.
 Add a link from another entrypoint to fix an observed discovery failure or to
 preserve an existing route when guidance moves. Do not copy the guidance there.
