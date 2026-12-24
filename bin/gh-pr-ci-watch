@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""Watch one GitHub Actions workflow for the current head of a pull request."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import subprocess
+import sys
+import time
+from typing import Any
+from urllib.parse import quote, urlsplit
+
+
+def gh_json(*args: str) -> Any:
+    result = subprocess.run(
+        ["gh", *args],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env={**os.environ, "GH_PROMPT_DISABLED": "1"},
+    )
+    if result.returncode:
+        raise RuntimeError(result.stderr.strip() or f"gh exited with status {result.returncode}")
+    return json.loads(result.stdout)
+
+
+def pr_view(selector: str | None, repo: str | None) -> dict:
+    return gh_json(
+        "pr", "view", *(["--repo", repo] if repo else []),
+        "--json", "number,headRefOid,url", *(["--", selector] if selector else []),
+    )
+
+
+def pages(host: str, endpoint: str, **filters: str) -> list[dict]:
+    fields = [arg for key, value in filters.items() for arg in ("-f", f"{key}={value}")]
+    return gh_json(
+        "api", "--hostname", host, "--method", "GET", "--paginate", "--slurp",
+        "-F", "per_page=100", *fields, endpoint,
+    )
+
+
+def matching_run(host: str, endpoint: str, number: int, sha: str) -> dict | None:
+    candidates = (
+        run
+        for page in pages(host, endpoint, head_sha=sha, event="pull_request")
+        for run in page["workflow_runs"]
+        if run["head_sha"] == sha and run["event"] == "pull_request"
+        and any(pr["number"] == number for pr in run["pull_requests"])
+    )
+    return max(candidates, key=lambda run: (run["created_at"], run["id"]), default=None)
+
+
+def run_state(run: dict) -> tuple:
+    return run["id"], run["run_attempt"], run["status"], run["conclusion"]
+
+
+def progress(message: str) -> None:
+    print(message, file=sys.stderr, flush=True)
+
+
+def watch(args: argparse.Namespace) -> int:
+    pr = pr_view(args.pr, args.repo)
+    sha, number = pr["headRefOid"], pr["number"]
+    url = urlsplit(pr["url"])
+    repo = url.path.split("/pull/", 1)[0].lstrip("/")
+    repository = f"{url.netloc}/{repo}"
+    actions = f"repos/{repo}/actions"
+    runs = f"{actions}/workflows/{quote(args.workflow, safe='')}/runs"
+    progress(f"Watching Actions workflow {args.workflow} for {repo}#{number} at {sha[:12]}.")
+
+    deadline = time.monotonic() + args.timeout
+    last_run = None
+    job_states: dict[int, tuple] = {}
+    waiting = False
+    while time.monotonic() < deadline:
+        current_sha = pr_view(str(number), repository)["headRefOid"]
+        if current_sha != sha:
+            progress(f"PR head changed from {sha[:12]} to {current_sha[:12]}. Start a new watch.")
+            return 2
+        run = matching_run(url.netloc, runs, number, sha)
+        if run is None:
+            if not waiting:
+                progress("Waiting for a pull_request run linked to this PR and head.")
+                waiting = True
+        else:
+            waiting = False
+            state = run_state(run)
+            run_id, attempt, status, conclusion = state
+            if state != last_run:
+                progress(f"Run {run_id}, attempt {attempt}: {conclusion or status} ({run['html_url']})")
+                if last_run is None or state[:2] != last_run[:2]:
+                    job_states.clear()
+                last_run = state
+            for page in pages(url.netloc, f"{actions}/runs/{run_id}/attempts/{attempt}/jobs"):
+                for job in page["jobs"]:
+                    job_state = (job["status"], job["conclusion"])
+                    prior = job_states.get(job["id"])
+                    if prior != job_state and job["conclusion"] != "skipped" and (
+                        prior is not None or job["conclusion"] != "success"
+                    ):
+                        progress(f"  {job['name']}: {job['conclusion'] or job['status']}")
+                    job_states[job["id"]] = job_state
+            if status == "completed":
+                latest = matching_run(url.netloc, runs, number, sha)
+                current_sha = pr_view(str(number), repository)["headRefOid"]
+                if current_sha != sha:
+                    progress(f"PR head changed from {sha[:12]} to {current_sha[:12]}. Start a new watch.")
+                    return 2
+                if latest is not None and run_state(latest) == state:
+                    if conclusion == "success":
+                        print(f"Actions workflow {args.workflow} passed at {sha[:12]}.")
+                        return 0
+                    print(f"Actions workflow {args.workflow} ended with {conclusion or 'no conclusion'} at {sha[:12]}.")
+                    return 1
+        time.sleep(max(0, min(args.interval, deadline - time.monotonic())))
+    progress(f"Timed out after {args.timeout:g}s without a confirmed result for {args.workflow} at {sha[:12]}.")
+    return 2
+
+
+def seconds(value: str) -> float:
+    result = float(value)
+    if not math.isfinite(result) or result <= 0:
+        raise argparse.ArgumentTypeError("expected a positive, finite number of seconds")
+    return result
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Watch a PR's Actions workflow without Checks access. Requires Pull requests and Actions read access.",
+        epilog="Exit 0: workflow passed. 1: workflow did not pass. 2: result unknown or head changed. "
+        "This command does not check merge readiness or external checks.",
+    )
+    parser.add_argument("pr", nargs="?", help="PR number, URL, or branch (default: current branch)")
+    parser.add_argument("-R", "--repo", help="repository in [HOST/]OWNER/REPO format")
+    parser.add_argument("-w", "--workflow", default="main.yml", help="workflow filename or ID (default: main.yml)")
+    parser.add_argument("--interval", type=seconds, default=30, help="poll interval in seconds (default: 30)")
+    parser.add_argument("--timeout", type=seconds, default=1800, help="watch limit in seconds (default: 1800)")
+    args = parser.parse_args(argv)
+    try:
+        return watch(args)
+    except KeyboardInterrupt:
+        return 130
+    except (RuntimeError, OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError) as error:
+        progress(f"gh-pr-ci-watch: {error}")
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
