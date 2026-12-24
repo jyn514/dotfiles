@@ -16,7 +16,7 @@ ticgit = { git = "https://github.com/jyn514/ticgit.git", rev = "93c12ef1f3039718
 # Configuration-free low-level preflight; already native transitive dependencies.
 gix-discover = "=0.49.0"
 gix-config = "=0.54.0"
-gix-pack = { version = "=0.68.0", default-features = false, features = ["sha1"] }
+gix-pack = { version = "=0.70.0", default-features = false, features = ["sha1"] }
 
 [build-dependencies]
 toml = { version = "0.9", default-features = false, features = ["parse", "serde", "std"] }
