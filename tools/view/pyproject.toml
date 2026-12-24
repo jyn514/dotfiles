@@ -7,7 +7,7 @@ name = "dotfiles-metabrowser-rst"
 version = "0.2.0"
 requires-python = ">=3.12"
 dependencies = [
-    "docutils==0.23",
+    "docutils==0.23.1",
     "metabrowser==0.12.0",
 ]
 
