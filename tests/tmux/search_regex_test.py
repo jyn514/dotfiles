@@ -158,6 +158,8 @@ class SearchRegexTest(unittest.TestCase):
             ("/work/docs/guide.md", "'src/my file.rs'"),
             ("'src/my file.rs'", "src/main.rs:12:3"),
             ("bin/first", "bin/second"),
+            ("CMakeLists.txt:42", "src/main.rs:13"),
+            ("src/main.rs:12:3", "src/other.rs:4"),
         ):
             with self.subTest(first=first, second=second):
                 match = self.tmux_match(f"; {first} {second}", backward=True)
@@ -209,6 +211,35 @@ class SearchRegexTest(unittest.TestCase):
                     self.assertIsNotNone(match)
                     self.assertEqual(match.strip(), path)
 
+    def test_prose_punctuation_does_not_extend_unquoted_path(self) -> None:
+        for path in ("src/main.rs", "src/tools/main.rs", "./README", "bin/dragon"):
+            for suffix in (".", "...", '"'):
+                for following in ("", " next"):
+                    text = f"See {path}{suffix}{following}"
+                    with self.subTest(text=text):
+                        match = self.tmux_match(text, backward=True)
+                        self.assertIsNotNone(match)
+                        self.assertEqual(match.strip(), path)
+
+    def test_periods_and_double_quotes_can_occur_inside_paths(self) -> None:
+        for path in ('src/a"b.txt', "src/v1.2/readme.md", "src/cache./", "./..", "src/cache/.."):
+            with self.subTest(path=path):
+                match = self.tmux_match(f"See {path} next", backward=True)
+                self.assertIsNotNone(match)
+                self.assertEqual(match.strip(), path)
+
+    def test_numeric_location_does_not_cut_off_a_word(self) -> None:
+        for text, expected in (
+            ("Timing: src/main.rs:12ms elapsed", "src/main.rs"),
+            ("Timing: src/main.rs:12_34", "src/main.rs"),
+            ("Timing: src/main.rs:12:5unexpected", "src/main.rs:12"),
+            ("Read ./README:42backup", "./README"),
+            ("CMakeLists.txt:42backup", None),
+        ):
+            with self.subTest(text=text):
+                match = self.tmux_match(text, backward=True)
+                self.assertEqual(match.strip() if match is not None else None, expected)
+
     def test_backward_search_finds_path_after_wrapped_command_line(self) -> None:
         text = "\n".join(
             (
@@ -230,7 +261,7 @@ class SearchRegexTest(unittest.TestCase):
             '  File "/work/app.py", line 42, in main': 'File "/work/app.py", line 42',
             "    at run (/work/app.js:42:7)": "(/work/app.js:42:7)",
             "    at pkg.Class.run(Class.java:42)": "(Class.java:42)",
-            "CMake Error at CMakeLists.txt:42 (message):": "CMakeLists.txt:42 ",
+            "CMake Error at CMakeLists.txt:42 (message):": " CMakeLists.txt:42",
             "src/app.ts(42,7): error TS2322": "src/app.ts(42,7)",
             "In script.sh line 42:": "script.sh line 42:",
         }
@@ -243,6 +274,8 @@ class SearchRegexTest(unittest.TestCase):
             "settings.toml",
             ".hidden.conf",
             "src/my file.rs",
+            "src/main.rs.",
+            'src/main.rs"',
             "~/My Projects/Makefile",
             "/work/My Projects/[draft]/report-",
             "../My Projects/report.txt",
@@ -292,6 +325,8 @@ class SearchRegexTest(unittest.TestCase):
             "https://example.com/a/b.txt#src/main.rs",
             "git://example.com/a/b.git",
             "ftp://example.com/a/b.txt",
+            "https://example.test/CMakeLists.txt:42backup",
+            "https://example.test/CMakeLists.txt:42 more",
         ):
             with self.subTest(url=url):
                 self.assertIsNone(self.tmux_match(url))
