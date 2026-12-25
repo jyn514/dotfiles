@@ -14,7 +14,12 @@ pi
 ```
 
 On `x86_64` Linux, install Lima, QEMU, a real Docker CLI, and Buildx through
-the host distribution's trusted package sources. Run from a host terminal;
+the host distribution's trusted package sources. If your enabled repositories
+do not provide a suitable Lima, use `aqua:lima-vm/lima` in host-local Mise
+configuration and make that `limactl` available when running setup and launching
+sandboxes. The shared Mise configuration does not install Lima.
+
+Run from a host terminal;
 the [PID namespace check](host-setup.md#set-up-and-inspect) rejects callers in
 nested namespaces that can hide Lima's live host processes. The host must expose
 readable and writable `/dev/kvm`; setup selects QEMU with KVM acceleration and

@@ -18,7 +18,6 @@ uv = "latest"
 "cargo:mdbook" = { version = "latest", depends = ["rust", "aqua:cargo-bins/cargo-binstall"] }
 "aqua:Wilfred/difftastic" = "latest"
 "aqua:Byron/dua-cli" = "latest"
-"aqua:lima-vm/lima" = "latest"
 "aqua:jj-vcs/jj" = "latest"
 "aqua:BurntSushi/ripgrep" = { version = "latest", os = ["windows"] }
 "aqua:Myriad-Dreamin/tinymist" = "latest"
