@@ -441,6 +441,24 @@ class DockerRuntimeTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'does not reproduce'):
                 host.migrate_lima_config({**record, 'config_digest': 'different'}, Path(sys.executable))
 
+    def test_stopped_vm_reports_its_name_before_socket_or_ssh_access(self):
+        record = {'phase': 'ready', 'instance': 'sandbox-host-docker-stopped'}
+        host = object.__new__(DockerHost)
+        host.record = Mock(return_value=record)
+        host.machine = Mock(return_value={'status': 'Stopped'})
+        expected = "Lima VM 'sandbox-host-docker-stopped' is stopped; start it and retry"
+        with patch('docker_runtime.DockerHost', return_value=host), \
+                patch('docker_runtime.inspect_docker') as inspect, \
+                patch.object(docker_host, 'command') as command:
+            with self.assertRaises(ValueError) as launch:
+                Docker(Path('/owned'))
+            with self.assertRaises(ValueError) as readiness:
+                host.runtime_epoch(record)
+            self.assertEqual(str(launch.exception), expected)
+            self.assertEqual(str(readiness.exception), expected)
+            inspect.assert_not_called()
+            command.assert_not_called()
+
     def test_new_runtime_checks_identity_and_readiness_once(self):
         host = Mock()
         host.record.return_value = {'phase': 'ready'}

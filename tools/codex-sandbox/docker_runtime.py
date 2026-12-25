@@ -294,7 +294,7 @@ class Docker(VMRuntime):
 
     def verify_identity(self):
         """Recovery needs the same engine, even when its admission policy is broken."""
-        self.host.machine(self.record)
+        self.host.machine_for_guest(self.record)
         if self.record.get('vm_identity_source') == 'guest-machine-id':
             machine_id = self.host.guest(
                 self.record, 'cat', '/etc/machine-id', capture_output=True, text=True,

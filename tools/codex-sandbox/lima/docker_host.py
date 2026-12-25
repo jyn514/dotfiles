@@ -80,6 +80,12 @@ class DockerHost(Host):
         """Runtime lookup checks identity; setup/doctor owns configuration drift."""
         return self.machine_identity(record)
 
+    def machine_for_guest(self, record):
+        machine = self.machine(record)
+        if machine.get('status') == 'Stopped':
+            raise ValueError(f'Lima VM {record["instance"]!r} is stopped; start it and retry')
+        return machine
+
     def audit_machine(self, record):
         if 'lima_config_contract' not in record:
             return super().machine(record)
@@ -401,7 +407,7 @@ class DockerHost(Host):
         return record
 
     def runtime_epoch(self, record):
-        machine = self.machine(record)
+        machine = self.machine_for_guest(record)
         # This fixed systemctl query needs no login-shell setup. Reuse Lima's
         # generated connection settings without starting limactl for every check.
         result = command('ssh', '-F', machine['sshConfigFile'], '-T', machine['hostname'],
