@@ -35,3 +35,4 @@ Adapt it to the current situation or ask a better one.
 - Talk to me about tradeoffs.
 - Think holistically.
 - Can we make this easier to get right?
+- You say option X is too risky, but if we're in this situation, hasn't something already gone wrong that's worse than X?
