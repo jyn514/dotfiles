@@ -158,6 +158,21 @@ class BuildRecipeTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'protected artifact hash'):
             bundles.stage_cache(source, self.prefix)
 
+    def test_publication_renames_a_writable_root_then_seals_it(self):
+        source = self.bundle()
+        original = bundles.os.rename
+
+        def rename(src, dst):
+            self.assertEqual(0o700, Path(src).stat().st_mode & 0o777)
+            self.assertEqual(0o555, (Path(src) / 'guest').stat().st_mode & 0o777)
+            original(src, dst)
+
+        with mock.patch.object(bundles.os, 'rename', side_effect=rename) as moved:
+            manifest = bundles.stage_cache(source, self.prefix)
+        moved.assert_called_once()
+        self.assertEqual(0o555, manifest.parent.stat().st_mode & 0o777)
+        bundles.protected_bundle(manifest.parent)
+
     def test_publication_rechecks_protected_metadata_after_rename(self):
         source = self.bundle()
         original = bundles.os.rename
@@ -168,6 +183,7 @@ class BuildRecipeTest(unittest.TestCase):
         with mock.patch.object(bundles.os, 'rename', side_effect=rename):
             with self.assertRaisesRegex(ValueError, 'ownership/mode/link'):
                 bundles.stage_cache(source, self.prefix)
+        self.assertFalse((self.prefix / source.name).exists())
 
     def test_warm_cache_never_requires_source_or_rewrites_artifacts(self):
         manifest = self.resolve(mock.Mock(return_value=self.bundle()))

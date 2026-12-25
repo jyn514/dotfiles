@@ -242,12 +242,17 @@ def stage_cache(bundle, prefix, guest_writable_roots=(), *, expected=None):
             # existing directory, even an empty mismatched cache entry.
             destination.mkdir(mode=0o700)
             reserved = True
+            # macOS requires write access to rename a directory. Only the
+            # verified private root needs to be writable during the move.
+            stage.chmod(0o700)
             os.rename(stage, destination)  # replaces only our empty reservation
             reserved = False
-            stage = None
+            stage = destination
+            stage.chmod(0o555)
         # Publication moves the same private inodes. Recheck path protection and
         # metadata after the move without hashing the same artifact bytes again.
         _verify_copy_metadata(destination, encoded, manifest, binding)
+        stage = None
         return destination / 'manifest.json'
     finally:
         if stage is not None:
