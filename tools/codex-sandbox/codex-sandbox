@@ -35,7 +35,8 @@ from sandbox_runtime import (
     ResourceKind, ResourceOwnerAuthority, VMRuntime, ContainerRuntime, image_runtime,
     remove_owned_resource, resource_presence, runtime_identity, verification_scope,
 )
-from sandbox_credentials import OnePasswordTokenUnavailable, boot_credential
+from sandbox_credentials import OnePasswordTokenUnavailable, boot_credential, check_boot_credential_helper
+from docker_runtime import BuildError, Docker
 from command_proxy_session import CommandProxySession, SessionError, runtime_directory as proxy_runtime_directory
 from relay_lifecycle import RelayResourcePlan
 from host_gateway import (
@@ -102,6 +103,15 @@ STAGED_CONFIG = {
 
 class LauncherError(Exception):
     pass
+
+
+def launch_error_message(error: Exception) -> str:
+    if not isinstance(error, subprocess.CalledProcessError) or isinstance(error, BuildError):
+        return str(error)
+    diagnostic = error.stderr
+    if isinstance(diagnostic, bytes):
+        diagnostic = diagnostic.decode(errors='replace')
+    return (diagnostic or '').strip() or f'sandbox subprocess failed (exit {error.returncode})'
 
 
 def launcher_notice(message: str) -> None:
@@ -1082,15 +1092,29 @@ def check_tic_cancelled(state: State) -> None:
         raise LauncherError('TicGit startup cancelled')
 
 
-def start_tic(state: State) -> list[str]:
-    state.tic_environment = {}
+def prepare_tic_build(state: State) -> InstalledTicBuild | None:
     if 'tic' not in getattr(state, 'capabilities', ()):
-        return []
+        return None
     check_tic_cancelled(state)
-    # Accepted workspace and shared image authority are not optional TicGit
-    # startup work. Do not hide unrelated policy/provider rejection in a warning.
     if not state.workspaces or state.workspaces[0].host_root != state.repository:
         raise LauncherError('TicGit active workspace authority is missing or mismatched')
+    try:
+        with service_timing("tic", "bundle"):
+            return resolved_tic_build(state)
+    except SignalExit:
+        raise
+    except Exception as error:
+        print(f'warning: TicGit unavailable for this session; continuing without it: {error}',
+              file=sys.stderr)
+        return None
+
+
+def start_tic(state: State, build: InstalledTicBuild | None) -> list[str]:
+    state.tic_environment = {}
+    if build is None:
+        return []
+    check_tic_cancelled(state)
+    # Shared image authority is not optional TicGit startup work.
     try:
         OUTER_RUNTIME.verify_builder_image(state.image)
         if state.sidecar_image:
@@ -1098,7 +1122,7 @@ def start_tic(state: State) -> list[str]:
     except (RuntimeError, ValueError) as error:
         raise LauncherError('TicGit requires images matching the admitted provider platform') from error
     try:
-        return _start_tic(state)
+        return _start_tic(state, build)
     except Exception as error:
         # _start_tic revokes broker authority and attempts owned cleanup before
         # raising. Keep its handle/registry for final cleanup and relay recovery.
@@ -1130,7 +1154,7 @@ def capture_tic_repositories(build: InstalledTicBuild, workspaces: list[Workspac
     return repositories
 
 
-def _start_tic(state: State) -> list[str]:
+def _start_tic(state: State, build: InstalledTicBuild) -> list[str]:
     try:
         from gateway import TIC_PORT as tic_port
     except ImportError as error:
@@ -1140,9 +1164,6 @@ def _start_tic(state: State) -> list[str]:
     workspace = state.workspaces[0]
     if workspace.host_root != state.repository:
         raise LauncherError('TicGit active workspace binding mismatch')
-    check_tic_cancelled(state)
-    with service_timing("tic", "bundle"):
-        build = resolved_tic_build(state)
     check_tic_cancelled(state)
     with service_timing("tic", "context-capture"):
         repositories = capture_tic_repositories(build, tic_workspaces(state))
@@ -2024,6 +2045,9 @@ def execute(state: State) -> int:
             timings.append((name, time.monotonic() - phase_started))
 
     phase("repository validation", lambda: validate_repository(state))
+    docker_network_checked = isinstance(OUTER_RUNTIME, Docker)
+    if docker_network_checked:
+        phase("Docker public network preflight", ensure_network)
     if hasattr(state, "codex_arguments") and hasattr(state, "host_working_directory"):
         phase("host session selection", lambda: prepare_host_session(state))
     phase("proxy lock", lambda: acquire_lock(state))
@@ -2062,17 +2086,20 @@ def execute(state: State) -> int:
         phase("host Pi resources", lambda: prepare_host_pi_resources(state))
     if isinstance(OUTER_RUNTIME, VMRuntime):
         phase("Lima share preflight", lambda: preflight_lima(state))
-        try:
-            state.github_credential = phase("GitHub boot credential", lambda: boot_credential(OUTER_RUNTIME))
-        except OnePasswordTokenUnavailable as error:
-            state.github_credential = None
-            print(f"warning: {error}; continuing without GitHub credentials", file=sys.stderr)
+        phase("Lima credential helper compatibility", lambda: check_boot_credential_helper(OUTER_RUNTIME))
     if getattr(state, "workspaces", None):
         phase("workspace work volumes", lambda: prepare_workspace_work_volumes(state))
         phase("user cache volume", lambda: prepare_user_cache_volume(state))
         phase("workspace mounts", lambda: agent_repository_mounts(state))
     if reused_images is None:
         phase("tmux registration", lambda: register_tmux_pane(state))
+    tic_build = phase("TicGit host build", lambda: prepare_tic_build(state))
+    if isinstance(OUTER_RUNTIME, VMRuntime):
+        try:
+            state.github_credential = phase("GitHub boot credential", lambda: boot_credential(OUTER_RUNTIME))
+        except OnePasswordTokenUnavailable as error:
+            state.github_credential = None
+            print(f"warning: {error}; continuing without GitHub credentials", file=sys.stderr)
     sidecar_selected = bool(
         getattr(state, "capabilities", {"nested-containers"}) - {'tic'}
     )
@@ -2105,7 +2132,8 @@ def execute(state: State) -> int:
         model_future = None if images_settled else executor.submit(model_image)
         sidecar_future = (None if images_settled or not sidecar_selected else
                           executor.submit(phase, "sidecar image resolution", resolve_sidecar_image))
-        network_future = executor.submit(phase, "network setup", ensure_network)
+        network_future = (None if docker_network_checked else
+                          executor.submit(phase, "network setup", ensure_network))
         gateway_future = executor.submit(
             phase, "gateway network setup", lambda: prepare_gateway(state),
         )
@@ -2115,7 +2143,8 @@ def execute(state: State) -> int:
             )
         keychain_future = (executor.submit(phase, 'Keychain relay startup', lambda: start_keychain(state))
                            if "flower-r2" in getattr(state, "capabilities", {"flower-r2"}) else None)
-        network_future.result()
+        if network_future is not None:
+            network_future.result()
         proxy_images = (reused_images["proxies"] if reused_images is not None else
                         prepared.proxies if prepared else None)
         proxy_future = executor.submit(phase, "proxy startup", lambda: attach_proxies(state, proxy_images))
@@ -2124,7 +2153,7 @@ def execute(state: State) -> int:
             state.image = model_future.result()
         # Tic consumes accepted workspace/build authority, not proxy publication.
         # All shared image inputs are settled before either worker can read them.
-        tic_future = executor.submit(phase, 'TicGit startup', lambda: start_tic(state))
+        tic_future = executor.submit(phase, 'TicGit startup', lambda: start_tic(state, tic_build))
         sidecar_arguments = proxy_future.result()
         keychain_arguments = keychain_future.result() if keychain_future is not None else []
         tic_arguments = tic_future.result()
@@ -2851,7 +2880,7 @@ def launch(arguments: list[str]) -> int:
             print("Sandbox user cache cleared.")
             return 0
         except (LauncherError, OSError, ValueError, subprocess.CalledProcessError) as error:
-            print(f"error: Sandbox user cache cleanup failed: {error}", file=sys.stderr)
+            print(f"error: Sandbox user cache cleanup failed: {launch_error_message(error)}", file=sys.stderr)
             return 1
     if len(arguments) == 2 and arguments[0] in ("validate-cd", "prepare-cd"):
         try:
@@ -2872,7 +2901,7 @@ def launch(arguments: list[str]) -> int:
                               "repository": str(checked.repository)}))
             return 0
         except (LauncherError, OSError, ValueError, subprocess.CalledProcessError) as error:
-            print(f"error: {error}", file=sys.stderr)
+            print(f"error: {launch_error_message(error)}", file=sys.stderr)
             return 1
     if arguments[:1] == ["reload-all"]:
         try:
@@ -2880,7 +2909,7 @@ def launch(arguments: list[str]) -> int:
                 raise LauncherError("usage: codex-sandbox reload-all")
             return reload_tmux_sessions()
         except (LauncherError, OSError, subprocess.CalledProcessError) as error:
-            print(f"error: {error}", file=sys.stderr)
+            print(f"error: {launch_error_message(error)}", file=sys.stderr)
             return 1
     if arguments[:1] in (["restart"], ["restart-all"]):
         try:
@@ -2908,7 +2937,8 @@ def launch(arguments: list[str]) -> int:
                 return restart_tmux_sessions(repository, reuse_agent_image=True)
             return restart_tmux_sessions(repository)
         except (LauncherError, OSError, ValueError, subprocess.CalledProcessError) as error:
-            message = f"Sandbox restart failed: {error}"
+            diagnostic = launch_error_message(error)
+            message = f"Sandbox restart failed: {diagnostic}"
             if "TMUX" in os.environ:
                 try:
                     run([
@@ -2916,7 +2946,7 @@ def launch(arguments: list[str]) -> int:
                     ], check=False, quiet=True)
                 except OSError:
                     pass
-            print(f"error: {error}", file=sys.stderr)
+            print(f"error: {diagnostic}", file=sys.stderr)
             return 1
     state: State | None = None
     previous_handlers: dict[int, object] = {}
@@ -2975,10 +3005,9 @@ def launch(arguments: list[str]) -> int:
         print(f"error: {error}", file=sys.stderr)
         return 1
     except subprocess.CalledProcessError as error:
-        diagnostic = error.stderr
-        if isinstance(diagnostic, bytes):
-            diagnostic = diagnostic.decode(errors='replace')
-        print(diagnostic.rstrip() if diagnostic else f'error: {error}', file=sys.stderr)
+        diagnostic = launch_error_message(error)
+        print(diagnostic if error.stderr and not isinstance(error, BuildError) else f'error: {diagnostic}',
+              file=sys.stderr)
         return error.returncode
     except OSError as error:
         print(f"error: {error}", file=sys.stderr)

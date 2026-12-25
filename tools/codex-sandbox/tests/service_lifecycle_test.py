@@ -38,6 +38,7 @@ def startup_replacements(launcher, state):
              'register_tmux_pane', 'ensure_network', 'prepare_gateway', 'attach_proxies')
     replacements = {name: mock.Mock(return_value=[]) for name in empty}
     replacements.update(OUTER_RUNTIME=runtime.ContainerRuntime(),
+                        prepare_tic_build=lambda state: mock.sentinel.tic_build,
                         prepare_declared_images=lambda *args: None,
                         resolve_model_image=lambda *args: 'agent@immutable',
                         run_agent=mock.Mock(return_value=17))
@@ -68,7 +69,8 @@ class StartupOverlapTest(unittest.TestCase):
                 self.assertTrue(release.wait(3))
                 return ['--proxy-ready']
 
-            def tic(_state):
+            def tic(_state, build):
+                self.assertIs(build, mock.sentinel.tic_build)
                 self.assertEqual('agent@immutable', state.image)
                 self.assertEqual('', state.sidecar_image)
                 tic_started.set()
@@ -97,7 +99,8 @@ class StartupOverlapTest(unittest.TestCase):
             tic_started, finished = threading.Event(), threading.Event()
             replacements = startup_replacements(launcher, state)
 
-            def tic(_state):
+            def tic(_state, build):
+                self.assertIs(build, mock.sentinel.tic_build)
                 tic_started.set()
                 self.assertTrue(state.tic_cancelled.wait(3))
                 finished.set()

@@ -867,8 +867,20 @@ class Docker(VMRuntime):
         return forward(self.proxy_forward_record(container)['owner'])
 
     def ensure_public_network(self):
-        # Setup owns this network; service activation installs its firewall.
-        pass
+        # Setup owns this network. Launch never creates or adopts a replacement.
+        name = 'codex-public-only'
+        instance = self.record['instance']
+        try:
+            network = inspect_docker(self.record['socket'], '/networks/' + name,
+                                     ['docker', 'network', 'inspect', name])
+        except APIError as error:
+            if error.status != 404:
+                raise
+            raise RuntimeError(f"Lima VM {instance!r} is missing Docker network {name!r}. "
+                               "Run ./setup sandbox to restore it.") from error
+        if network.get('Id') != self.record['network_id']:
+            raise RuntimeError(f"Docker network {name!r} on Lima VM {instance!r} "
+                               "does not match the saved network ID; refusing to use it.")
 
     def create_public_service_network(self, name, owner, *, domain=None, role=None):
         if not re.fullmatch(r'[0-9a-f]{32}', owner or ''):
@@ -916,8 +928,11 @@ class Docker(VMRuntime):
         self.run(['volume', 'create', '--label', 'dev.codex.volume-owner=' + owner, name],
                  stdout=subprocess.DEVNULL)
         volume = single_json(self.run(['volume', 'inspect', name], capture_output=True).stdout)
-        if volume.get('Labels', {}).get('dev.codex.volume-owner') != owner:
-            raise RuntimeError('refusing to initialize another creator\'s volume')
+        recorded_owner = (volume.get('Labels') or {}).get('dev.codex.volume-owner')
+        if not recorded_owner:
+            raise RuntimeError(f'Docker volume {name!r} has no sandbox owner label; refusing to initialize it')
+        if recorded_owner != owner:
+            raise RuntimeError(f'Docker volume {name!r} belongs to another creator; refusing to initialize it')
         path = Path(volume['Mountpoint'])
         if not path.is_absolute() or path.name != '_data' or path.parent.name != name:
             raise RuntimeError('unexpected Docker volume mountpoint')

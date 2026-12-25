@@ -102,12 +102,16 @@ def import_podman_token(keychain=None):
     (keychain or Keychain()).import_token(token)
 
 
-def boot_credential(runtime, *, retrieve=None, invalidate=False):
-    runtime.verify()
+def check_boot_credential_helper(runtime):
     files = runtime.record["files"]
     expected = hashlib.sha256(GUEST_HELPER_SOURCE.read_bytes()).hexdigest()
     if not isinstance(files, dict) or files.get("boot-credential.py") != expected:
         raise ValueError("installed Lima credential helper does not match this launcher; upgrade the host")
+
+
+def boot_credential(runtime, *, retrieve=None, invalidate=False):
+    runtime.verify()
+    check_boot_credential_helper(runtime)
     generation = runtime.record["generation"]
     operation = "invalidate" if invalidate else "stage"
     request = None if invalidate else secrets.token_hex(16)

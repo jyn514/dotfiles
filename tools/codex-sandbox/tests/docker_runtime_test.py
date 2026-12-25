@@ -45,6 +45,39 @@ def backend():
 
 
 class DockerRuntimeTest(unittest.TestCase):
+    def test_public_network_preflight_requires_the_recorded_network_id(self):
+        runtime = backend()
+        runtime.record.update(instance='sandbox-host-docker-owned', network_id='expected')
+        command = ['docker', 'network', 'inspect', 'codex-public-only']
+        with patch('docker_runtime.inspect_docker', return_value={'Id': 'expected'}) as inspect:
+            runtime.ensure_public_network()
+            inspect.assert_called_once_with('/owned/docker.sock', '/networks/codex-public-only', command)
+            inspect.return_value = {'Id': 'replacement'}
+            with self.assertRaisesRegex(RuntimeError, 'does not match the saved network ID'):
+                runtime.ensure_public_network()
+            inspect.side_effect = APIError(404, command, 'not found')
+            with self.assertRaisesRegex(RuntimeError, 'missing Docker network.*Run ./setup sandbox'):
+                runtime.ensure_public_network()
+            inspect.side_effect = APIError(500, command, 'daemon error')
+            with self.assertRaises(APIError):
+                runtime.ensure_public_network()
+
+    def test_existing_volume_without_the_expected_owner_is_not_initialized(self):
+        for labels, reason in ((None, 'has no sandbox owner label'),
+                               ({}, 'has no sandbox owner label'),
+                               ({'dev.codex.volume-owner': 'other'}, 'belongs to another creator')):
+            with self.subTest(labels=labels):
+                runtime = backend()
+                runtime.run = Mock(return_value=Mock(stdout=json.dumps([{'Labels': labels}])))
+                runtime.guest = Mock()
+                with self.assertRaises(RuntimeError) as rejected:
+                    runtime.initialize_volume('workspace', 0, 0, 'expected')
+                self.assertEqual(str(rejected.exception),
+                                 f"Docker volume 'workspace' {reason}; refusing to initialize it")
+                runtime.guest.assert_not_called()
+                self.assertEqual([call.args[0][:2] for call in runtime.run.call_args_list],
+                                 [['volume', 'create'], ['volume', 'inspect']])
+
     def test_dockerfile_policy_reaches_bake_through_real_backend(self):
         from image_resolver import resolve_policy
         runtime = backend()

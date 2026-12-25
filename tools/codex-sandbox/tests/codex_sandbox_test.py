@@ -275,6 +275,8 @@ class ContainerRepositoryPathTest(unittest.TestCase):
              'invalid Bake target\n'),
             (BuildError(7, ['/private/client', '--host', 'unix:///private/socket', 'buildx', 'bake']),
              'error: sandbox image build failed (exit 7); see BuildKit output above\n'),
+            (subprocess.CalledProcessError(125, ['env', 'PRIVATE_VALUE=secret', 'docker', 'run']),
+             'error: sandbox subprocess failed (exit 125)\n'),
         ]
         for failure, expected in cases:
             with self.subTest(expected=expected), \
@@ -932,7 +934,8 @@ class BackgroundRelayTest(unittest.TestCase):
                     compose = mock.Mock(return_value="agent-image")
                     replacements = {name: mock.Mock(return_value=[]) for name in (
                         "validate_repository", "recover_relays", "load_repository_policy", "stage_skills",
-                        "register_tmux_pane", "prepare_gateway", "attach_proxies", "preflight_lima", "boot_credential")}
+                        "register_tmux_pane", "prepare_gateway", "attach_proxies", "preflight_lima",
+                        "check_boot_credential_helper", "boot_credential")}
                     replacements.update(OUTER_RUNTIME=runtime, ensure_network=network, run_agent=agent,
                                         resolve_agent=compose,
                                         temporary_file=lambda: repository / "prepared-images.json",
@@ -956,7 +959,11 @@ class BackgroundRelayTest(unittest.TestCase):
                             with mock.patch.dict(os.environ, LAUNCH_RESOLVER_IMAGES=json.dumps(invalid)):
                                 with self.assertRaisesRegex(ValueError, "exactly match"):
                                     execute(state)
-                            network.assert_not_called(); agent.assert_not_called(); compose.assert_not_called()
+                            if provider == "lima-docker":
+                                network.assert_called_once()
+                            else:
+                                network.assert_not_called()
+                            agent.assert_not_called(); compose.assert_not_called()
                             runtime.verify_builder_image.assert_not_called()
 
     def test_malformed_new_policy_precedes_relay_and_image_effects(self):
@@ -1022,7 +1029,8 @@ class BackgroundRelayTest(unittest.TestCase):
             resolve_model_image=mock.Mock(return_value="agent-image"),
             run_agent=agent,
         )
-        lookup_only = dict(replacements, boot_credential=lambda _: read_1password_token("op://vault/item/token"))
+        lookup_only = dict(replacements, check_boot_credential_helper=mock.Mock(),
+                           boot_credential=lambda _: read_1password_token("op://vault/item/token"))
         for error, reason in (
                 (None, "could not retrieve the sandbox GitHub token from 1Password"),
                 (FileNotFoundError("op"), "1Password CLI (op) not found"),
@@ -1046,6 +1054,84 @@ class BackgroundRelayTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "installed Lima credential helper does not match"):
                 execute(state)
         agent.assert_not_called()
+
+    def test_workspace_preflight_errors_precede_credentials_and_image_preparation(self):
+        from sandbox_runtime import RuntimeError as SandboxRuntimeError, VMRuntime
+
+        execute = runpy.run_path(str(LAUNCHER))["execute"]
+        checks = ("preflight_lima", "check_boot_credential_helper", "prepare_workspace_work_volumes",
+                  "prepare_user_cache_volume", "agent_repository_mounts")
+        for failing in checks:
+            with self.subTest(failing=failing):
+                state = SimpleNamespace(repository=Path("/unused"), workspaces=[object()])
+                replacements = {name: mock.Mock() for name in (
+                    "validate_repository", "load_repository_policy", "stage_skills",
+                    "prepare_tic_build", "boot_credential", "prepare_declared_images",
+                    "resolve_model_image", *checks,
+                )}
+                replacements.update(OUTER_RUNTIME=mock.Mock(spec=VMRuntime),
+                                    acquire_lock=lambda value: session_for(value, shared=False))
+                replacements[failing].side_effect = SandboxRuntimeError("preflight refused")
+                with mock.patch.dict(execute.__globals__, replacements):
+                    with self.assertRaisesRegex(SandboxRuntimeError, "preflight refused"):
+                        execute(state)
+                replacements[failing].assert_called_once()
+                for effect in ("prepare_tic_build", "boot_credential", "prepare_declared_images",
+                               "resolve_model_image"):
+                    replacements[effect].assert_not_called()
+                for later_check in checks[checks.index(failing) + 1:]:
+                    replacements[later_check].assert_not_called()
+
+    def test_missing_docker_network_is_printed_before_credentials_or_builds(self):
+        from docker_runtime import APIError, Docker
+
+        launcher = runpy.run_path(str(LAUNCHER))
+        runtime = object.__new__(Docker)
+        runtime.record = {'instance': 'sandbox-host-docker-owned', 'socket': '/owned/docker.sock'}
+        effects = {name: mock.Mock() for name in (
+            'prepare_workspace_work_volumes', 'prepare_tic_build', 'boot_credential', 'prepare_declared_images',
+        )}
+        with mock.patch.dict(launcher['launch'].__globals__, effects | {
+                'existing_git_root': mock.Mock(), 'image_runtime': mock.Mock(return_value=runtime),
+                'new_state': mock.Mock(return_value=SimpleNamespace()), 'validate_repository': mock.Mock(),
+                'cleanup': mock.Mock(), 'unregister_tmux_pane': mock.Mock(),
+        }), mock.patch('docker_runtime.inspect_docker', side_effect=APIError(
+                404, ['env', 'PRIVATE_VALUE=secret', 'docker', 'network', 'inspect'], 'not found')), \
+                contextlib.redirect_stderr(io.StringIO()) as stderr:
+            self.assertEqual(1, launcher['launch']([]))
+        self.assertEqual(
+            "error: Lima VM 'sandbox-host-docker-owned' is missing Docker network 'codex-public-only'. "
+            'Run ./setup sandbox to restore it.\n', stderr.getvalue())
+        for effect in effects.values():
+            effect.assert_not_called()
+
+    def test_tic_host_build_finishes_before_credentials_even_when_optional_build_fails(self):
+        from sandbox_runtime import VMRuntime
+
+        launcher = runpy.run_path(str(LAUNCHER))
+        execute = launcher["execute"]
+        for failure in (False, True):
+            with self.subTest(failure=failure), contextlib.redirect_stderr(io.StringIO()) as stderr:
+                root = Path("/workspace")
+                state = SimpleNamespace(repository=root, workspaces=[SimpleNamespace(host_root=root)],
+                                        capabilities={"tic"})
+                calls = mock.Mock()
+                calls.resolve.side_effect = launcher["LauncherError"]("unavailable bundle") if failure else None
+                calls.images.side_effect = ValueError("stop after credential staging")
+                replacements = {name: mock.Mock() for name in (
+                    "validate_repository", "load_repository_policy", "stage_skills", "preflight_lima",
+                    "check_boot_credential_helper", "prepare_workspace_work_volumes",
+                    "prepare_user_cache_volume", "agent_repository_mounts", "register_tmux_pane",
+                )}
+                runtime = mock.Mock(spec=VMRuntime)
+                replacements.update(OUTER_RUNTIME=runtime, resolved_tic_build=calls.resolve,
+                                    boot_credential=calls.credential, prepare_declared_images=calls.images,
+                                    acquire_lock=lambda value: session_for(value, shared=False))
+                with mock.patch.dict(execute.__globals__, replacements):
+                    with self.assertRaisesRegex(ValueError, "stop after credential staging"):
+                        execute(state)
+                self.assertEqual([call[0] for call in calls.mock_calls], ["resolve", "credential", "images"])
+                self.assertEqual("continuing without it" in stderr.getvalue(), failure)
 
     def test_fresh_session_reports_image_and_proxy_preparation(self) -> None:
         execute = runpy.run_path(str(LAUNCHER))["execute"]

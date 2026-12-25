@@ -231,9 +231,13 @@ class TicLauncherTest(unittest.TestCase):
                 response.extend(chunk)
         return json.loads(response[4:])
 
+    def launch_tic(self):
+        build = self.launcher['prepare_tic_build'](self.state)
+        return self.launcher['start_tic'](self.state, build)
+
     def assert_tic_unavailable(self, message):
         with mock.patch('sys.stderr', new_callable=io.StringIO) as warning:
-            self.assertEqual([], self.launcher['start_tic'](self.state))
+            self.assertEqual([], self.launch_tic())
         self.assertIn('warning: TicGit unavailable for this session', warning.getvalue())
         self.assertIn(message, warning.getvalue())
         self.assertEqual({}, self.state.tic_environment)
@@ -270,7 +274,7 @@ class TicLauncherTest(unittest.TestCase):
                     mock.patch('sys.stdout', new_callable=io.StringIO) as stdout, \
                     self.provider() as runtime:
                 runtime.probe_status = status
-                result = self.launcher['start_tic'](self.state)
+                result = self.launch_tic()
                 self.assertEqual(bool(result), status == 0)
                 help_calls = [event for event in runtime.events
                               if event[0] == 'probe' and event[1][-1] == '--help']
@@ -289,7 +293,7 @@ class TicLauncherTest(unittest.TestCase):
     def test_explicit_opt_out_does_not_resolve_artifacts_or_start_resources(self):
         self.state.capabilities = set()
         self.manifest.unlink()
-        self.assertEqual([], self.launcher['start_tic'](self.state))
+        self.assertEqual([], self.launch_tic())
         self.assertIsNone(self.state.tic_handle)
         self.assertFalse((self.home / '.cache').exists())
 
@@ -314,7 +318,7 @@ class TicLauncherTest(unittest.TestCase):
                         self.assert_tic_unavailable('owned bundle build failed')
                         resolve.assert_called_once_with(self.state)
                     else:
-                        self.assertEqual([], self.launcher['start_tic'](self.state))
+                        self.assertEqual([], self.launch_tic())
                         resolve.assert_not_called()
                         self.assertFalse(runtime.events)
                     self.assertEqual({}, self.state.tic_environment)
@@ -332,17 +336,23 @@ class TicLauncherTest(unittest.TestCase):
                          (self.home / '.cache/codex-sandbox/tic').iterdir()])
 
     def test_startup_warning_does_not_swallow_process_control_or_workspace_authority_rejection(self):
+        interrupt = self.launcher['SignalExit'](15)
+        with self.provider(), mock.patch.dict(
+                self.globals, resolved_tic_build=mock.Mock(side_effect=interrupt)):
+            with self.assertRaises(type(interrupt)), mock.patch('sys.stderr', new_callable=io.StringIO) as warning:
+                self.launch_tic()
+            self.assertEqual('', warning.getvalue())
         for failure in (KeyboardInterrupt(), SystemExit(9)):
             with self.subTest(failure=failure), self.provider(), mock.patch.dict(
                     self.globals, _start_tic=mock.Mock(side_effect=failure)):
                 with self.assertRaises(type(failure)), mock.patch('sys.stderr', new_callable=io.StringIO) as warning:
-                    self.launcher['start_tic'](self.state)
+                    self.launch_tic()
                 self.assertEqual('', warning.getvalue())
         self.state.workspaces[0].host_root = self.root / 'another-workspace'
         resolve = mock.Mock(side_effect=AssertionError('invalid authority reached artifact resolution'))
         with self.provider(), mock.patch.dict(self.globals, resolved_tic_build=resolve):
             with self.assertRaisesRegex(self.launcher['LauncherError'], 'workspace authority'):
-                self.launcher['start_tic'](self.state)
+                self.launch_tic()
         resolve.assert_not_called()
 
     def test_startup_interrupt_is_not_replaced_by_a_cleanup_exception(self):
@@ -356,7 +366,7 @@ class TicLauncherTest(unittest.TestCase):
                 with mock.patch.object(broker, 'stop', autospec=True, side_effect=cleanup_then_fail), mock.patch.dict(
                         self.globals, stage_tic_client=mock.Mock(side_effect=failure)):
                     with self.assertRaises(type(failure)), mock.patch('sys.stderr', new_callable=io.StringIO) as warning:
-                        self.launcher['start_tic'](self.state)
+                        self.launch_tic()
                     self.assertIn('startup cleanup failed', warning.getvalue())
                     self.assertNotIn('continuing without it', warning.getvalue())
                     self.assertIsNone(self.state.tic_handle.process)
@@ -530,7 +540,7 @@ class TicLauncherTest(unittest.TestCase):
             with self.subTest(mac=mac):
                 self.write_build('linux/arm64' if mac else 'linux/amd64')
                 with self.provider(mac) as runtime:
-                    args = self.launcher['start_tic'](self.state)
+                    args = self.launch_tic()
                     handle = self.state.tic_handle
                     self.assertEqual(LifecycleState.ATTACHED, handle.lifecycle.state)
                     self.assertEqual(str(self.state.repository), handle.config['repositories'][0]['workspace'])
@@ -586,7 +596,7 @@ class TicLauncherTest(unittest.TestCase):
                     self.assertEqual(expected, runtime.host_bridge.allowed_peers)
                 return original_run(argv, **kwargs)
             runtime.run = probe
-            self.launcher['start_tic'](self.state)
+            self.launch_tic()
             self.assertEqual(expected, runtime.host_bridge.allowed_peers)
             response = self.exchange(self.state.tic_handle, f'127.0.0.1:{runtime.host_bridge.port}')
             self.assertEqual('fixture response', response['stdout'])
@@ -601,7 +611,7 @@ class TicLauncherTest(unittest.TestCase):
             self.state.gateway_handle.build_bridge = build_bridge
             self.state.gateway_handle.build_port = build_bridge.port
             self.state.gateway_handle._register_logical('bridge:build')
-            arguments = self.launcher['start_tic'](self.state)
+            arguments = self.launch_tic()
             self.assertNotIn('--network', arguments)
             container = next(event[1] for event in runtime.events if event[0] == 'container')
             self.assertEqual(1, container.count('--name'))
@@ -621,7 +631,7 @@ class TicLauncherTest(unittest.TestCase):
             # prepare_gateway consumed only the stopped-service probe above.
             connect.assert_called_once_with(('127.0.0.1', 2345), timeout=1)
             connect.reset_mock()
-            arguments = self.launcher['start_tic'](self.state)
+            arguments = self.launch_tic()
             self.assertTrue(arguments)
             self.assertNotIn('--network', arguments)
             self.assertFalse(hasattr(runtime, 'host_bridge'))
@@ -954,7 +964,7 @@ class TicLauncherTest(unittest.TestCase):
         with self.provider() as runtime:
             self.assert_tic_unavailable('ownership/mode/link')
             self.assertIsNone(self.state.tic_handle)
-            self.assertEqual([('image', self.state.image), ('image', self.state.sidecar_image)], runtime.events)
+            self.assertEqual([], runtime.events)
 
     def test_failed_transport_readiness_cleans_child_relay_and_staged_client(self):
         for failure in ('listener', 'authenticated-help'):
@@ -979,7 +989,7 @@ class TicLauncherTest(unittest.TestCase):
         with self.provider() as runtime:
             runtime.verify_builder_image = mock.Mock(side_effect=RuntimeError('wrong platform'))
             with self.assertRaisesRegex(self.launcher['LauncherError'], 'images matching'):
-                self.launcher['start_tic'](self.state)
+                self.launch_tic()
             self.assertIsNone(self.state.tic_handle)
             self.assertFalse(runtime.present)
 
@@ -1150,7 +1160,7 @@ class TicLauncherTest(unittest.TestCase):
         environment = self.install_test_bundle()
         with mock.patch.dict(os.environ, environment, clear=True), self.provider(context=False), mock.patch.object(
                 hashlib, 'file_digest', side_effect=AssertionError('runtime file hashing')):
-            self.assertTrue(self.launcher['start_tic'](self.state))
+            self.assertTrue(self.launch_tic())
             self.assertIsNotNone(self.state.tic_handle.process)
             self.assertFalse((self.state.workspaces[0].common_dir / 'git-meta.sqlite').exists())
 
@@ -1188,7 +1198,7 @@ class TicLauncherTest(unittest.TestCase):
         with self.provider(context=False) as runtime, mock.patch.dict(os.environ, environment, clear=True):
             warning = io.StringIO()
             with mock.patch('sys.stderr', warning):
-                self.assertEqual([], self.launcher['start_tic'](self.state))
+                self.assertEqual([], self.launch_tic())
             self.assertIn(str(secondary), warning.getvalue())
             self.assertIn('unsupported', warning.getvalue())
             self.assertIsNone(self.state.tic_handle)
@@ -1224,7 +1234,7 @@ class TicLauncherTest(unittest.TestCase):
                                env=environment, check=True, capture_output=True)
         with self.provider(context=False) as runtime, mock.patch.dict(os.environ, environment, clear=True):
             try:
-                self.launcher['start_tic'](self.state)
+                self.launch_tic()
                 handle = self.state.tic_handle
                 self.assertIsNotNone(handle)
                 config = (handle.directory / 'config.json').read_bytes()
@@ -1369,7 +1379,7 @@ class TicLauncherTest(unittest.TestCase):
                     mock.patch.object(host_gateway, 'remove_owned_resource', remove), \
                     mock.patch.object(runtime, 'start_detached', start_detached, create=True):
                 try:
-                    self.launcher['start_tic'](self.state)
+                    self.launch_tic()
                     self.assertFalse(database.exists(), 'inspection/readiness/help must not open SQLite')
                     self.assertEqual(expected, {key: self.state.tic_handle.config['repositories'][0][key] for key in expected})
                     denied = client(['new', '--title', 'forbidden author override',
@@ -1474,7 +1484,7 @@ class TicLauncherTest(unittest.TestCase):
                                 + json.dumps(literal['namespace']) + '\n')
                             self.state.suffix = 'literal-' + label
                             self.launcher['prepare_gateway'](self.state)
-                            self.launcher['start_tic'](self.state)
+                            self.launch_tic()
                             self.assertEqual(literal, {key: self.state.tic_handle.config['repositories'][0][key] for key in literal})
                             global_config.write_text(
                                 '[user]\nname = Later Author\nemail = later@example.invalid\n'
@@ -1555,7 +1565,7 @@ class TicLauncherTest(unittest.TestCase):
         self.state.sidecar_image = ''
         with self.provider() as runtime, mock.patch.dict(
                 self.globals, resolve_sidecar_image=lambda: 'sha256:tic-only-helper'):
-            self.assertTrue(self.launcher['start_tic'](self.state))
+            self.assertTrue(self.launch_tic())
             self.assertEqual('', self.state.sidecar_image)
             containers = [event[1] for event in runtime.events if event[0] == 'container']
             self.assertIn('sha256:tic-only-helper', containers[0])
@@ -1570,7 +1580,7 @@ class TicLauncherTest(unittest.TestCase):
         with self.provider() as runtime, mock.patch.dict(
                 self.globals, inspect_tic_context=context, resolve_sidecar_image=transport):
             with mock.patch('sys.stderr', new_callable=io.StringIO) as warning:
-                self.assertEqual([], self.launcher['start_tic'](self.state))
+                self.assertEqual([], self.launch_tic())
             self.assertIn('startup cancelled', warning.getvalue())
             transport.assert_not_called()
             self.assertIsNone(self.state.tic_handle)
@@ -1587,7 +1597,7 @@ class TicLauncherTest(unittest.TestCase):
                 return result
             runtime.run = cancel_after_probe
             with mock.patch('sys.stderr', new_callable=io.StringIO) as warning:
-                self.assertEqual([], self.launcher['start_tic'](self.state))
+                self.assertEqual([], self.launch_tic())
             self.assertIn('startup cancelled', warning.getvalue())
             self.assertEqual({}, self.state.tic_environment)
             self.assertIsNone(self.state.tic_handle.process)
@@ -1598,7 +1608,7 @@ class TicLauncherTest(unittest.TestCase):
 
     def test_independent_owning_launches_do_not_adopt_endpoint_or_token(self):
         with self.provider():
-            self.launcher['start_tic'](self.state)
+            self.launch_tic()
             first = self.state.tic_handle
             token, address = first.token, first.address
             self.state.suffix = 'second'
@@ -1611,7 +1621,7 @@ class TicLauncherTest(unittest.TestCase):
                 self.state.gateway_handle.registry.register(self.launcher['OwnedResource'](
                     identity, self.state.gateway_handle.owner,
                     lambda: ResourcePresence.OWNED, lambda: None))
-            self.launcher['start_tic'](self.state)
+            self.launch_tic()
             second = self.state.tic_handle
             self.assertNotEqual(token, second.token)
             self.assertNotEqual(address, second.address)
