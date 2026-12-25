@@ -533,10 +533,11 @@ setup_sandbox () {
 	fi
 	if [ "$(uname -s)" = Linux ]; then
 		python3 tools/codex-sandbox/lima/docker_host.py setup --default-context lima \
-			--stop-after-provisioning || return
+			--upgrade-stale-credential-helper --stop-after-provisioning || return
 		python3 tools/codex-sandbox/lima/install-autostart.py sandbox-host-docker.service
 	else
-		python3 tools/codex-sandbox/lima/docker_host.py setup --default-context lima
+		python3 tools/codex-sandbox/lima/docker_host.py setup --default-context lima \
+			--upgrade-stale-credential-helper
 	fi
 }
 

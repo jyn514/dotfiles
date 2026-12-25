@@ -407,6 +407,40 @@ class DockerRuntimeTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'configuration changed'):
             host.verify(record)
 
+    def test_lima_migration_ignores_socket_defaults_but_rejects_changed_settings(self):
+        host = object.__new__(DockerHost)
+        old = {
+            'mounts': [{'location': '/source', 'writable': False, 'virtiofs': {}}],
+            'portForwards': [{'guestSocket': '/guest/docker.sock', 'hostSocket': '/host/docker.sock',
+                              'hostIP': '127.0.0.1', 'guestIP': '127.0.0.1',
+                              'proto': 'tcp', 'hostPortRange': [1, 65535]}],
+            'provision': [{'mode': 'system', 'script': 'original'}],
+        }
+        new = {**old, 'mounts': [{'location': '/source', 'writable': False}],
+               'portForwards': [{**old['portForwards'][0], 'proto': 'any',
+                                 'hostPortRange': [0, 0], 'guestIPMustBeZero': False}]}
+        record = {'instance': 'sandbox-host-docker', 'config_digest': docker_host.lima_config_digest(old)}
+        previous = {'name': record['instance'], 'dir': '/vm', 'config': old}
+        machine = {'dir': '/vm', 'config': new}
+        host.machine = Mock(return_value=machine)
+        host.check_machine_configuration = Mock()
+        with patch.object(docker_host, 'command', return_value=Mock(stdout=json.dumps(previous))):
+            migrated = host.migrate_lima_config(record, Path(sys.executable))
+            self.assertIs(host.audit_machine(migrated), machine)
+            for key, changed in (
+                ('mounts', [{**new['mounts'][0], 'writable': True}]),
+                ('portForwards', [{**new['portForwards'][0], 'hostSocket': '/different.sock'}]),
+                ('provision', [{'mode': 'system', 'script': 'changed'}]),
+            ):
+                with self.subTest(key=key):
+                    machine['config'] = {**new, key: changed}
+                    with self.assertRaisesRegex(ValueError, f'Lima defaults: {key}'):
+                        host.migrate_lima_config(record, Path(sys.executable))
+                    with self.assertRaisesRegex(ValueError, 'configuration changed'):
+                        host.audit_machine(migrated)
+            with self.assertRaisesRegex(ValueError, 'does not reproduce'):
+                host.migrate_lima_config({**record, 'config_digest': 'different'}, Path(sys.executable))
+
     def test_new_runtime_checks_identity_and_readiness_once(self):
         host = Mock()
         host.record.return_value = {'phase': 'ready'}
@@ -971,28 +1005,85 @@ class DockerRuntimeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
             host = DockerHost(root / 'state')
-            with patch('lima.docker_host.machines', return_value={'sandbox-host-docker-test': {}}):
+            with patch('lima.docker_host.machines', return_value={
+                'sandbox-host-docker-test': {}, 'sandbox-host-docker': {},
+            }):
                 # Reaches the existing-VM rejection: read-only sharing did not
                 # silently add an overlapping home share or expose state.
                 with self.assertRaisesRegex(ValueError, 'existing Docker VM'):
                     host.setup('sandbox-host-docker-test', read=[str(ROOT)])
+                with self.assertRaisesRegex(ValueError, 'existing Docker VM'):
+                    host.setup(read=[str(ROOT)])
                 with self.assertRaisesRegex(ValueError, 'control directory'):
                     host.setup('sandbox-host-docker-test', write=[str(root)])
 
     def test_ready_setup_does_not_stop_an_existing_vm_for_service_handoff(self):
         with tempfile.TemporaryDirectory() as temporary:
             host = DockerHost(Path(temporary) / 'state')
-            record = {'instance': 'sandbox-host-docker', 'shares': [], 'phase': 'ready'}
+            record = {'schema': 1, 'provider': 'lima-docker',
+                      'instance': 'sandbox-host-docker-saved', 'shares': [], 'phase': 'ready'}
             host.record_path.parent.mkdir(parents=True, exist_ok=True)
             host.record_path.write_text(json.dumps(record))
-            host.record = Mock(return_value=record)
             host.start = Mock(return_value=record)
+            host.has_public_network = Mock(return_value=True)
             host.doctor = Mock()
             host.stop = Mock()
             with patch('lima.docker_host.shares', return_value=[]), \
                     patch('lima.docker_host.current', return_value=Mock()):
                 self.assertIs(record, host.setup(stop_after_provisioning=True))
+                with self.assertRaisesRegex(ValueError, 'setup identity changed'):
+                    host.setup('sandbox-host-docker')
+            host.start.assert_called_once_with()
             host.stop.assert_not_called()
+
+    def test_ready_setup_repairs_only_a_missing_network_on_the_recorded_engine(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            host = DockerHost(Path(temporary) / 'state')
+            record = {'schema': 1, 'provider': 'lima-docker', 'phase': 'ready',
+                      'instance': 'sandbox-host-docker-saved', 'shares': [],
+                      'engine_id': 'engine', 'network_id': 'old', 'generation': 'owned'}
+            host.record_path.write_text(json.dumps(record))
+            host.start = Mock(return_value=record)
+            host.has_public_network = Mock(return_value=False)
+            network_id = 'a' * 64
+            info = {'ID': 'engine', 'SecurityOptions': ['name=rootless']}
+            host.guest = Mock(side_effect=[
+                subprocess.CompletedProcess([], 0, stdout=json.dumps(info)),
+                subprocess.CompletedProcess([], 0, stdout=network_id + '\n'),
+            ])
+
+            def audit(candidate):
+                self.assertEqual(candidate, {**record, 'network_id': network_id})
+                self.assertEqual(host.record(), record)
+
+            host.doctor = Mock(side_effect=audit)
+            with patch('lima.docker_host.shares', return_value=[]), \
+                    patch('lima.docker_host.current'), patch('lima.host.Host.machine'):
+                self.assertEqual(host.setup(), {**record, 'network_id': network_id})
+            self.assertEqual(host.record(), {**record, 'network_id': network_id})
+            self.assertEqual(host.guest.call_args.args[1:4], ('docker', 'network', 'create'))
+
+    def test_public_network_repair_does_not_save_a_failed_audit(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            host = DockerHost(Path(temporary) / 'state')
+            record = {'schema': 1, 'provider': 'lima-docker',
+                      'instance': 'sandbox-host-docker', 'engine_id': 'engine', 'network_id': 'old'}
+            host.record_path.write_text(json.dumps(record))
+            host.has_public_network = Mock(return_value=False)
+            info = {'ID': 'other-engine', 'SecurityOptions': ['name=rootless']}
+            host.guest = Mock(side_effect=lambda *args, **kwargs:
+                              subprocess.CompletedProcess(args, 0, stdout=json.dumps(info)))
+            host.create_public_network = Mock(return_value='new')
+            host.doctor = Mock(side_effect=ValueError('firewall differs'))
+            with patch('lima.host.Host.machine'):
+                with self.assertRaisesRegex(ValueError, 'engine identity changed'):
+                    host.audit_or_restore_public_network(record)
+                host.create_public_network.assert_not_called()
+                info['ID'] = 'engine'
+                with self.assertRaisesRegex(ValueError, 'firewall differs'):
+                    host.audit_or_restore_public_network(record)
+            host.guest.assert_called_with(record, 'docker', 'network', 'rm', 'new', timeout=30)
+            self.assertEqual(host.record(), record)
 
 
 class FirewallTest(unittest.TestCase):

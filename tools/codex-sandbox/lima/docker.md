@@ -66,6 +66,9 @@ the `lima` context. Direct VM setup leaves your Docker context unchanged unless
 you pass `setup --default-context lima`; the context uses the provisioned socket,
 including for custom instances or state directories.
 Existing VMs retain their resource sizes when setup is rerun.
+`./setup sandbox` upgrades guest software when the credential helper no longer
+matches the launcher. This restarts Docker, so setup refuses the upgrade while
+any containers are running. Other source changes still require an explicit upgrade.
 It shares your home directory with the VM; containers retain the launcher's
 narrow mounts. Setup copies the selected real Docker CLI into private state,
 so package upgrades and the `docker` → Podman alias cannot replace it.
@@ -309,6 +312,18 @@ installed policy files, rootless Docker configuration, network rules, and shares
 it reports failures without repairing them. Out-of-band configuration changes
 are an operator responsibility: run `doctor` after making them. `status` and
 `start` check readiness without the full audit.
+
+New setups ignore known equivalent defaults in Lima's reported configuration.
+If a Lima upgrade makes an older setup report a config mismatch, run the
+one-time migration with the new Lima on PATH:
+
+```sh
+python3 tools/codex-sandbox/lima/docker_host.py migrate-lima-config /path/to/old/limactl
+```
+
+The old binary must reproduce the saved config. The command starts the VM,
+repairs the shared Docker network if missing, and saves the new config record
+only after the full audit passes. Ordinary setup never calls the old binary.
 
 `doctor` also compares the recorded provisioning snapshot with current setup
 sources, including the generated network policy. Its JSON result adds

@@ -2,6 +2,7 @@
 """Explicit owner of the experimental rootless Docker VM and policy."""
 
 import argparse
+from copy import deepcopy
 import hashlib
 import json
 import os
@@ -27,6 +28,47 @@ PRESSURE_BATCH_BYTES = 1024 ** 3
 PRESSURE_MAX_BATCHES = 3
 
 
+def lima_config_contract(config):
+    """Keep effective settings, ignoring known equivalent Lima defaults."""
+    config = deepcopy(config)
+    for key, default in {
+        'rosetta': {'enabled': False, 'binfmt': False},
+        'tpm': False,
+        'vmOpts': {'qemu': {}},
+        'networkOpts': {'hostLoopback': True},
+    }.items():
+        if config.get(key) == default:
+            config.pop(key)
+    for key, field, default in (
+        ('audio', 'interface', ''), ('audio', 'microphone', False),
+        ('video', 'vnc', {}), ('user', 'passwordlessSudo', True),
+    ):
+        section = config.get(key, {})
+        if section.get(field) == default:
+            section.pop(field)
+    for mount in config.get('mounts', []):
+        if mount.get('virtiofs') == {}:
+            mount.pop('virtiofs')
+    containerd = config.get('containerd', {})
+    if containerd.get('system') is False and containerd.get('user') is False:
+        containerd.pop('archives', None)
+    for rule in config.get('portForwards', []):
+        if (rule.get('guestSocket') and rule.get('hostSocket') and
+                rule.get('hostIP') == rule.get('guestIP') == '127.0.0.1' and
+                not rule.get('guestIPMustBeZero', False) and
+                (rule.get('proto'), rule.get('hostPortRange')) in (
+                    ('tcp', [1, 65535]), ('any', [0, 0]))):
+            # A socket-to-socket forward has no TCP or UDP port range.
+            rule.pop('proto')
+            rule.pop('hostPortRange')
+            rule.pop('guestIPMustBeZero', None)
+    return config
+
+
+def lima_config_digest(config):
+    return hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()
+
+
 class DockerHost(Host):
     provider = 'lima-docker'
     containerd_user = False
@@ -37,6 +79,34 @@ class DockerHost(Host):
     def machine(self, record):
         """Runtime lookup checks identity; setup/doctor owns configuration drift."""
         return self.machine_identity(record)
+
+    def audit_machine(self, record):
+        if 'lima_config_contract' not in record:
+            return super().machine(record)
+        machine = self.machine(record)
+        if lima_config_digest(lima_config_contract(machine['config'])) != record['lima_config_contract']:
+            raise ValueError('VM configuration changed outside known Lima defaults')
+        self.check_machine_configuration(record, machine['config'])
+        return machine
+
+    def migrate_lima_config(self, record, previous_limactl):
+        """Recover the trusted legacy configuration before comparing its settings."""
+        machine = self.machine(record)
+        output = command(str(previous_limactl.resolve(strict=True)), 'list', '--json',
+                         capture_output=True, text=True, timeout=30).stdout
+        previous = next((item for line in output.splitlines() if line
+                         if (item := json.loads(line))['name'] == record['instance']), None)
+        if (previous is None or previous['dir'] != machine['dir'] or
+                lima_config_digest(previous['config']) != record.get('config_digest')):
+            raise ValueError('previous Lima does not reproduce the saved VM configuration')
+        old = lima_config_contract(previous['config'])
+        new = lima_config_contract(machine['config'])
+        if old != new:
+            missing = object()
+            differences = sorted(key for key in old.keys() | new.keys()
+                                 if old.get(key, missing) != new.get(key, missing))
+            raise ValueError('VM settings differ after normalizing Lima defaults: ' + ', '.join(differences))
+        return {**record, 'lima_config_contract': lima_config_digest(old)}
 
     def guest_argv(self, record, *args):
         if 'socket' not in record:
@@ -95,9 +165,21 @@ class DockerHost(Host):
                        'sandbox-image-gc.timer', timeout=30)
         return record
 
-    def setup(self, instance='sandbox-host-docker', read=None, write=None, client=None,
+    def upgrade_stale_credential_helper(self, record):
+        helper = self.source_files()['boot-credential.py']
+        expected = hashlib.sha256(helper.read_bytes()).hexdigest()
+        if record['files'].get('boot-credential.py') == expected:
+            return record
+        print('Guest credential helper is stale; checking whether Docker can be upgraded.',
+              file=sys.stderr)
+        return self.upgrade()
+
+    def setup(self, instance=None, read=None, write=None, client=None,
               stop_after_provisioning=False):
         resumed_provisioning = True
+        record = self.record() if self.record_path.exists() else None
+        if instance is None:
+            instance = record['instance'] if record is not None else 'sandbox-host-docker'
         if not re.fullmatch(r'sandbox-host-docker(?:-[a-z0-9-]+)?', instance):
             raise ValueError('Docker prototype requires its own sandbox-host-docker instance')
         scratch = private_directory(self.state / 'scratch')
@@ -113,16 +195,12 @@ class DockerHost(Host):
                 (Path(item['location']).is_relative_to(self.state) and
                  not Path(item['location']).is_relative_to(scratch))) for item in requested):
             raise ValueError('a share exposes the host control directory')
-        if self.record_path.exists():
+        if record is not None:
             configuration = current()
-            record = self.record()
             if record['instance'] != instance or record['shares'] != requested:
                 raise ValueError('Docker setup identity changed; use a separate state directory')
             if record['phase'] == 'ready':
-                resumed_provisioning = False
-                record = self.start()
-                self.doctor(record)
-                return record
+                return self.audit_or_restore_public_network(self.start())
             if record.get('firewall') != 'nftables':
                 raise ValueError('old Docker setup is incomplete; provision a new instance and state directory')
         else:
@@ -191,7 +269,8 @@ class DockerHost(Host):
                 raise ValueError('recorded Docker VM disappeared; retain state and use a new identity')
             command('limactl', 'create', '--tty=false', '--name=' + instance, str(self.state / 'host.yaml'))
         machine = self.machine(record)
-        record['config_digest'] = hashlib.sha256(json.dumps(machine['config'], sort_keys=True).encode()).hexdigest()
+        record['config_digest'] = lima_config_digest(machine['config'])
+        record['lima_config_contract'] = lima_config_digest(lima_config_contract(machine['config']))
         if record['phase'] == 'installing':
             command('limactl', 'stop', '--force', '--tty=false', instance)
         record['phase'] = 'installing'
@@ -217,12 +296,8 @@ class DockerHost(Host):
             self.install_snapshot(record, staging)
         info = json.loads(self.guest(record, 'docker', 'info', '--format', '{{json .}}', capture_output=True, text=True).stdout)
         record['engine_id'] = info['ID']
-        networks = self.guest(record, 'docker', 'network', 'ls', '--format', '{{.Name}}', capture_output=True, text=True).stdout.splitlines()
-        if 'codex-public-only' not in networks:
-            self.guest(record, 'docker', 'network', 'create', '--subnet', '10.254.254.0/24',
-                       '--ip-range', '10.254.254.128/25', '--gateway', '10.254.254.1',
-                       '--label', 'dev.codex.generation=' + record['generation'],
-                       '--opt', 'com.docker.network.bridge.name=cs-public', 'codex-public-only')
+        if not self.has_public_network(record):
+            self.create_public_network(record)
         network = json.loads(self.guest(record, 'docker', 'network', 'inspect', 'codex-public-only',
                                        capture_output=True, text=True).stdout)[0]
         if network['Labels'].get('dev.codex.generation') != record['generation']:
@@ -242,6 +317,52 @@ class DockerHost(Host):
         if stop_after_provisioning and resumed_provisioning:
             self.stop()
         return record
+
+    def has_public_network(self, record):
+        names = self.guest(record, 'docker', 'network', 'ls', '--format', '{{.Name}}',
+                           capture_output=True, text=True, timeout=30).stdout.splitlines()
+        return 'codex-public-only' in names
+
+    def create_public_network(self, record):
+        network_id = self.guest(
+            record, 'docker', 'network', 'create', '--subnet', '10.254.254.0/24',
+            '--ip-range', '10.254.254.128/25', '--gateway', '10.254.254.1',
+            '--label', 'dev.codex.generation=' + record['generation'],
+            '--opt', 'com.docker.network.bridge.name=cs-public', 'codex-public-only',
+            capture_output=True, text=True, timeout=30,
+        ).stdout.strip()
+        if not re.fullmatch(r'[0-9a-f]{64}', network_id):
+            raise ValueError('Docker did not return a valid ID for the created public network')
+        return network_id
+
+    def audit_or_restore_public_network(self, record):
+        if self.has_public_network(record):
+            self.doctor(record)
+            return record
+        # Check the owner before changing anything in the guest.
+        self.audit_machine(record)
+        if record.get('vm_identity_source') == 'guest-machine-id':
+            machine_id = self.guest(record, 'cat', '/etc/machine-id', capture_output=True,
+                                    text=True, timeout=10).stdout.strip()
+            if hashlib.sha256(machine_id.encode()).hexdigest() != record['vm_identity']:
+                raise ValueError('Docker guest identity changed; refusing network repair')
+        engine = self.guest(record, 'docker', 'info', '--format', '{{json .}}',
+                            capture_output=True, text=True, timeout=30).stdout
+        info = json.loads(engine)
+        if info['ID'] != record['engine_id'] or 'name=rootless' not in info['SecurityOptions']:
+            raise ValueError('Docker engine identity changed; refusing network repair')
+        network_id = self.create_public_network(record)
+        repaired = {**record, 'network_id': network_id}
+        try:
+            self.doctor(repaired)
+        except BaseException:
+            try:
+                self.guest(record, 'docker', 'network', 'rm', network_id, timeout=30)
+            except (OSError, subprocess.SubprocessError) as error:
+                print(f'Could not remove unaudited Docker network {network_id}: {error}', file=sys.stderr)
+            raise
+        atomic_json(self.record_path, repaired)
+        return repaired
 
     def verify_runtime(self, record):
         # This controlled VM installs its firewall in ExecStartPost. Admission
@@ -266,11 +387,15 @@ class DockerHost(Host):
             'removed': sorted(installed.keys() - current.keys()),
         }
 
-    def start(self):
-        record = self.record()
+    def start(self, record=None):
+        if record is None:
+            record = self.record()
         if record['phase'] != 'ready':
             raise ValueError('setup is incomplete; rerun setup with the same shares')
-        self.machine(record)
+        if 'lima_config_contract' in record:
+            self.audit_machine(record)
+        else:
+            self.machine(record)
         command('limactl', 'start', '--tty=false', record['instance'])
         self.verify_runtime(record)
         return record
@@ -290,7 +415,7 @@ class DockerHost(Host):
         return values['InvocationID']
 
     def verify(self, record, *, quiet=False):
-        super().machine(record)
+        self.audit_machine(record)
         installed = self.guest(record, 'sha256sum', GUEST + '/docker-policy.py', capture_output=True, text=True).stdout.split()[0]
         if installed != record['files']['docker-policy.py']:
             raise ValueError('installed Docker verifier changed')
@@ -483,17 +608,22 @@ def main():
     parser.add_argument('--state', type=Path, default=Path.home() / '.local/state/codex-sandbox-docker')
     sub = parser.add_subparsers(dest='operation', required=True)
     setup = sub.add_parser('setup')
-    setup.add_argument('--instance', default='sandbox-host-docker')
+    setup.add_argument('--instance', help='Lima VM name (defaults to the saved name, or sandbox-host-docker for fresh state)')
     setup.add_argument('--share-read', action='append')
     setup.add_argument('--share-write', action='append')
     setup.add_argument('--client', type=Path)
     setup.add_argument('--default-context', help='create or update this Docker context and select it as the default')
     setup.add_argument('--stop-after-provisioning', action='store_true',
                        help='stop a newly provisioned VM so another lifecycle owner can start it')
+    setup.add_argument('--upgrade-stale-credential-helper', action='store_true',
+                       help='upgrade guest software if the credential helper is stale and no containers are running')
     for name in ('start', 'stop', 'status', 'doctor', 'pin-buildx'):
         sub.add_parser(name)
     upgrade = sub.add_parser('upgrade')
     upgrade.add_argument('--allow-running-containers', action='store_true')
+    migrate = sub.add_parser('migrate-lima-config',
+                             help='audit and migrate a legacy Lima config record once')
+    migrate.add_argument('previous_limactl', type=Path, help='path to the previous Lima binary')
     pin = sub.add_parser('pin-client')
     pin.add_argument('--source', type=Path)
     reclaim = sub.add_parser('reclaim', help='measure pressure or control host/guest cache reclamation')
@@ -506,6 +636,8 @@ def main():
         if args.operation == 'setup':
             record = host.setup(args.instance, args.share_read, args.share_write, args.client,
                                 args.stop_after_provisioning)
+            if args.upgrade_stale_credential_helper:
+                record = host.upgrade_stale_credential_helper(record)
             if args.default_context:
                 client = docker_client(host.state, record)
                 contexts = command(client, 'context', 'ls', '--format', '{{.Name}}',
@@ -515,6 +647,14 @@ def main():
                         '--description', 'Docker in Lima ' + record['instance'],
                         '--docker', 'host=unix://' + record['socket'])
                 command(client, 'context', 'use', args.default_context)
+        elif args.operation == 'migrate-lima-config':
+            record = host.record()
+            if record['phase'] != 'ready':
+                raise ValueError('Lima config migration requires a completed setup')
+            if 'lima_config_contract' not in record:
+                migrated = host.migrate_lima_config(record, args.previous_limactl)
+                record = host.audit_or_restore_public_network(host.start(migrated))
+                atomic_json(host.record_path, record)
         elif args.operation == 'status':
             record = host.record()
             host.verify_runtime(record)
@@ -550,7 +690,7 @@ def main():
             record = getattr(host, args.operation)()
         if args.operation == 'reclaim' and args.action == 'pressure':
             print(json.dumps(record['pressure_reclamation'], sort_keys=True))
-        elif args.operation in ('setup', 'upgrade'):
+        elif args.operation in ('setup', 'upgrade', 'migrate-lima-config'):
             print(f"Docker VM {record['instance']}: {args.operation} complete.")
         else:
             print(json.dumps(record))

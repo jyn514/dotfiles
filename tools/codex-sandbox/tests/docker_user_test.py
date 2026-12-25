@@ -1,6 +1,7 @@
 """Report the current restart without replaying previous daemon failures."""
 
 from contextlib import nullcontext, redirect_stderr, redirect_stdout
+import hashlib
 import io
 import json
 import os
@@ -39,7 +40,62 @@ class DockerUserSetupTest(unittest.TestCase):
                 patch.object(sys, 'argv', ['docker_host.py', 'setup', '--stop-after-provisioning']), \
                 redirect_stdout(io.StringIO()):
             docker_host.main()
-        host.setup.assert_called_once_with('sandbox-host-docker', None, None, None, True)
+        host.setup.assert_called_once_with(None, None, None, None, True)
+
+    def test_lima_config_migration_runs_only_as_an_explicit_command(self):
+        host = Mock()
+        host.locked.return_value = nullcontext()
+        old = {'instance': 'fixture', 'phase': 'ready'}
+        new = {**old, 'lima_config_contract': 'digest'}
+        host.record.return_value = old
+        host.migrate_lima_config.return_value = new
+        host.start.return_value = new
+        host.audit_or_restore_public_network.return_value = new
+        with patch.object(docker_host, 'DockerHost', return_value=host), \
+                patch.object(docker_host, 'atomic_json') as save, redirect_stdout(io.StringIO()):
+            with patch.object(sys, 'argv', ['docker_host.py', 'migrate-lima-config', '/old/limactl']):
+                docker_host.main()
+            host.setup.assert_not_called()
+            host.migrate_lima_config.assert_called_once_with(old, Path('/old/limactl'))
+            host.start.assert_called_once_with(new)
+            host.audit_or_restore_public_network.assert_called_once_with(new)
+            save.assert_called_once_with(host.record_path, new)
+
+    def test_setup_upgrades_the_guest_before_selecting_a_context(self):
+        host = Mock()
+        host.locked.return_value = nullcontext()
+        before = {'instance': 'fixture'}
+        after = {**before, 'socket': '/new.sock'}
+        host.setup.return_value = before
+        host.upgrade_stale_credential_helper.return_value = after
+        with patch.object(docker_host, 'DockerHost', return_value=host), \
+                patch.object(docker_host, 'docker_client', return_value='docker') as client, \
+                patch.object(docker_host, 'command', return_value=Mock(stdout='')), \
+                patch.object(sys, 'argv', ['docker_host.py', 'setup', '--default-context', 'lima',
+                                           '--upgrade-stale-credential-helper']), \
+                redirect_stdout(io.StringIO()):
+            docker_host.main()
+        host.upgrade_stale_credential_helper.assert_called_once_with(before)
+        client.assert_called_once_with(host.state, after)
+
+    def test_stale_helper_upgrade_uses_the_running_container_guard(self):
+        host = object.__new__(DockerHost)
+        helper = host.source_files()['boot-credential.py']
+        expected = hashlib.sha256(helper.read_bytes()).hexdigest()
+        current = {'files': {'boot-credential.py': expected, 'other.py': 'stale'}}
+        stale = {'files': {'boot-credential.py': 'stale', 'sandbox-image-gc.timer': 'present'}}
+        host.record = Mock(return_value=stale)
+        host.guest = Mock(return_value=Mock(stdout='a' * 12 + '\n'))
+        with patch.object(docker_host.Host, 'upgrade', return_value=current) as upgrade, \
+                redirect_stderr(io.StringIO()):
+            self.assertIs(host.upgrade_stale_credential_helper(current), current)
+            host.guest.assert_not_called()
+            with self.assertRaisesRegex(ValueError, '1 running container'):
+                host.upgrade_stale_credential_helper(stale)
+            upgrade.assert_not_called()
+            host.guest.return_value.stdout = ''
+            self.assertIs(host.upgrade_stale_credential_helper(stale), current)
+            upgrade.assert_called_once_with()
 
     def test_failed_setup_or_upgrade_does_not_print_a_completion_summary(self):
         for operation in ('setup', 'upgrade'):

@@ -88,14 +88,22 @@ class DockerContextTests(unittest.TestCase):
         function = source[source.index('setup_sandbox () {'):source.index('\nsetup_all () {')]
         script = self.directory / 'setup-fixture.sh'
         script.write_text(function + '\nexists() { return 0; }\n'
+                          'uname() { printf "%s\\n" "$PLATFORM"; }\n'
                           'python3() { printf "%s\\n" "$@"; }\n'
                           'systemctl() { printf "%s\\n" "$@"; }\nsetup_sandbox\n')
-        result = subprocess.run(['sh', str(script)], check=True, text=True, capture_output=True)
-        self.assertEqual([
+        common = [
             'tools/codex-sandbox/lima/docker_host.py', 'setup', '--default-context', 'lima',
-            '--stop-after-provisioning',
-            'tools/codex-sandbox/lima/install-autostart.py', 'sandbox-host-docker.service',
-        ], result.stdout.splitlines()[1:])
+            '--upgrade-stale-credential-helper',
+        ]
+        for platform, extra in (
+            ('Darwin', []),
+            ('Linux', ['--stop-after-provisioning', 'tools/codex-sandbox/lima/install-autostart.py',
+                       'sandbox-host-docker.service']),
+        ):
+            with self.subTest(platform=platform):
+                result = subprocess.run(['env', f'PLATFORM={platform}', 'sh', str(script)],
+                                        check=True, text=True, capture_output=True)
+                self.assertEqual(common + extra, result.stdout.splitlines()[1:])
 
 
 if __name__ == '__main__':

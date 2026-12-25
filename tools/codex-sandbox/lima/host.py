@@ -256,6 +256,10 @@ class Host:
         digest = hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()
         if record.get("config_digest", digest) != digest:
             raise ValueError("VM configuration changed after creation")
+        self.check_machine_configuration(record, config)
+        return machine
+
+    def check_machine_configuration(self, record, config):
         actual = [{key: mount.get(key, False) for key in ("location", "mountPoint", "writable")}
                   for mount in config.get("mounts", [])]
         if (config.get("env", {}).get("SANDBOX_GENERATION") != record["generation"] or
@@ -263,7 +267,6 @@ class Host:
                 config["ssh"].get("forwardAgent") or config["containerd"].get("system") or
                 bool(config["containerd"].get("user")) != self.containerd_user):
             raise ValueError("VM identity or security configuration differs from the setup record")
-        return machine
 
     def setup(self, instance, read=None, write=None):
         if not re.fullmatch(r"sandbox-host(?:-[a-z0-9-]+)?", instance):
