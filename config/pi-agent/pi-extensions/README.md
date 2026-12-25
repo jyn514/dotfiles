@@ -87,8 +87,10 @@ The footer adapts Pi's `custom-footer.ts` example. Its second line shows context
 percentage/capacity and cumulative price, with model and thinking level on the
 right. It omits `(auto)`, `(sub)`, and token/cache statistics. Context turns yellow
 above 70% and red above 90%; unknown usage shows `?`. The provider appears when
-multiple providers are available and space permits. Directory, branch, session
-title, and extension statuses remain visible. Run `/reload` to activate it.
+multiple providers are available and space permits. The first line shows the
+directory, branch, session title, and extension statuses. In narrow panes, the
+footer shortens the location and title first to leave room for statuses.
+Run `/reload` to activate it.
 
 Pi traces public OpenAI live-steering WebSockets by default and writes private logs to `~/.pi/agent/logs/transport-<pid>.jsonl`.
 Start `PI_TRANSPORT_DIAGNOSTICS=1 pi` on the host to also trace Codex Responses HTTP attempts and enable `/transport-probe`.

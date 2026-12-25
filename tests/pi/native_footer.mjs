@@ -89,9 +89,12 @@ test("native footer keeps location/statuses and simplifies stats with live sessi
   assert.deepEqual(errors, []);
   assert.ok(component, "the installed application loaded and enabled the footer");
   const lines = component.render(100).map(plain);
-  assert.equal(lines[0], "~/project (main) • footer title");
+  assert.equal(lines.length, 2);
+  assert.equal(lines[0], "~/project (main) • footer title │ first last status");
   assert.match(lines[1], /^24\.0%\/200k \$0\.127 +footer-model • high$/);
-  assert.equal(lines[2], "first last status");
+  assert.equal(plain(component.render(25)[0]), "~/... │ first last status");
+  assert.equal(plain(component.render(17)[0]), "first last status");
+  assert.equal(plain(component.render(12)[0]), "first las...");
   assert.equal(lines[1].includes("auto"), false);
   assert.equal(lines[1].includes("sub"), false);
   assert.equal(visibleWidth(component.render(100)[1]), 100);
@@ -102,7 +105,7 @@ test("native footer keeps location/statuses and simplifies stats with live sessi
   await session.setModel({ ...model, id: "replacement-model" });
   assert.match(plain(component.render(100)[1]), /replacement-model • high$/);
   manager.appendSessionInfo("renamed");
-  assert.equal(plain(component.render(100)[0]), "~/project (main) • renamed");
+  assert.equal(plain(component.render(100)[0]), "~/project (main) • renamed │ first last status");
   manager.appendMessage({ role: "toolResult", toolCallId: "later", toolName: "nested",
     content: [], isError: false, timestamp: Date.now(), usage: usage(0.01) });
   assert.match(plain(component.render(100)[1]), /\$0\.137/);
@@ -116,11 +119,19 @@ test("native footer keeps location/statuses and simplifies stats with live sessi
   assert.match(plain(component.render(100)[1]), /^\?\/200k \$0\.137/);
   context = undefined;
   assert.match(plain(component.render(100)[1]), /^\?\/200k/);
+  statuses.set("z", theme.fg("warning", "進行中"));
+  assert.ok(component.render(100)[0].includes(theme.fg("warning", "進行中")));
+  const checkWidths = () => {
+    for (const width of [1, 5, 12, 20, 40, 80]) {
+      const rows = component.render(width);
+      assert.equal(rows.length, 2, `width ${width}`);
+      assert.ok(rows.every((line) => visibleWidth(line) <= width), `width ${width}`);
+    }
+  };
+  checkWidths();
   statuses.clear();
-  assert.equal(component.render(100).length, 2);
-  for (const width of [1, 5, 12, 20, 40, 80]) {
-    assert.ok(component.render(width).every((line) => visibleWidth(line) <= width), `width ${width}`);
-  }
+  assert.equal(plain(component.render(100)[0]), "~/project (main) • renamed");
+  checkWidths();
   branchChange();
   assert.equal(renders, 1);
   component.dispose();

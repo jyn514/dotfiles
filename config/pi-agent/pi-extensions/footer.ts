@@ -62,14 +62,17 @@ export default function (pi: ExtensionAPI) {
           const title = ctx.sessionManager.getSessionName();
           if (title) pwd += ` • ${title}`;
           const ellipsis = theme.fg("dim", "...");
-          const lines = [truncateToWidth(theme.fg("dim", pwd), width, ellipsis), stats];
-          const statuses = footerData.getExtensionStatuses();
-          if (statuses.size) {
-            const text = [...statuses].sort(([a], [b]) => a.localeCompare(b))
-              .map(([, text]) => text.replace(/[\r\n\t]/g, " ").replace(/ +/g, " ").trim()).join(" ");
-            lines.push(truncateToWidth(text, width, ellipsis));
-          }
-          return lines;
+          const statuses = [...footerData.getExtensionStatuses()].sort(([a], [b]) => a.localeCompare(b))
+            .map(([, text]) => text.replace(/[\r\n\t]/g, " ").replace(/ +/g, " ").trim()).filter(Boolean).join(" ");
+          const location = theme.fg("dim", pwd);
+          if (!statuses) return [truncateToWidth(location, width, ellipsis), stats];
+
+          const separator = theme.fg("dim", " │ ");
+          const locationWidth = width - visibleWidth(separator) - visibleWidth(statuses);
+          const firstLine = locationWidth > visibleWidth(ellipsis)
+            ? truncateToWidth(location, locationWidth, ellipsis) + separator + statuses
+            : truncateToWidth(statuses, width, ellipsis);
+          return [firstLine, stats];
         },
       };
     });
