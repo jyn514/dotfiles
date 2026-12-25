@@ -887,19 +887,31 @@ def runtime_identity(runtime):
     record = runtime.record
     fields = ('instance', 'generation', 'namespace', 'vm_identity', 'network_digest')
     if runtime.provider == 'lima-docker':
-        fields += ('engine_id', 'network_id')
+        fields += ('engine_id',)
     return {"provider": runtime.provider, "state": str(runtime.host.state),
             **{key: record[key] for key in fields}}
 
 
-def recorded_runtime(identity, *, recovery=False):
+def session_runtime_owner(identity):
+    """Validate a saved owner and discard the legacy shared Docker network ID."""
+    if identity == {"provider": "container"}:
+        return identity
     fields = {"provider", "state", "instance", "generation", "namespace", "vm_identity", "network_digest"}
     if isinstance(identity, dict) and identity.get('provider') == 'lima-docker':
-        fields |= {'engine_id', 'network_id'}
+        fields.add('engine_id')
+        if 'network_id' in identity:
+            fields.add('network_id')
     if (not isinstance(identity, dict) or set(identity) != fields or
             identity.get("provider") not in ('lima', 'lima-docker') or
             not all(isinstance(value, str) and value for value in identity.values()) or
             not Path(identity["state"]).is_absolute()):
+        return None
+    return {key: value for key, value in identity.items() if key != 'network_id'}
+
+
+def recorded_runtime(identity, *, recovery=False):
+    identity = session_runtime_owner(identity)
+    if identity is None or identity['provider'] == 'container':
         raise RuntimeError("unsupported recorded runtime; retain session state for explicit recovery")
     if recovery and identity['provider'] == 'lima-docker':
         from docker_runtime import Docker

@@ -26,7 +26,7 @@ from host_tcp_bridge import FixedTcpBridge
 from relay_lifecycle import RelayResourcePlan
 from sandbox_runtime import (
     ContainerRuntime, VMRuntime, ResourceKind, ResourceOwnerAuthority,
-    remove_owned_resource, resource_presence, runtime_identity,
+    remove_owned_resource, resource_presence, runtime_identity, session_runtime_owner,
 )
 from trusted_services import (
     CleanupResult, LifecycleError, OwnedResource, ResourcePresence, ResourceRegistry, service_timing,
@@ -157,7 +157,7 @@ def parse_relay_recovery(runtime: ContainerRuntime, data: bytes) -> tuple[str, l
     value = json.loads(data)
     if (not isinstance(value, dict) or set(value) != {"version", "runtime", "owner", "resources"}
             or isinstance(value.get("version"), bool) or value.get("version") != 1
-            or value.get("runtime") != runtime_identity(runtime)
+            or session_runtime_owner(value.get("runtime")) != runtime_identity(runtime)
             or not isinstance(value.get("owner"), str)
             or not isinstance(value.get("resources"), list) or len(value["resources"]) > 4):
         raise GatewayError("invalid gateway recovery record")

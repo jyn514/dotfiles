@@ -616,6 +616,21 @@ class TransportTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "owner changed"):
                     runtime.recorded_runtime({**identity, key: "replacement"})
 
+    def test_docker_session_recovery_does_not_depend_on_the_shared_network_id(self):
+        backend = Mock(provider='lima-docker')
+        backend.host.state = Path('/owned/state')
+        backend.record = dict(instance='owned', namespace='default', generation='generation',
+                              vm_identity='vm', network_digest='policy', engine_id='engine',
+                              network_id='replacement-network')
+        identity = runtime.runtime_identity(backend)
+        self.assertNotIn('network_id', identity)
+        legacy = {**identity, 'network_id': 'original-network'}
+        with patch('docker_runtime.Docker', return_value=backend):
+            self.assertIs(backend, runtime.recorded_runtime(legacy, recovery=True))
+            for key in ('engine_id', 'vm_identity', 'network_digest'):
+                with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'owner changed'):
+                    runtime.recorded_runtime({**legacy, key: 'replacement'}, recovery=True)
+
     def test_missing_runtime_identity_is_rejected(self):
         with patch.object(runtime, "Lima") as lima_factory:
             with self.assertRaisesRegex(ValueError, "no recorded runtime"):

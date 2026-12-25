@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sandbox_runtime import (
     ResourceKind, ResourceOwnerAuthority, VMRuntime, ContainerRuntime, image_runtime,
     remove_owned_resource, remove_stopped_sandbox_holders, resource_exists,
-    resource_presence, runtime_identity,
+    resource_presence, runtime_identity, session_runtime_owner,
     single_json, state_runtime,
 )
 from trusted_services import (
@@ -808,7 +808,7 @@ def publish_session(repo: Path, container_repo: str, state: dict[str, Any],
     runtime = runtime_directory(repo)
     manifest = load_accepted_manifest(data=manifest)
     owner = runtime_identity(OUTER_RUNTIME)
-    if state.get("runtime") != owner:
+    if session_runtime_owner(state.get("runtime")) != owner:
         raise ConfigError("cannot publish shared state owned by another runtime")
     state["runtime"] = owner
     launch = state.get("accepted")
@@ -903,15 +903,7 @@ _TOKEN_RE = re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\Z")
 
 
 def _valid_runtime_owner(value: Any) -> bool:
-    if value == {"provider": "container"}:
-        return True
-    if not isinstance(value, dict) or value.get("provider") not in {"lima", "lima-docker"}:
-        return False
-    fields = {"provider", "state", "instance", "generation", "namespace", "vm_identity", "network_digest"}
-    if value.get("provider") == "lima-docker":
-        fields |= {"engine_id", "network_id"}
-    return (set(value) == fields and all(isinstance(item, str) and item for item in value.values())
-            and Path(value["state"]).is_absolute())
+    return session_runtime_owner(value) is not None
 
 
 def _parse_service_record(role: str, value: Any, *, recovery_mode: bool = False) -> dict[str, Any]:
@@ -1030,7 +1022,7 @@ def cached_session_state(
     if metadata.get("container_repository") != str(container_repository(args.container_repo)):
         return None
     state = session_state(metadata)
-    if state.get("runtime") != runtime_identity(OUTER_RUNTIME):
+    if session_runtime_owner(state.get("runtime")) != runtime_identity(OUTER_RUNTIME):
         return None
     cached_manifest = metadata.get("manifest")
     if not isinstance(state, dict) or not isinstance(state.get("proxies"), list):
@@ -1150,7 +1142,7 @@ def accepted_session(args: SessionRequest, repo: Path, metadata: Any, *,
     if metadata.get("container_repository") != str(container_repository(args.container_repo)):
         raise ConfigError("active session uses another container repository")
     state = session_state(metadata)
-    if state.get("runtime") != runtime_identity(OUTER_RUNTIME):
+    if session_runtime_owner(state.get("runtime")) != runtime_identity(OUTER_RUNTIME):
         raise ConfigError("active session uses another runtime provider")
     accepted = metadata.get("accepted")
     if not isinstance(accepted, dict) or set(accepted) != {
@@ -1352,7 +1344,7 @@ def attach_session(args: SessionRequest, manifest: dict[str, Any],
                        all(old_owner.get(key) == current_owner.get(key)
                            for key in ("state", "instance", "namespace")) and
                        all(old_owner.get(key) != current_owner.get(key)
-                           for key in ("generation", "vm_identity", "engine_id", "network_id")))
+                           for key in ("generation", "vm_identity", "engine_id")))
         if replaced_vm:
             # The old resources cannot exist in this new VM. Retain their
             # recovery authority without applying it to the replacement.
