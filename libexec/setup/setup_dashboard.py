@@ -374,7 +374,7 @@ def configure(core, home, bind_host=None):
     publish_symlink(link, current)
 
 
-def setup(checkout=None, install_only=False):
+def setup(checkout=None, install_only=False, *, restart=False):
     # Resolve configured tools even before the caller activates a new shell.
     directories = [str(Path(command('mise', 'which', tool)).parent) for tool in ('node', 'pnpm')]
     os.environ['PATH'] = os.pathsep.join([*directories, os.environ['PATH']])
@@ -384,17 +384,30 @@ def setup(checkout=None, install_only=False):
         activate(core, home)
     else:
         configure(core, home)
-    print(f'Dashboard source: {core}')
-    print('Stop Dashboard, start it again, and reload Pi to use the selected build.')
+    print(f'Dashboard source: {core}', flush=True)
+    if restart:
+        launcher = str(ROOT / 'bin/pi-dashboard')
+        # The native restart command keeps the daemon's previous build and Node.
+        try:
+            run([launcher, 'stop'])
+            run([launcher, 'start', '--no-tunnel'])
+        except (OSError, subprocess.SubprocessError) as error:
+            raise RuntimeError(f'The new build is selected, but the Dashboard restart did not complete: {error}. '
+                               'Check pi-dashboard status before retrying.') from error
+        print('Reload Pi to use the selected bridge.')
+    else:
+        print('Stop Dashboard, start it again, and reload Pi to use the selected build.')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--checkout', type=Path, help='copy current checkout files, then apply the normal patches')
-    parser.add_argument('--install-only', action='store_true', help='build and select without configuring policy or enabling the bridge')
+    activation = parser.add_mutually_exclusive_group()
+    activation.add_argument('--install-only', action='store_true', help='build and select without configuring policy or enabling the bridge')
+    activation.add_argument('--restart', action='store_true', help='after configuring, stop Dashboard and start the selected build without a tunnel')
     arguments = parser.parse_args()
     try:
-        setup(arguments.checkout, arguments.install_only)
+        setup(arguments.checkout, arguments.install_only, restart=arguments.restart)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         detail = error.stderr or error.stdout if isinstance(error, subprocess.CalledProcessError) else ''
         print(f'Dashboard setup failed: {error}\n{detail}'.rstrip(), file=sys.stderr)

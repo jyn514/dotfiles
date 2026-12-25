@@ -373,6 +373,62 @@ class DashboardPolicyTests(DashboardFixture, unittest.TestCase):
         self.assertIn(str(second), json.loads(result.stdout)['root'])
         self.assertTrue(self.core.exists(), 'retain the old build for already-running processes')
 
+    def test_restart_runs_after_activation_and_stops_on_failure(self):
+        from contextlib import redirect_stderr
+        from io import StringIO
+        current = self.home / '.local/share/pi-dashboard/current'
+        replacement = self.build()
+        native_command = dashboard.command
+
+        def command(*args):
+            if args[:2] == ('mise', 'which'):
+                return '/unused/bin/' + args[2]
+            return native_command(*args)
+
+        stop = ['stop']
+        start = ['start', '--no-tunnel']
+        cases = [([], None, []), (['--restart'], None, [stop, start]),
+                 (['--restart'], 'configure', []), (['--restart'], 'stop', [stop]),
+                 (['--restart'], 'start', [stop, start])]
+        for flags, failure, expected in cases:
+            with self.subTest(flags=flags, failure=failure):
+                self.configure()
+                invocations = []
+                diagnostics = StringIO()
+
+                def run_daemon(argv):
+                    self.assertEqual(ROOT / 'bin/pi-dashboard', Path(argv[0]))
+                    self.assertEqual(replacement, current.resolve())
+                    invocations.append(argv[1:])
+                    if argv[1] == failure:
+                        raise subprocess.CalledProcessError(7, argv)
+
+                with patch.object(dashboard, 'build_source', return_value=replacement), \
+                        patch.object(dashboard, 'run', side_effect=run_daemon), \
+                        patch.object(dashboard, 'command', side_effect=command), \
+                        patch.object(dashboard, 'tailscale_address', side_effect=(
+                            RuntimeError('not connected') if failure == 'configure' else None),
+                            return_value='100.101.102.103'), \
+                        patch.dict(os.environ, {'HOME': str(self.home)}), \
+                        patch.object(sys, 'argv', ['setup_dashboard.py', *flags]), redirect_stderr(diagnostics):
+                    self.assertEqual(int(failure is not None), dashboard.main(), diagnostics.getvalue())
+                self.assertEqual(expected, invocations)
+                self.assertEqual(self.core if failure == 'configure' else replacement, current.resolve())
+                if failure in ('stop', 'start'):
+                    self.assertIn('The new build is selected', diagnostics.getvalue())
+
+    def test_install_only_rejects_restart_before_setup(self):
+        from contextlib import redirect_stderr
+        from io import StringIO
+        diagnostics = StringIO()
+        with patch.object(dashboard, 'setup') as setup, \
+                patch.object(sys, 'argv', ['setup_dashboard.py', '--install-only', '--restart']), \
+                redirect_stderr(diagnostics), self.assertRaises(SystemExit) as failure:
+            dashboard.main()
+        self.assertEqual(2, failure.exception.code)
+        self.assertIn('not allowed with argument', diagnostics.getvalue())
+        setup.assert_not_called()
+
     def test_changed_or_added_runtime_files_fail_integrity_without_repointing_active_build(self):
         self.configure()
         current = self.home / '.local/share/pi-dashboard/current'

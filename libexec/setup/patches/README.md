@@ -116,8 +116,9 @@ That command copies current tracked files and non-ignored untracked files withou
 A later `./setup dashboard` uses the configured upstream pin again.
 
 Setup builds under `~/.local/share/pi-dashboard/builds/build-*/source` and activates `~/.local/share/pi-dashboard/current`.
-It does not restart the daemon or reload Pi.
-After switching builds, run `pi-dashboard stop` followed by `pi-dashboard start --no-tunnel`.
+Use `./setup dashboard --restart` to stop and start the daemon after a successful install.
+If you omit `--restart`, run `pi-dashboard stop` followed by `pi-dashboard start --no-tunnel` after switching builds.
+Setup does not reload Pi.
 The native `restart` command reuses the running daemon's build and Node executable, so it does not activate the new build.
 For code-only updates, `/reload` affected Pi sessions; after a Node upgrade, start fresh Pi processes instead.
 Reload browser pages to load the updated UI.

@@ -152,6 +152,22 @@ class MisePythonScopeTests(unittest.TestCase):
         result = self.run_mise("run", "pi-install")
         self.assertEqual(7, result.returncode, result.stdout + result.stderr)
 
+    def test_dashboard_install_runs_checkout_setup_from_another_directory(self) -> None:
+        setup = self.checkout / "setup"
+        setup.write_text(
+            "#!/usr/bin/env python3\nimport json, os, sys\n"
+            "print(json.dumps([os.getcwd(), *sys.argv[1:]]))\n"
+            "raise SystemExit(7 if '--fail-test' in sys.argv else 0)\n"
+        )
+        setup.chmod(0o755)
+        for arguments in ([], ["--restart", "--checkout", "review 'with spaces'"]):
+            with self.subTest(arguments=arguments):
+                result = self.run_mise("run", "dashboard-install", *(["--", *arguments] if arguments else []))
+                self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                self.assertEqual([str(self.checkout), "dashboard", *arguments], json.loads(result.stdout))
+        result = self.run_mise("run", "dashboard-install", "--", "--fail-test")
+        self.assertEqual(7, result.returncode, result.stdout + result.stderr)
+
     def test_changing_bootstrap_version_updates_both_tasks_without_consumer_edits(self) -> None:
         original = tomllib.loads(self.config.read_text())["vars"]["bootstrap_python"]
         self.config.write_text(self.config.read_text().replace(

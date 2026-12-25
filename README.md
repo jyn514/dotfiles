@@ -48,7 +48,7 @@ Run `agentsview serve` when you want to use it; on a fresh install it can index 
 ### Pi Dashboard
 
 Pi Dashboard is opt-in: package setup and `./setup services` leave it alone.
-Run `./setup dashboard` to build and configure it.
+Run `mise run dashboard-install` with the dotfiles mise config installed, or `./setup dashboard` from the checkout, to build and configure it.
 See [browser and phone access](config/pi-agent/README.md#browser-and-phone-access) for prerequisites, pairing, and operation.
 
 ### Python environments

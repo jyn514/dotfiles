@@ -242,15 +242,17 @@ See [Asynchronous questions](pi-extensions/README.md#asynchronous-questions-ask_
 
 ### Update and removal
 
-For an update, review the source pin and ordered patches in `config/pi-dashboard-source.json`, then run `./setup dashboard`.
+For an update, review the source pin and ordered patches in `config/pi-dashboard-source.json`.
+With the dotfiles mise config installed, run `mise run dashboard-install` from any directory; it runs the same installer as `./setup dashboard` from the checkout.
+To build without configuring policy or enabling a new bridge, run `mise run dashboard-install -- --install-only`.
 For a local trial, run `./setup dashboard --checkout PATH`: it copies current tracked files and non-ignored untracked files, applies the same patches, and builds the copy without fetching, rebasing, patching, installing, or building in the supplied checkout.
 Deleted files are omitted, and input symlinks are copied as owned files.
 There is no persistent override; the next `./setup dashboard` returns to the upstream pin.
 The active build is `~/.local/share/pi-dashboard/current`; builds live under `~/.local/share/pi-dashboard/builds/build-*/source`.
 Old builds remain available to running processes; remove them manually only after those processes stop.
 Do not use `pi update --extensions` to update this machine-local bridge.
-Setup neither restarts Dashboard nor reloads live Pi processes.
-After switching builds, stop and start Dashboard to load the active build and Node runtime:
+Run `mise run dashboard-install -- --restart` (or `./setup dashboard --restart`) to stop and start the Dashboard daemon after setup succeeds.
+Without `--restart`, setup leaves the running daemon alone; stop and start it separately to load the selected build and Node runtime:
 
 ```sh
 pi-dashboard stop
@@ -258,8 +260,9 @@ pi-dashboard start --no-tunnel
 ```
 
 Do not use `pi-dashboard restart` for a source switch: the running daemon restarts its existing build and Node executable.
-For a code-only update, `/reload` affected Pi sessions to load the new bridge code.
-After a Node upgrade, start a fresh Pi process instead: `/reload` cannot change the runtime of an existing process.
+The installer never reloads Pi.
+For a code-only Dashboard update, `/reload` affected Pi panes to load the new host bridge; the sandbox worker can stay running.
+If the new bridge needs a newer Node than the running Pi uses, start a fresh Pi process instead: `/reload` cannot change its runtime.
 Reload browser pages to load the updated UI.
 
 To remove the integration, first set native `autoStart` to `false` in `~/.pi/dashboard/config.json` and stop Dashboard.
