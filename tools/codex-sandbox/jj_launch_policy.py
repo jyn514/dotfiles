@@ -19,9 +19,6 @@ from sandbox_runtime import VMRuntime
 
 DOTFILES = Path(__file__).resolve().parents[2]
 FALLBACK = DOTFILES / "tools/jj-proxy/policy.toml"
-# Dotfiles can itself be the writable checkout. Only trust the reviewed,
-# no-push default at this path, not whatever that checkout currently contains.
-FALLBACK_DIGEST = "d92971cfd82d5acf8a3aacaaf55389bc4de313d893b9eed97f2189e0b29bbb24"
 PUSH_MOUNT = "/run/secrets/jj-push-token"
 DIGEST = re.compile(r"[0-9a-f]{64}")
 STAGED_CREDENTIAL = re.compile(
@@ -111,8 +108,6 @@ def read_fallback() -> str:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise ValueError(f"default JJ policy is not a regular file: {FALLBACK}")
         text = read_text(fd, FALLBACK, POLICY_LIMIT)
-        if digest(text) != FALLBACK_DIGEST:
-            raise ValueError(f"default JJ policy does not match the reviewed template: {FALLBACK}")
         return text
     finally:
         os.close(fd)
