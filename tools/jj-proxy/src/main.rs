@@ -526,12 +526,21 @@ fn execute_with_runtime(
             };
         }
     }
-    let inspect = authority.is_none();
+    let linked_authority = authority.filter(|entry| Path::new(&entry.root) != workspace);
+    let access = match authority {
+        None => policy::Access::Inspect,
+        Some(_) if linked_authority.is_some()
+            && runtime.work.is_some_and(|root| workspace != root && workspace.starts_with(root)) =>
+        {
+            policy::Access::LinkedWorkspace
+        }
+        Some(_) => policy::Access::Mutate,
+    };
     let mut inspection_prepared = false;
     let prepare_inspection = || prepare_inspection_config_deadline(&workspace, runtime.jj,
         runtime.config, runtime.config_home, deadline).wrap_err("cannot prepare inspection repository config");
     let decision = if request.agent_split.is_none() {
-        let validation = command_policy.validate_with_help(&argv, inspect, |path| {
+        let validation = command_policy.validate_with_help(&argv, access, |path| {
             prepare_inspection()?;
             inspection_prepared = true;
             // Ask JJ whether these are subcommands, without running them.
@@ -560,9 +569,9 @@ fn execute_with_runtime(
     } else { None };
     // A selector can only reduce authority. Use the same read-only child and
     // skip mutation locks and hooks even when the repository permits writes.
-    let inspect = inspect || decision.as_ref().is_some_and(|decision| decision.read_only);
+    let inspect = authority.is_none() || decision.as_ref().is_some_and(|decision| decision.read_only);
     let authority = authority.filter(|_| !inspect);
-    let linked_root = if let Some(authority) = authority.filter(|entry| Path::new(&entry.root) != workspace) {
+    let linked_root = if let Some(authority) = linked_authority.filter(|_| !inspect) {
         let fd = match open_path(workspace.to_str().unwrap()) {
             Ok(fd) => fd, Err(error) => return failure(error.to_string()),
         };
@@ -1425,6 +1434,91 @@ mod tests {
         let independent = work.join("volume/independent");
         native(&jj, &root, &["git", "init", independent.to_str().unwrap()]);
         assert_eq!(2, run(&independent, &["commit", "-m", "Denied"]).exit);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn sparse_patterns_can_change_only_in_work_volume_linked_workspaces() {
+        let Some(jj) = real_jj() else { eprintln!("SKIP sparse workspace sequence: no real JJ"); return; };
+        let root = env::temp_dir().join(format!("jj-proxy-sparse-workspace-{}", std::process::id()));
+        fs::create_dir_all(root.join("src")).unwrap();
+        fs::create_dir_all(root.join("work/volume")).unwrap();
+        let root = fs::canonicalize(root).unwrap();
+        let src = root.join("src");
+        let work = root.join("work");
+        let main = src.join("project");
+        let linked = work.join("volume/linked");
+        let host_linked = src.join("host-linked");
+        let main_path = main.to_str().unwrap();
+        let linked_path = linked.to_str().unwrap();
+        let host_linked_path = host_linked.to_str().unwrap();
+        native(&jj, &root, &["git", "init", "--no-colocate", main_path]);
+        for name in ["included", "excluded"] {
+            fs::write(main.join(name), name).unwrap();
+        }
+        native(&jj, &root, &["-R", main_path, "new"]);
+        native(&jj, &root, &["-R", main_path, "workspace", "add", "--no-colocate", host_linked_path]);
+        let workspaces = [test_authority(&src, "project")];
+        fs::write(&workspaces[0].lock, "").unwrap();
+        let source = File::open(&src).unwrap();
+        let config = root.join("trusted.toml");
+        fs::write(&config, include_str!("../jj.toml")).unwrap();
+        let config_home = root.join("config");
+        fs::create_dir_all(&config_home).unwrap();
+        let runtime = Runtime { source: &src, work: Some(&work), mounts: &[], jj: &jj, config: &config,
+            config_home: &config_home, push: None, after_author_update: None };
+        let policy = policy::Policy::parse(include_str!("../policy.toml")).unwrap();
+        let run = |cwd: &str, mode, args: &[&str]| {
+            let request = Request { version: PROTOCOL_VERSION, mode, cwd: cwd.into(),
+                argv: args.iter().map(|arg| (*arg).into()).collect(), agent_split: None, user: None, email: None };
+            execute_with_runtime(&request, &policy, source.as_raw_fd(), &workspaces,
+                root.to_str().unwrap(), &runtime, Instant::now() + Duration::from_secs(10), None)
+        };
+
+        let before = run(main_path, RequestMode::Inspect, &["sparse", "list"]);
+        assert_eq!(0, before.exit, "{}", before.stderr);
+        let created = run(main_path, RequestMode::Mutate, &[
+            "workspace", "add", "--no-colocate", "--sparse-patterns", "empty", linked_path,
+        ]);
+        assert_eq!(0, created.exit, "{}", created.stderr);
+        assert!(!linked.join("included").exists());
+        assert!(!linked.join("excluded").exists());
+
+        for (cwd, mode, args) in [
+            (main_path, RequestMode::Mutate, vec!["sparse", "set", "--clear"]),
+            (linked_path, RequestMode::Mutate, vec!["-R", main_path, "sparse", "set", "--clear"]),
+            (linked_path, RequestMode::Mutate, vec!["-R", main_path, "sparse", "reset"]),
+            (host_linked_path, RequestMode::Mutate, vec!["sparse", "set", "--clear"]),
+            (linked_path, RequestMode::Inspect, vec!["sparse", "set", "--add", "excluded"]),
+            (linked_path, RequestMode::Mutate, vec!["--at-op=@", "sparse", "set", "--add", "excluded"]),
+        ] {
+            let denied = run(cwd, mode, &args);
+            assert_eq!(2, denied.exit, "{args:?}: {}", denied.stderr);
+            assert!(denied.stderr.contains("command is not allowed"), "{args:?}: {}", denied.stderr);
+        }
+
+        let added = run(linked_path, RequestMode::Mutate, &["sparse", "set", "--add", "included"]);
+        assert_eq!(0, added.exit, "{}", added.stderr);
+        assert_eq!("included", fs::read_to_string(linked.join("included")).unwrap());
+        assert!(!linked.join("excluded").exists());
+        let reselected = run(main_path, RequestMode::Mutate, &[
+            "-R", linked_path, "sparse", "set", "--clear", "--add", "excluded",
+        ]);
+        assert_eq!(0, reselected.exit, "{}", reselected.stderr);
+        assert!(!linked.join("included").exists());
+        assert_eq!("excluded", fs::read_to_string(linked.join("excluded")).unwrap());
+        let listed = run(linked_path, RequestMode::Inspect, &["sparse", "list"]);
+        assert_eq!(0, listed.exit, "{}", listed.stderr);
+        assert_eq!("excluded", listed.stdout.trim());
+        let reset = run(linked_path, RequestMode::Mutate, &["sparse", "reset"]);
+        assert_eq!(0, reset.exit, "{}", reset.stderr);
+        assert_eq!("included", fs::read_to_string(linked.join("included")).unwrap());
+        assert_eq!("excluded", fs::read_to_string(linked.join("excluded")).unwrap());
+        assert!(main.join("included").is_file() && main.join("excluded").is_file());
+        assert!(host_linked.join("included").is_file() && host_linked.join("excluded").is_file());
+        let after = run(main_path, RequestMode::Inspect, &["sparse", "list"]);
+        assert_eq!(0, after.exit, "{}", after.stderr);
+        assert_eq!(before.stdout, after.stdout);
         fs::remove_dir_all(root).unwrap();
     }
 

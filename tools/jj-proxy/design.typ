@@ -422,6 +422,9 @@ The launcher reads the host-owned command policy at startup and supplies its sna
 The server validates the policy before opening the readiness socket, then passes it to request validation.
 Request data cannot replace the snapshot. `inspect` grants
 inspection permissions; mutation mode inherits them and adds `mutate` rules.
+The optional `linked-workspace` section adds rules only for mutation of an admitted linked workspace in the sandbox work volume.
+Its rules use the same syntax, and the default policy grants `sparse set` and `sparse reset` there while `sparse list` remains an inspection command.
+Existing custom policies without the section gain no additional commands.
 A command value of `true` or an empty table permits its prefix; an optional,
 nonempty `subcmds` list in a table limits it to those prefixes. A value of `false`
 is rejected; omit a command to deny it.
@@ -430,7 +433,10 @@ Each `subcmds` entry must be one nonempty token and appends to the key's prefix.
 For example, `"git remote" = { subcmds = ["list"] }` permits only the `git remote list` prefix.
 `updates_author` defaults to false and applies to every path in its rule.
 A mutation rule takes precedence over an inherited inspection rule.
-Within each section, the longest matching prefix selects the rule's metadata.
+For an eligible linked workspace, the longest matching prefix across `mutate` and `linked-workspace` selects the mutation rule's metadata; `mutate` wins equal-length ties.
+Otherwise only `mutate` applies.
+Eligibility follows the resolved target, including `-R` or `--repository`, not invocation cwd.
+Host startup checkouts, explicit inspection, and operation-selected requests never receive the additional permissions.
 The evaluator in `src/policy.rs` returns the unchanged arguments,
 read-only classification, and author-update hook; execution consumes this
 decision rather than repeating command-name checks.
@@ -572,6 +578,9 @@ Existing accepted sessions without workspace authority reject new joins without 
   Existing and newly created linked children can snapshot disk edits and commit them through the backing repository's lock.
   Independent nested repositories and siblings remain inspection-only.
   Explicit inspection of an authorized workspace remains read-only.
+- Default policy permits `sparse set` and `sparse reset` only for admitted linked workspaces in the sandbox work volume.
+  `sparse list` remains available for inspection.
+  Target selection, including `-R`, determines whether linked-workspace permissions apply; startup roots and operation-selected requests do not receive them.
 - Linked mutation children cannot obtain writes to another protected store by replacing the workspace root, `.jj`, or `.jj/repo` with a symlink or pointer.
   Scopes containing nested mount aliases or another protected repository's metadata fail before execution.
 - Old accepted sessions cannot acquire new workspace authority from worker mounts or `/reload`.

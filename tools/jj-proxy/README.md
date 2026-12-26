@@ -143,8 +143,10 @@ Without a remote option, Jujutsu uses its normal defaults, including the reposit
 Remote add/set-url operations and request-supplied configuration overrides remain blocked.
 Push is disabled unless the active checkout has a host-approved rule.
 
-Common history, bookmark, file, and workspace operations are also allowed.
+Mutation mode permits common history operations, including `undo`, `redo`, and `revert`, as well as bookmark, file, and workspace operations.
 Inspection also permits `evolog`, `bookmark list`, `tag list`, `op diff`, `sparse list`, `root`, `version`, and `workspace root`.
+The default policy permits `jj sparse set` and `jj sparse reset` only when mutating an admitted linked workspace in the sandbox work volume.
+Use `set` to change which files are checked out and `reset` to restore a full checkout.
 Both `jj version` and `jj --version` are allowed through the proxy.
 Configuration diagnostics permit `config get`, `config list`, and `config path`.
 For `op diff`, use `--from` and `--to`; the policy blocks `--operation`.
@@ -261,6 +263,9 @@ Requests cannot change either the policy or the grant.
 ### Policy format
 
 `[inspect]` allows inspection commands. Mutation mode also allows every inspection rule; `[mutate]` adds mutation-only permissions.
+The optional `[linked-workspace]` section adds mutation permissions only when the resolved target is an admitted linked workspace in the sandbox work volume.
+It uses the same rule syntax; the default policy includes `sparse = { subcmds = ["set", "reset"] }` there.
+A custom policy without this section gains no additional commands.
 
 ```toml
 [inspect]
@@ -288,7 +293,11 @@ The proxy asks JJ to check the subcommands, then passes the original flag throug
 This help exception accepts no operands or extra options other than the separately checked repository selector.
 
 `updates_author` defaults to `false` and applies to every path in the rule.
-Mutation entries take precedence over inherited inspection entries; within each section, the longest matching prefix selects the rule's metadata.
+Mutation entries take precedence over inherited inspection entries.
+For an eligible linked workspace, the longest matching prefix across `[mutate]` and `[linked-workspace]` selects the mutation rule's metadata; `[mutate]` wins equal-length ties.
+Otherwise only `[mutate]` applies.
+Eligibility follows the resolved target, including `-R` or `--repository`, not the invocation directory.
+The extra section never applies to host startup checkouts, explicit inspection, or operation-selected requests.
 Unknown fields are rejected; there are no `prefix`, `kind`, or `approved_remote` fields.
 
 `[global]` defines `forbidden_options` and `forbidden_prefixes` lists.

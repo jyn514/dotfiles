@@ -37,12 +37,14 @@ split = { updates_author = true }
 squash = true
 rebase = true
 restore = true
+revert = true
 abandon = true
 duplicate = true
 edit = true
 next = true
 prev = true
 undo = true
+redo = true
 file = true
 workspace = true
 tag = { subcmds = ["set", "track", "untrack"] }
@@ -51,3 +53,7 @@ bookmark = { subcmds = [
   "rename", "set", "track", "untrack",
 ] }
 git = { subcmds = ["fetch"] }
+
+# Linked-workspace access also permits mutation and inspection rules.
+[linked-workspace]
+sparse = { subcmds = ["set", "reset"] }

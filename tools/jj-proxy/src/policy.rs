@@ -3,6 +3,14 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::Path;
 
+/// The permissions granted for the selected repository target.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Access {
+    Inspect,
+    Mutate,
+    LinkedWorkspace,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Decision {
     pub read_only: bool,
@@ -16,6 +24,8 @@ struct PolicyFile {
     global: GlobalPolicy,
     inspect: BTreeMap<String, RuleSpec>,
     mutate: BTreeMap<String, RuleSpec>,
+    #[serde(default, rename = "linked-workspace")]
+    linked_workspace: BTreeMap<String, RuleSpec>,
     // This table cannot authorize push. Only the separate launcher grant
     // can enable the restricted push path.
     #[serde(default, rename = "when")]
@@ -53,6 +63,7 @@ pub struct Policy {
     global: GlobalPolicy,
     inspect: Vec<CommandRule>,
     mutate: Vec<CommandRule>,
+    linked_workspace: Vec<CommandRule>,
 }
 
 fn command_token(value: &str) -> Result<()> {
@@ -99,14 +110,14 @@ impl Policy {
     }
 
     pub fn validate_inspect(&self, argv: &[String]) -> Result<Decision> {
-        self.validate_with_help(argv, true, |_| Ok(false))
+        self.validate_with_help(argv, Access::Inspect, |_| Ok(false))
     }
 
     pub fn validate(&self, argv: &[String]) -> Result<Decision> {
-        self.validate_with_help(argv, false, |_| Ok(false))
+        self.validate_with_help(argv, Access::Mutate, |_| Ok(false))
     }
 
-    pub fn validate_with_help(&self, argv: &[String], inspect: bool,
+    pub fn validate_with_help(&self, argv: &[String], access: Access,
         check_help_path: impl FnOnce(&[String]) -> Result<bool>,
     ) -> Result<Decision> {
         validate_shape(argv)?;
@@ -118,7 +129,7 @@ impl Policy {
                 return Ok(Decision { read_only: true, updates_author: false, argv: argv.to_vec() });
             }
         }
-        evaluate_command(self, argv, inspect)
+        evaluate_command(self, argv, access)
     }
 
     pub fn parse(text: &str) -> Result<Self> {
@@ -127,14 +138,25 @@ impl Policy {
             global: file.global,
             inspect: expand_rules(file.inspect)?,
             mutate: expand_rules(file.mutate)?,
+            linked_workspace: expand_rules(file.linked_workspace)?,
         })
     }
 
-    fn rule_for(&self, argv: &[String], inspect: bool) -> Result<&CommandRule> {
-        // Mutation entries take precedence; inspection permissions are inherited.
-        let mutation_rule = self.mutate.iter()
-            .filter(|rule| !inspect && argv.starts_with(&rule.path))
+    fn rule_for(&self, argv: &[String], access: Access) -> Result<&CommandRule> {
+        // Mutation entries take precedence over inspection permissions. Among
+        // mutation tables, the longest prefix wins; ordinary mutation wins a
+        // tie to preserve its existing author-hook behavior.
+        let ordinary = self.mutate.iter()
+            .filter(|rule| access != Access::Inspect && argv.starts_with(&rule.path))
             .max_by_key(|rule| rule.path.len());
+        let linked = self.linked_workspace.iter()
+            .filter(|rule| access == Access::LinkedWorkspace && argv.starts_with(&rule.path))
+            .max_by_key(|rule| rule.path.len());
+        let mutation_rule = match (ordinary, linked) {
+            (Some(ordinary), Some(linked)) if linked.path.len() > ordinary.path.len() => Some(linked),
+            (Some(ordinary), _) => Some(ordinary),
+            (None, linked) => linked,
+        };
         mutation_rule.or_else(|| self.inspect.iter()
             .filter(|rule| argv.starts_with(&rule.path))
             .max_by_key(|rule| rule.path.len()))
@@ -221,20 +243,20 @@ fn help_path(argv: &[String]) -> Option<&[String]> {
 
 #[cfg(test)]
 fn evaluate(policy: &Policy, argv: &[String], inspect: bool) -> Result<Decision> {
-    policy.validate_with_help(argv, inspect, |_| Ok(false))
+    policy.validate_with_help(argv, if inspect { Access::Inspect } else { Access::Mutate }, |_| Ok(false))
 }
 
-fn evaluate_command(policy: &Policy, argv: &[String], inspect: bool) -> Result<Decision> {
+fn evaluate_command(policy: &Policy, argv: &[String], access: Access) -> Result<Decision> {
     let (command, operation_selected) = operation_command(argv)?;
     if matches!(command.as_slice(), [git, subcmd, ..] if git == "git" && (subcmd == "push" || subcmd.starts_with('-'))) {
         // A broad `git` rule must not let global options between `git` and
         // `push` route an unchecked push through the generic executor.
         bail!("git push requires the proxy's restricted push path; name Git subcommands before options");
     }
-    let inspect = inspect || operation_selected;
-    let rule = policy.rule_for(&command, inspect)?;
+    let access = if operation_selected { Access::Inspect } else { access };
+    let rule = policy.rule_for(&command, access)?;
     Ok(Decision {
-        read_only: inspect,
+        read_only: access == Access::Inspect,
         updates_author: rule.updates_author,
         argv: argv.to_vec(),
     })
@@ -262,6 +284,90 @@ mod tests {
         validate(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>()).is_ok()
     }
     const COMPACT_POLICY: &str = include_str!("../tests/fixtures/compact-policy.toml");
+
+    #[test]
+    fn linked_workspace_adds_permissions_without_changing_inspection() {
+        let policy = checked_in_policy().unwrap();
+        let decide = |args: &[&str], access| policy.validate_with_help(
+            &args.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>(), access, |_| Ok(false),
+        );
+        for access in [Access::Inspect, Access::Mutate, Access::LinkedWorkspace] {
+            let list = decide(&["sparse", "list"], access).unwrap();
+            assert_eq!(list.read_only, access == Access::Inspect);
+            assert!(!list.updates_author);
+            for args in [&["sparse", "set", "--add", "src"][..], &["sparse", "reset"]] {
+                let decision = decide(args, access);
+                if access == Access::LinkedWorkspace {
+                    let decision = decision.unwrap();
+                    assert!(!decision.read_only);
+                    assert!(!decision.updates_author);
+                    assert_eq!(decision.argv, args);
+                } else {
+                    assert!(decision.is_err(), "allowed {args:?} for {access:?}");
+                }
+            }
+            assert!(decide(&["sparse", "edit"], access).is_err());
+            assert!(decide(&["sparse", "set", "--at-op=@-", "--add", "src"], access).is_err());
+            assert!(decide(&["sparse", "reset", "--at-op=@-"], access).is_err());
+            assert!(decide(&["sparse", "set", "--config=x"], access).is_err());
+        }
+        assert!(decide(&["commit"], Access::LinkedWorkspace).unwrap().updates_author);
+        let historical = decide(&["sparse", "list", "--at-op=@-"], Access::LinkedWorkspace).unwrap();
+        assert!(historical.read_only);
+        let help = policy.validate_with_help(&["sparse".into(), "set".into(), "--help".into()],
+            Access::LinkedWorkspace, |_| Ok(true)).unwrap();
+        assert!(help.read_only);
+        assert!(!help.updates_author);
+    }
+
+    #[test]
+    fn history_recovery_commands_require_mutation_permissions() {
+        let policy = checked_in_policy().unwrap();
+        for args in [&["undo"][..], &["redo"], &["revert", "-r", "@-", "--onto", "@"]] {
+            let argv = args.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>();
+            let decision = policy.validate(&argv).unwrap();
+            assert!(!decision.read_only);
+            assert!(!decision.updates_author);
+            assert!(policy.validate_inspect(&argv).is_err());
+        }
+    }
+
+    #[test]
+    fn linked_workspace_rules_use_longest_mutation_prefix_and_ordinary_wins_ties() {
+        let text = format!("{COMPACT_POLICY}\n[linked-workspace]\n\
+            change = {{ updates_author = false }}\n\
+            \"history restore detail\" = {{ updates_author = true }}\n\
+            \"change create\" = {{ updates_author = false }}\n\
+            extra = {{ subcmds = [\"do\"], updates_author = true }}\n");
+        let policy = Policy::parse(&text).unwrap();
+        let decide = |args: &[&str], access| policy.validate_with_help(
+            &args.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>(), access, |_| Ok(false),
+        );
+        // Ordinary mutation wins against a shorter linked rule and at equal length.
+        assert!(decide(&["change", "amend"], Access::LinkedWorkspace).unwrap().updates_author);
+        assert!(decide(&["change", "create"], Access::LinkedWorkspace).unwrap().updates_author);
+        // A more specific linked rule wins over an ordinary mutation rule.
+        assert!(decide(&["history", "restore", "detail"], Access::LinkedWorkspace).unwrap().updates_author);
+        assert!(!decide(&["history", "restore", "detail"], Access::Mutate).unwrap().updates_author);
+        assert!(decide(&["extra", "do"], Access::LinkedWorkspace).unwrap().updates_author);
+        assert!(decide(&["extra", "do"], Access::Mutate).is_err());
+        assert!(decide(&["extra", "do"], Access::Inspect).is_err());
+        assert!(decide(&["extra", "do", "--at-op=@-"], Access::LinkedWorkspace).is_err());
+        assert!(decide(&["extra", "other"], Access::LinkedWorkspace).is_err());
+        assert!(Policy::parse(&text.replace("extra = { subcmds = [\"do\"], updates_author = true }", "extra = false")).is_err());
+        let old_policy = Policy::parse(COMPACT_POLICY).unwrap();
+        for args in [vec!["state"], vec!["change", "create"], vec!["history", "restore"], vec!["extra", "do"]] {
+            let argv = args.into_iter().map(str::to_owned).collect::<Vec<_>>();
+            let ordinary = old_policy.validate_with_help(&argv, Access::Mutate, |_| Ok(false));
+            let linked = old_policy.validate_with_help(&argv, Access::LinkedWorkspace, |_| Ok(false));
+            assert_eq!(ordinary.ok(), linked.ok(), "old policy differs for {argv:?}");
+        }
+        let broad = Policy::parse(&format!("{COMPACT_POLICY}\n[linked-workspace]\ngit = true\n")).unwrap();
+        for argv in [vec!["git", "push"], vec!["git", "--quiet", "push"], vec!["git", "fetch", "--blocked=x"]] {
+            let argv = argv.into_iter().map(str::to_owned).collect::<Vec<_>>();
+            assert!(broad.validate_with_help(&argv, Access::LinkedWorkspace, |_| Ok(false)).is_err());
+        }
+    }
 
     #[test]
     fn loaded_instances_use_their_selected_files_without_shared_state() {
@@ -538,7 +644,7 @@ mod tests {
         for inspect in [true, false] {
             for args in [&["tag", "--help"][..], &["git", "remote", "remove", "-h"], &["commit", "-h"]] {
                 let argv = args.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>();
-                let decision = policy.validate_with_help(&argv, inspect, |path| {
+                let decision = policy.validate_with_help(&argv, if inspect { Access::Inspect } else { Access::Mutate }, |path| {
                     assert_eq!(path, &args[..args.len() - 1]);
                     Ok(true)
                 }).unwrap();
@@ -552,7 +658,7 @@ mod tests {
                 &["tag", "--no-pager", "-h"], &["tag", "-qh"], &["tag", "", "-h"],
             ] {
                 let argv = args.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>();
-                assert!(policy.validate_with_help(&argv, inspect, |_| panic!("checked {args:?}")).is_err(),
+                assert!(policy.validate_with_help(&argv, if inspect { Access::Inspect } else { Access::Mutate }, |_| panic!("checked {args:?}")).is_err(),
                     "accepted {args:?}");
             }
         }
