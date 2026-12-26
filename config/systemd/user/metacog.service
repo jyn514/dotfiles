@@ -1,0 +1,12 @@
+[Unit]
+Description=Local Metacog MCP server
+
+[Service]
+Type=exec
+WorkingDirectory=%h/src/tools/metacog
+Environment=MISE_AUTO_INSTALL=0
+Environment=WRANGLER_SEND_METRICS=false
+ExecStart=%h/.local/bin/mise exec -- npm run dev -- --local --ip 127.0.0.1 --port 8788
+
+[Install]
+WantedBy=default.target

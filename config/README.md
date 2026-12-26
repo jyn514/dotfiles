@@ -247,6 +247,21 @@ If no tmux server is running, start it now with
 and let the service start on the next boot; starting the service cannot adopt an
 existing server. Stopping or restarting the service kills its sessions.
 
+## Local Metacog on Linux
+
+Clone [Metacog](https://github.com/inanna-malick/metacog) into `~/src/tools/metacog`.
+The service was checked with revision `3d89bb30cd26369fdcd242fd704f66641dca327c`.
+Install Node with mise, then run `npm ci --ignore-scripts --no-audit --no-fund` and `mkdir -p public` in the Metacog checkout.
+Stop any copy of Metacog already listening on port 8788 before switching to the managed service.
+
+Run `./setup services` from the dotfiles checkout.
+If Metacog's dependencies are installed, setup enables and starts the [user service](systemd/user/metacog.service) and registers the loopback URL in local Codex configuration.
+Setup leaves an existing registration for that URL intact; remove a registration for a different URL before rerunning setup.
+The service starts again after reboot and runs locally with Wrangler telemetry disabled.
+Start a new Codex session and check `/mcp` to confirm that Metacog connected.
+On startup failure, check `journalctl --user -u metacog.service`.
+To stop it and disable future startup, run `systemctl --user disable --now metacog.service` and remove the Codex entry with `codex mcp remove metacog`.
+
 ## Headless Obsidian Sync
 
 After installing local packages, run `./setup services` interactively on each

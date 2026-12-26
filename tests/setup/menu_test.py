@@ -331,7 +331,7 @@ setup_proc_hardening() { record proc-hardening; }
 
 
 class ServicesDispatchTests(unittest.TestCase):
-    def run_setup(self, option, system="Linux", fail_step="", installed=()):
+    def run_setup(self, option, system="Linux", fail_step="", installed=(), *, metacog_installed=False, metacog_url=""):
         """Run real dispatch/functions, replacing effects rather than the services function."""
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
@@ -345,6 +345,10 @@ class ServicesDispatchTests(unittest.TestCase):
             (directory / ".config/zsh/antidote").mkdir(parents=True)
             (directory / ".config/fish").mkdir(parents=True)
             (directory / ".config/fish/fish_plugins").touch()
+            if metacog_installed:
+                wrangler = directory / "src/tools/metacog/node_modules/.bin/wrangler"
+                wrangler.parent.mkdir(parents=True)
+                wrangler.touch(mode=0o755)
             log = directory / "effects.log"
             record = '''
 record() {
@@ -381,6 +385,15 @@ cmd_alias() { return 0; }
                 "pacman": 'record "pacman $*"; [ "$1" = -Q ] && case "$INSTALLED" in *" $2 "*) exit 0;; esac; exit 1\n',
                 "loginctl": 'record "loginctl $*"\n',
                 "systemctl": 'record "systemctl $*"\n',
+                "codex": '''case "$*" in
+"mcp get metacog --json")
+    record "codex $*" || exit
+    [ -n "$METACOG_URL" ] || exit 1
+    printf '{"transport":{"url":"%s"}}\\n' "$METACOG_URL";;
+"mcp add metacog --url "*) record "codex $*";;
+*) exit 95;;
+esac
+''',
                 "tailscale": 'record forbidden-tailscale; exit 94\n',
                 "python3": '''case "$*" in
 libexec/setup/glide.py) record glide-policy;;
@@ -418,7 +431,7 @@ esac
                 "SETUP_EFFECT_LOG": str(log), "TEST_SYSTEM": system,
                 "INSTALLED": " " + " ".join(installed) + " ",
                 "EXPECTED_MISE_CONFIG": str(directory / "config/mise.toml"),
-                "FAIL_STEP": fail_step, "SETUP_NONINTERACTIVE": "1",
+                "FAIL_STEP": fail_step, "SETUP_NONINTERACTIVE": "1", "METACOG_URL": metacog_url,
             }
             env.pop("IS_MACOS", None)
             result = subprocess.run(
@@ -451,6 +464,41 @@ esac
                     expected += ["obsidian"]
                     self.assertEqual(0, result.returncode, result.stderr)
                     self.assertEqual(expected, effects)
+
+    def test_services_starts_and_registers_installed_metacog(self):
+        result, effects = self.run_setup("services", metacog_installed=True)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual([
+            "codex mcp get metacog --json",
+            "systemctl --user enable --now metacog.service",
+            "codex mcp add metacog --url http://127.0.0.1:8788/mcp",
+            "obsidian",
+        ], effects[-4:])
+
+    def test_services_preserves_existing_local_metacog_config(self):
+        result, effects = self.run_setup(
+            "services", metacog_installed=True, metacog_url="http://127.0.0.1:8788/mcp"
+        )
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual([
+            "codex mcp get metacog --json",
+            "systemctl --user enable --now metacog.service",
+            "obsidian",
+        ], effects[-3:])
+
+    def test_services_does_not_replace_a_different_metacog_url(self):
+        result, effects = self.run_setup(
+            "services", metacog_installed=True, metacog_url="https://example.invalid/mcp"
+        )
+        self.assertEqual(1, result.returncode)
+        self.assertIn("Codex has a different metacog URL", result.stderr)
+        self.assertEqual("codex mcp get metacog --json", effects[-1])
+
+    def test_services_does_not_register_metacog_when_service_start_fails(self):
+        step = "systemctl --user enable --now metacog.service"
+        result, effects = self.run_setup("services", metacog_installed=True, fail_step=step)
+        self.assertEqual(31, result.returncode, result.stderr)
+        self.assertEqual(step, effects[-1])
 
     def test_services_preserves_each_failure_and_stops_before_later_effects(self):
         steps = ["dotfiles", "loginctl enable-linger test-user",

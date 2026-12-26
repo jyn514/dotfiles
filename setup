@@ -409,6 +409,21 @@ setup_private_desktop () {
 	python3 tools/proc-hardening/prepare_desktop.py "$@"
 }
 
+setup_metacog_service () {
+	[ -x "$HOME/src/tools/metacog/node_modules/.bin/wrangler" ] || return 0
+	metacog_url=http://127.0.0.1:8788/mcp
+	if metacog_config=$(codex mcp get metacog --json 2>/dev/null); then
+		if ! printf '%s\n' "$metacog_config" | jq -e --arg url "$metacog_url" '.transport.url == $url' >/dev/null; then
+			echo 'setup services: Codex has a different metacog URL; remove that registration before continuing.' >&2
+			return 1
+		fi
+		systemctl --user enable --now metacog.service
+	else
+		systemctl --user enable --now metacog.service || return
+		codex mcp add metacog --url "$metacog_url"
+	fi
+}
+
 setup_services () {
 	setup_dotfiles || return
 	if [ "$(uname -s)" = Linux ]; then
@@ -418,6 +433,7 @@ setup_services () {
 		systemctl --user enable tmux.service || return
 		echo 'tmux enabled for future boots; if no server is running, start it with systemctl --user start tmux.service'
 		python3 tools/codex-sandbox/lima/install-autostart.py || return
+		setup_metacog_service || return
 	fi
 	python3 libexec/setup/setup_obsidian_sync.py
 }
