@@ -328,6 +328,27 @@
         (is (str/includes? (:out (shell! repo "jj" "diff" "--git" "-r" "@"))
                            "+TEN"))))))
 
+(deftest ^:needs/bb ^:needs/git ^:needs/jj split-verifies-with-an-abandoned-predecessor-operation
+  (with-repo*
+    (fn [{:keys [repo] :as ctx}]
+      ;; Snapshot the edits, then keep the rewritten commit but drop the
+      ;; operation that recorded its predecessor.
+      (let [predecessor (:out (shell! repo "jj" "log" "-r" "@" "--no-graph"
+                                      "-T" "commit_id"))
+            operation (:out (shell! repo "jj" "op" "log" "--no-graph"
+                                    "--limit" "1" "-T" "id"))]
+        (shell! repo "jj" "describe" "-m" "split input")
+        (shell! repo "jj" "op" "abandon" operation)
+        (is (= (:out (shell! repo "jj" "evolog" "-r" "@" "--no-graph"
+                             "-T" "if(!operation, commit.commit_id())"))
+               predecessor))
+        (let [{:keys [exit err]} (run-wrapper ctx selected-patch)]
+          (is (zero? exit) err)
+          (is (= "one\nTWO\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n"
+                 (:out (shell! repo "jj" "file" "show" "-r" "@-" "note.txt"))))
+          (is (= "one\nTWO\nthree\nfour\nfive\nsix\nseven\neight\nnine\nTEN\n"
+                 (:out (shell! repo "jj" "file" "show" "-r" "@" "note.txt")))))))))
+
 (deftest ^:needs/bb ^:needs/git ^:needs/jj jj-split-patch-json-output-is-machine-readable
   (with-repo*
     (fn [{:keys [repo] :as ctx}]

@@ -571,11 +571,14 @@
   result)
 
 (defn- evolution-entries [revision limit]
-  (let [result (apply run-jj-read "verify" "evolog" "-r" revision "--no-graph"
-                      "-T" (str "json({\"commit\" => commit.commit_id(), "
-                                 "\"operation\" => operation.id(), "
-                                 "\"predecessors\" => predecessors.map(|c| c.commit_id())}) ++ \"\\n\"")
-                      (when limit ["--limit" (str limit)]))]
+  ;; Evolog can retain a commit after its operation is abandoned. Choose the
+  ;; JSON object before serializing it so an absent operation is never unwrapped.
+  (let [entry-fields (str "\"commit\" => commit.commit_id(), "
+                          "\"predecessors\" => predecessors.map(|c| c.commit_id())")
+        template (str "if(operation, json({" entry-fields ", \"operation\" => operation.id()}), "
+                      "json({" entry-fields "})) ++ \"\\n\"")
+        result (apply run-jj-read "verify" "evolog" "-r" revision "--no-graph"
+                      "-T" template (when limit ["--limit" (str limit)]))]
     (vec (json/parsed-seq (java.io.StringReader. (:out result)) true))))
 
 (defn- split-evolution [selected-commit]
@@ -586,6 +589,8 @@
     (when-not (and (= selected-commit (:commit entry))
                    (= 1 (count (:predecessors entry))))
       (verify-fail! "expected one split input predecessor"))
+    (when (str/blank? (:operation entry))
+      (verify-fail! "split commit has no operation ID"))
     entry))
 
 (defn- discover-split-revisions [preflight change-id message original-parents helper-root]

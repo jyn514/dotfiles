@@ -205,6 +205,15 @@
     (is (= 3 exit))
     (is (str/includes? err "verify: tree mismatch"))))
 
+(deftest split-verifier-requires-an-operation-on-the-selected-commit
+  (let [split-evolution (ns-resolve 'scripts.jj-split-patch 'split-evolution)
+        evolution-entries (ns-resolve 'scripts.jj-split-patch 'evolution-entries)
+        result (with-redefs-fn {evolution-entries
+                                (constantly [{:commit "selected" :predecessors ["input"]}])}
+                 #(captured-failure (fn [] (split-evolution "selected"))))]
+    (is (= 3 (:exit result)))
+    (is (str/includes? (:err result) "split commit has no operation ID"))))
+
 (deftest verification-failures-leave-history-intact-even-when-concurrency-is-unknown
   (let [report! (ns-resolve 'scripts.jj-split-patch 'report-verification-failure!)
         result-var (ns-resolve 'scripts.jj-split-patch '*split-result*)]
