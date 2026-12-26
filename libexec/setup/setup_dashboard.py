@@ -287,7 +287,7 @@ def apply_policy(config):
     policy = json.loads(POLICY.read_text())
     scalars = {'spawnStrategy': str, 'spawnRegisterTimeoutMs': int,
                'autoShutdown': bool, 'registerAskUserTool': bool,
-               'listenOnLoopback': bool, 'maxConcurrentSubagents': int,
+               'listenOnLoopback': bool,
                'defaultModel': str, 'defaultThinkingLevel': str,
                'reopenSessionsAfterShutdown': str}
     objects = {'agentPathGate': {'enabled': bool}, 'openspec': {'enabled': bool},
@@ -302,8 +302,8 @@ def apply_policy(config):
         raise ValueError('Unexpected Dashboard source policy fields')
     for field, expected in scalars.items():
         if field in policy:
-            if type(policy[field]) is not expected or (field == 'maxConcurrentSubagents' and policy[field] < 0) \
-                    or (field == 'spawnRegisterTimeoutMs' and not 5000 <= policy[field] <= 120000):
+            if type(policy[field]) is not expected or (field == 'spawnRegisterTimeoutMs'
+                                                       and not 5000 <= policy[field] <= 120000):
                 raise ValueError(f'Invalid Dashboard source policy field: {field}')
             config[field] = policy[field]
     for field, fields in objects.items():

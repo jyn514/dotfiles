@@ -1,7 +1,9 @@
-# Downstream transient-info; ordered against Dashboard 13fea27249e8b00fc6600c1e91437e22b859b8d2.
+# Downstream transient-info; ordered against Dashboard a97b44aeb658ce4157182c4f0130f761f825ffe3.
+diff --git a/packages/client/src/App.tsx b/packages/client/src/App.tsx
+index 319c93c6f..367e33e28 100644
 --- a/packages/client/src/App.tsx
 +++ b/packages/client/src/App.tsx
-@@ -1230,7 +1230,7 @@
+@@ -1241,7 +1241,7 @@ export default function App() {
  
    const handleMessage = useMessageHandler(
      { setSessions, setSessionStates, setSessionCommands, setFileResults, setChangedOnDisk, setOpenspecMap, setFolderGitMap, setOpenspecGroupsMap, setModelsMap, setModelRefreshErrorsMap, setRolesMap, setSpawnResult, setSessionOrderMap, setPinnedDirectories, setCollapsedFolders, setExpandedFolders, setCardSections, setGroupByPrefs, setFavoriteModels, setWorkspaces, setTerminals, setDiscoveredServers, setSpawnErrors, setResumeErrors, setDisplayPrefs, setLoadingHistory, setReplayInFlight, setCanvasMap, setHistoryGaps, setHistorySpliceRev, setEndedTotalsMap, setArchivedCountMap, setPathKeyPlatform, setPagedCount, setPageReplyGen, setPageExhausted, setSnapshotGeneration, setLookupOnlyIds },
@@ -10,9 +12,11 @@
    );
  
    // D7: rendered cwds the OpenSpec reconciliation may pull for — non-ended
+diff --git a/packages/client/src/components/primitives/Toast.tsx b/packages/client/src/components/primitives/Toast.tsx
+index 09032b7bd..e1f9007ac 100644
 --- a/packages/client/src/components/primitives/Toast.tsx
 +++ b/packages/client/src/components/primitives/Toast.tsx
-@@ -142,9 +142,10 @@
+@@ -142,9 +142,10 @@ export function useToast() {
      ]);
    };
  
@@ -25,9 +29,11 @@
  
    /** Withdraw a keyed toast (e.g. when the thing it announced has settled). */
    const dismissToastByKey = (key: string) => {
+diff --git a/packages/client/src/components/settings/SettingsPanel.tsx b/packages/client/src/components/settings/SettingsPanel.tsx
+index 60cabc156..8148a7df2 100644
 --- a/packages/client/src/components/settings/SettingsPanel.tsx
 +++ b/packages/client/src/components/settings/SettingsPanel.tsx
-@@ -3160,7 +3160,7 @@
+@@ -3274,7 +3274,7 @@ function DisplayPrefsSection() {
            { value: "errors", label: t("settings.notifyMinLevel.errors", undefined, "Failures only") },
          ]}
          onChange={(v) => patch({ notifyMinLevel: v as DisplayPrefs["notifyMinLevel"] })}
@@ -36,9 +42,11 @@
        />
        {/* One toggle per configured custom event group (including the
            catch-all `other`), in configured order, replacing the removed
+diff --git a/packages/client/src/hooks/__tests__/useMessageHandler.history-gap.test.tsx b/packages/client/src/hooks/__tests__/useMessageHandler.history-gap.test.tsx
+index f1f6e8f40..ee588299f 100644
 --- a/packages/client/src/hooks/__tests__/useMessageHandler.history-gap.test.tsx
 +++ b/packages/client/src/hooks/__tests__/useMessageHandler.history-gap.test.tsx
-@@ -936,7 +936,7 @@
+@@ -939,7 +939,7 @@ describe("history_backfill_result — re-seats ts-placed notifies (D5)", () => {
        remainingGapCount: 100,
      } as ServerToBrowserMessage);
    const notify = (h: ReturnType<typeof mount>, id: string, ts: number) =>
@@ -47,6 +55,9 @@
  
    it("a notify older than the backfilled rows moves between them", () => {
      const h = primedTailOnly();
+diff --git a/packages/client/src/hooks/__tests__/useMessageHandler.notify-toast.test.tsx b/packages/client/src/hooks/__tests__/useMessageHandler.notify-toast.test.tsx
+new file mode 100644
+index 000000000..63a4363f9
 --- /dev/null
 +++ b/packages/client/src/hooks/__tests__/useMessageHandler.notify-toast.test.tsx
 @@ -0,0 +1,80 @@
@@ -130,9 +141,11 @@
 +    view.unmount();
 +  });
 +});
+diff --git a/packages/client/src/hooks/useMessageHandler.ts b/packages/client/src/hooks/useMessageHandler.ts
+index 6561b770a..971645f3c 100644
 --- a/packages/client/src/hooks/useMessageHandler.ts
 +++ b/packages/client/src/hooks/useMessageHandler.ts
-@@ -9,7 +9,8 @@
+@@ -10,7 +10,8 @@ import type {
    SpawnFailureCode,
  } from "@blackbelt-technology/pi-dashboard-shared/browser-protocol.js";
  import type { CardSectionPrefs } from "@blackbelt-technology/pi-dashboard-shared/card-sections.js";
@@ -142,7 +155,7 @@
  import type { ProviderRefreshError } from "@blackbelt-technology/pi-dashboard-shared/protocol.js";
  import type { TerminalSession } from "@blackbelt-technology/pi-dashboard-shared/terminal-types.js";
  import type { CommandInfo, DashboardSession, FileEntry, ModelInfo, OpenSpecData, OpenSpecGroup, RoleInfo } from "@blackbelt-technology/pi-dashboard-shared/types.js";
-@@ -304,6 +305,8 @@
+@@ -326,6 +327,8 @@ export interface MessageHandlerDeps {
     * See change: add-auto-session-naming.
     */
    showToast?: (text: string, variant?: ToastVariant) => void;
@@ -151,7 +164,7 @@
    /**
     * Live mirror of the `sessions` map. `sessions_reordered` filtering and the
     * live `endedTotals` transitions read it synchronously (setState updaters
-@@ -341,7 +344,7 @@
+@@ -363,7 +366,7 @@ export function useMessageHandler(
      setEndedTotalsMap, setArchivedCountMap, setPathKeyPlatform, setPagedCount, setSnapshotGeneration,
      setPageReplyGen, setPageExhausted, setLookupOnlyIds,
    } = setters;
@@ -160,7 +173,7 @@
    // One-shot per session: suppress a repeat auto-name toast for the same
    // session id. See change: add-auto-session-naming.
    const autoNameToastedRef = useRef<Set<string>>(new Set());
-@@ -1867,10 +1870,17 @@
+@@ -1937,10 +1940,17 @@ export function useMessageHandler(
          });
          break;
  
@@ -181,16 +194,18 @@
          setSessionStates((prev) => {
            const next = new Map(prev);
            const current = next.get(msg.sessionId) ?? createInitialState();
-@@ -2143,5 +2153,5 @@
+@@ -2213,5 +2223,5 @@ export function useMessageHandler(
          break;
        }
      }
 -  }, [send, clearSpawningCwd, navigate, setSessions, setSessionStates, setSessionCommands, setFileResults, setChangedOnDisk, setOpenspecMap, setModelsMap, setModelRefreshErrorsMap, setRolesMap, setSpawnResult, setSessionOrderMap, setPinnedDirectories, setCollapsedFolders, setExpandedFolders, setCardSections, setGroupByPrefs, setFavoriteModels, setWorkspaces, setTerminals, setDiscoveredServers, setLoadingHistory, setReplayInFlight, setCanvasMap, spawningCwdsRef, subscribedRef, pendingTerminalCwdRef, maxSeqMapRef, selectedSessionIdRef, loadingHistoryTimersRef, replayInFlightTimersRef, replayPersister, flushLiveEvents, scheduleLiveFlush, publishGap, setHistorySpliceRev, setEndedTotalsMap, setPagedCount, setSnapshotGeneration, setPageReplyGen, setPageExhausted, sessionsRef, openspecGetInflightRef, markHistoryLoadFailed, clearHistoryLoadFailed, onSpawnFailed]);
 +  }, [send, clearSpawningCwd, navigate, setSessions, setSessionStates, setSessionCommands, setFileResults, setChangedOnDisk, setOpenspecMap, setModelsMap, setModelRefreshErrorsMap, setRolesMap, setSpawnResult, setSessionOrderMap, setPinnedDirectories, setCollapsedFolders, setExpandedFolders, setCardSections, setGroupByPrefs, setFavoriteModels, setWorkspaces, setTerminals, setDiscoveredServers, setLoadingHistory, setReplayInFlight, setCanvasMap, spawningCwdsRef, subscribedRef, pendingTerminalCwdRef, maxSeqMapRef, selectedSessionIdRef, loadingHistoryTimersRef, replayInFlightTimersRef, replayPersister, showToast, displayPrefs, flushLiveEvents, scheduleLiveFlush, publishGap, setHistorySpliceRev, setEndedTotalsMap, setPagedCount, setSnapshotGeneration, setPageReplyGen, setPageExhausted, sessionsRef, openspecGetInflightRef, markHistoryLoadFailed, clearHistoryLoadFailed, onSpawnFailed]);
  }
+diff --git a/packages/server/src/__tests__/browser-gateway-critical-frames.test.ts b/packages/server/src/__tests__/browser-gateway-critical-frames.test.ts
+index bf51554d2..814ea804d 100644
 --- a/packages/server/src/__tests__/browser-gateway-critical-frames.test.ts
 +++ b/packages/server/src/__tests__/browser-gateway-critical-frames.test.ts
-@@ -214,7 +214,7 @@
+@@ -216,7 +216,7 @@ describe("transcript frames keep the original shedding policy (E5, E6)", () => {
    it("E6: the notify-log replay is NOT exempt — 3 retained rows all dropped as transcript", async () => {
      const rig = setupRig();
      for (let i = 0; i < 3; i++) {
@@ -199,6 +214,9 @@
      }
      // Control: saturated subscribe with the notify log already populated but no
      // prompts — everything the subscribe itself replays is transcript-class.
+diff --git a/packages/server/src/__tests__/notify-transience.test.ts b/packages/server/src/__tests__/notify-transience.test.ts
+new file mode 100644
+index 000000000..f66f41464
 --- /dev/null
 +++ b/packages/server/src/__tests__/notify-transience.test.ts
 @@ -0,0 +1,49 @@
@@ -251,9 +269,11 @@
 +    expect((await rig.subscribe()).map((frame) => frame.notifyId)).toEqual(["success", "warning", "error", "new-warning"]);
 +  });
 +});
+diff --git a/packages/server/src/event-wiring.ts b/packages/server/src/event-wiring.ts
+index ec13b841b..86b043348 100644
 --- a/packages/server/src/event-wiring.ts
 +++ b/packages/server/src/event-wiring.ts
-@@ -850,9 +850,8 @@
+@@ -894,9 +894,8 @@ export function wireEvents(deps: EventWiringDeps): void {
    }
  
    /**
@@ -265,17 +285,19 @@
     * stamp, no reorder, no `session_updated` broadcast.
     * See change: split-notify-from-prompt-request.
     */
+diff --git a/packages/server/src/pairing/browser-gateway.ts b/packages/server/src/pairing/browser-gateway.ts
+index b8badfe18..889d0de45 100644
 --- a/packages/server/src/pairing/browser-gateway.ts
 +++ b/packages/server/src/pairing/browser-gateway.ts
-@@ -10,6 +10,7 @@
+@@ -10,6 +10,7 @@ import type {
+   ServerToBrowserMessage,
  } from "@blackbelt-technology/pi-dashboard-shared/browser-protocol.js";
- import type { ExitIntent } from "@blackbelt-technology/pi-dashboard-shared/boot-state.js";
- import type { NotifyLogEntry } from "@blackbelt-technology/pi-dashboard-shared/types.js";
+ import type { DashboardEvent, NotifyLogEntry } from "@blackbelt-technology/pi-dashboard-shared/types.js";
 +import { normalizeNotifyLevel } from "@blackbelt-technology/pi-dashboard-shared/notify.js";
  import { WebSocket, WebSocketServer } from "ws";
  import { getLastBindReachability } from "../auth/bind-reachability-service.js";
  import { type DirectoryService, hasOpenSpecDir, hasOpenSpecRoot } from "../directory-service.js";
-@@ -562,8 +563,8 @@
+@@ -512,8 +513,8 @@ export interface BrowserGateway {
    /** Clear a pending interactive UI request (resolved or cancelled) */
    clearUiRequest(sessionId: string, requestId: string): void;
    /**
@@ -286,7 +308,7 @@
     * only — it never feeds `hasPendingPromptRequests` / `hasPendingAsk` / the
     * `currentTool` fold. See change: split-notify-from-prompt-request.
     */
-@@ -961,7 +962,10 @@
+@@ -926,7 +927,10 @@ export function createBrowserGateway(
    function hydrateNotifyLog(sessionId: string): void {
      if (!notifyLog.isEmpty(sessionId)) return;
      const persisted = sessionManager.get(sessionId)?.notifyLog;
@@ -298,7 +320,7 @@
    }
  
    function replayNotifyLog(ws: WebSocket, sessionId: string) {
-@@ -981,6 +985,8 @@
+@@ -946,6 +950,8 @@ export function createBrowserGateway(
    }
  
    function appendNotify(sessionId: string, entry: NotifyLogEntry): void {

@@ -1,20 +1,23 @@
-# Downstream prompt-queue; ordered against Dashboard 13fea27249e8b00fc6600c1e91437e22b859b8d2.
+# Downstream prompt-queue; ordered against Dashboard a97b44aeb658ce4157182c4f0130f761f825ffe3.
+diff --git a/packages/client/src/components/__tests__/SelectRenderer.test.tsx b/packages/client/src/components/__tests__/SelectRenderer.test.tsx
+index f37d36f02..2db595f20 100644
 --- a/packages/client/src/components/__tests__/SelectRenderer.test.tsx
 +++ b/packages/client/src/components/__tests__/SelectRenderer.test.tsx
-@@ -265,3 +265,31 @@
-     ).not.toThrow();
+@@ -365,3 +365,32 @@ describe("SelectRenderer draft persistence (#1117)", () => {
+     }
    });
  });
-+
 +
 +describe("queue-backed SelectRenderer", () => {
 +  it("treats Cancel as a literal answer and always provides multiline free text", () => {
 +    const onRespond = vi.fn();
 +    const onCancel = vi.fn();
-+    render(<SelectRenderer {...baseProps} params={{ title: "Queue", options: ["Cancel", "Other"], kind: "queue-question" }} status="pending" onRespond={onRespond} onCancel={onCancel} />);
++    render(<SelectRenderer {...baseProps} params={{ title: "Queue", options: ["Cancel", "Other"], allowOther: true, kind: "queue-question" }} status="pending" onRespond={onRespond} onCancel={onCancel} />);
 +    fireEvent.click(screen.getByText("Cancel"));
 +    expect(onRespond).toHaveBeenLastCalledWith({ value: "Cancel" });
 +    expect(onCancel).not.toHaveBeenCalled();
++    fireEvent.click(screen.getByText("Other"));
++    expect(onRespond).toHaveBeenLastCalledWith({ value: "Other" });
 +    const input = screen.getByRole("textbox");
 +    fireEvent.change(input, { target: { value: "line one\nline two" } });
 +    fireEvent.keyDown(input, { key: "Escape" });
@@ -33,9 +36,11 @@
 +    expect(onRespond).not.toHaveBeenCalled();
 +  });
 +});
+diff --git a/packages/client/src/components/interactive-renderers/SelectRenderer.tsx b/packages/client/src/components/interactive-renderers/SelectRenderer.tsx
+index 1b233af23..f96c6260b 100644
 --- a/packages/client/src/components/interactive-renderers/SelectRenderer.tsx
 +++ b/packages/client/src/components/interactive-renderers/SelectRenderer.tsx
-@@ -6,11 +6,13 @@
+@@ -7,6 +7,7 @@ import { t as i18nT } from "../../lib/i18n/i18n.js";
  import { MarkdownContent } from "../preview/MarkdownContent.js";
  import { AnsweredOption } from "./AnsweredOption.js";
  import { InlineMarkdown } from "./InlineMarkdown.js";
@@ -43,13 +48,22 @@
  import { OtherOption } from "./OtherOption.js";
  import { isCancelOption, parseOption } from "./parseOption.js";
  import type { InteractiveRendererProps } from "./types.js";
+@@ -42,12 +43,13 @@ export function SelectRenderer(props: InteractiveRendererProps) {
+ }
  
- export function SelectRenderer({ params, status, result, onRespond, onCancel }: InteractiveRendererProps) {
+ function SelectRendererBody({ params, status, result, onRespond, onCancel, sessionId, requestId }: InteractiveRendererProps) {
 +  const queueQuestion = params.kind === "queue-question";
    const title = params.title as string;
    const message = params.message as string | undefined;
    // Non-string options are dropped (parseOption would throw on them). See change: add-ask-user-inline-other (X2).
-@@ -80,7 +82,7 @@
+   const stringOptions = Array.isArray(params.options) ? params.options.filter((o): o is string => typeof o === "string") : [];
+   const selectedValue = (result as any)?.value as string | undefined;
+-  const otherAllowed = isOtherAllowed({ allowOther: params.allowOther as boolean | undefined, options: stringOptions });
++  const otherAllowed = !queueQuestion && isOtherAllowed({ allowOther: params.allowOther as boolean | undefined, options: stringOptions });
+   // The inline row replaces the caller's own "Other…" option. See change: fix-input-state-consistency (#1116).
+   const options = otherAllowed ? stringOptions.filter((o) => !isOwnOtherOption(o)) : stringOptions;
+   const { otherActive, setOtherActive, otherText, setOtherText } = useOtherDraft(status === "pending" ? sessionId : undefined, requestId, otherAllowed);
+@@ -112,7 +114,7 @@ function SelectRendererBody({ params, status, result, onRespond, onCancel, sessi
        )}
        <div className="flex flex-col gap-1.5 ml-6">
          {options.map((option) => {
@@ -58,13 +72,13 @@
            const { title: oTitle, description } = parseOption(option);
            return (
              <OptionRow
-@@ -92,8 +94,27 @@
+@@ -124,7 +126,26 @@ function SelectRendererBody({ params, status, result, onRespond, onCancel, sessi
              />
            );
          })}
 -        {otherAllowed && (
 +        {queueQuestion && (
-           <>
++          <>
 +            <InputComposer
 +              value={otherText}
 +              images={[]}
@@ -83,11 +97,10 @@
 +          </>
 +        )}
 +        {!queueQuestion && otherAllowed && (
-+          <>
+           <>
              <OtherOption
                variant="radio"
-               active={otherActive}
-@@ -114,7 +135,7 @@
+@@ -146,7 +167,7 @@ function SelectRendererBody({ params, status, result, onRespond, onCancel, sessi
              )}
            </>
          )}
@@ -96,9 +109,11 @@
            <OptionRow title={i18nT("common.cancel", undefined, "Cancel")} cancel onClick={onCancel} />
          )}
        </div>
+diff --git a/packages/client/src/components/questions/QuestionDialog.tsx b/packages/client/src/components/questions/QuestionDialog.tsx
+index 01455ab49..ac03dd1dc 100644
 --- a/packages/client/src/components/questions/QuestionDialog.tsx
 +++ b/packages/client/src/components/questions/QuestionDialog.tsx
-@@ -202,6 +202,7 @@
+@@ -208,6 +208,7 @@ function QuestionSection({
              method={detail.type}
              params={{
                title: detail.question,
@@ -106,9 +121,11 @@
                options: detail.options,
                questions: detail.questions,
                ...(detail.allowOther ? { allowOther: true } : {}),
+diff --git a/packages/client/src/hooks/__tests__/useMessageHandler.plugin-meta.test.tsx b/packages/client/src/hooks/__tests__/useMessageHandler.plugin-meta.test.tsx
+index a6b9a6f73..92618b7ab 100644
 --- a/packages/client/src/hooks/__tests__/useMessageHandler.plugin-meta.test.tsx
 +++ b/packages/client/src/hooks/__tests__/useMessageHandler.plugin-meta.test.tsx
-@@ -89,6 +89,11 @@
+@@ -89,6 +89,11 @@ const promptWith = (promptId: string, metadata: Record<string, unknown> | undefi
    }) as ServerToBrowserMessage;
  
  describe("prompt_request metadata.plugin (task 4.2)", () => {
@@ -120,9 +137,11 @@
    it("copies metadata.plugin into params._pluginMeta, next to the core fields", () => {
      const { dispatch, sessionStatesRef } = setup();
      dispatch(promptWith("p1", { message: "m", plugin }));
+diff --git a/packages/client/src/hooks/__tests__/useSessionState.test.ts b/packages/client/src/hooks/__tests__/useSessionState.test.ts
+index 134584350..ffbc4bfc0 100644
 --- a/packages/client/src/hooks/__tests__/useSessionState.test.ts
 +++ b/packages/client/src/hooks/__tests__/useSessionState.test.ts
-@@ -127,6 +127,13 @@
+@@ -127,6 +127,13 @@ describe("applySessionMessage (pure reducer)", () => {
      );
    });
  
@@ -136,9 +155,11 @@
    it("prompt_request copies metadata.allowOther === true into params (test-plan #E16)", () => {
      const mk = (promptId: string, metadata?: Record<string, unknown>) =>
        ({
+diff --git a/packages/client/src/hooks/useMessageHandler.ts b/packages/client/src/hooks/useMessageHandler.ts
+index 6b92aca18..14c45b8a0 100644
 --- a/packages/client/src/hooks/useMessageHandler.ts
 +++ b/packages/client/src/hooks/useMessageHandler.ts
-@@ -1899,6 +1899,7 @@
+@@ -1969,6 +1969,7 @@ export function useMessageHandler(
                title: msg.prompt?.question,
                message: msg.prompt?.metadata?.message as string | undefined,
                options: msg.prompt?.options,
@@ -146,9 +167,11 @@
                defaultValue: msg.prompt?.defaultValue,
                // For method "batch": sub-questions travel in metadata.questions.
                // See change: redesign-ask-user-question-cards.
+diff --git a/packages/client/src/hooks/useSessionState.ts b/packages/client/src/hooks/useSessionState.ts
+index 3760a83eb..5cec2a204 100644
 --- a/packages/client/src/hooks/useSessionState.ts
 +++ b/packages/client/src/hooks/useSessionState.ts
-@@ -170,6 +170,7 @@
+@@ -170,6 +170,7 @@ function addPromptBusRequest(
        title: msg.prompt?.question,
        message: msg.prompt?.metadata?.message as string | undefined,
        options: msg.prompt?.options,
@@ -156,6 +179,9 @@
        defaultValue: msg.prompt?.defaultValue,
        questions: msg.prompt?.metadata?.questions,
        // Inline "Other" opt-in (core metadata key). See change: add-ask-user-inline-other.
+diff --git a/packages/extension/src/__tests__/prompt-bus-events.test.ts b/packages/extension/src/__tests__/prompt-bus-events.test.ts
+new file mode 100644
+index 000000000..fc1a9aa25
 --- /dev/null
 +++ b/packages/extension/src/__tests__/prompt-bus-events.test.ts
 @@ -0,0 +1,53 @@
@@ -212,9 +238,11 @@
 +    end();
 +  });
 +});
+diff --git a/packages/extension/src/__tests__/prompt-bus.test.ts b/packages/extension/src/__tests__/prompt-bus.test.ts
+index 97c6d8b35..aa10ca149 100644
 --- a/packages/extension/src/__tests__/prompt-bus.test.ts
 +++ b/packages/extension/src/__tests__/prompt-bus.test.ts
-@@ -526,3 +526,30 @@
+@@ -526,3 +526,30 @@ describe("PromptBus", () => {
      });
    });
  });
@@ -245,9 +273,11 @@
 +    } finally { vi.useRealTimers(); }
 +  });
 +});
+diff --git a/packages/extension/src/__tests__/tui-prompt-adapter.test.ts b/packages/extension/src/__tests__/tui-prompt-adapter.test.ts
+index f656dbd1d..b9fa06103 100644
 --- a/packages/extension/src/__tests__/tui-prompt-adapter.test.ts
 +++ b/packages/extension/src/__tests__/tui-prompt-adapter.test.ts
-@@ -218,3 +218,14 @@
+@@ -218,3 +218,14 @@ describe("Bridge TUI adapter", () => {
      expect(claim?.component).toBeUndefined();
    });
  });
@@ -262,9 +292,11 @@
 +  expect(ui.select).not.toHaveBeenCalled();
 +  expect(respond).not.toHaveBeenCalled();
 +});
+diff --git a/packages/extension/src/bridge-handlers/lifecycle.ts b/packages/extension/src/bridge-handlers/lifecycle.ts
+index 74d256cf0..8e300f26d 100644
 --- a/packages/extension/src/bridge-handlers/lifecycle.ts
 +++ b/packages/extension/src/bridge-handlers/lifecycle.ts
-@@ -13,10 +13,11 @@
+@@ -13,10 +13,11 @@ import { isDashboardRunning } from "@blackbelt-technology/pi-dashboard-shared/se
  import { Loader } from "@earendil-works/pi-tui";
  import { cleanupAttachmentsForSession, } from "../ask-user-attachments.js";
  import { registerAskUserTool } from "../ask-user-tool.js";
@@ -277,7 +309,7 @@
  import { buildUserMessageContent } from "../command-handler.js";
  import { DashboardDefaultAdapter } from "../dashboard-default-adapter.js";
  import { decideRetarget } from "../endpoint-resolution.js";
-@@ -240,6 +241,8 @@
+@@ -231,6 +232,8 @@ const VAULT_START_REASONS = new Set(["startup", "reload", "new", "resume", "fork
  /** `session_start`: register the session, build the PromptBus, patch `ctx.ui`, arm timers. */
  export function registerSessionStart(inst: BridgeInstance): void {
    const pi = inst.pi;
@@ -286,7 +318,7 @@
    pi.on("session_start", inst.safe(async (_event: any, ctx: any) => {
  
      // Bail out if a newer bridge instance has taken over
-@@ -415,25 +418,6 @@
+@@ -406,25 +409,6 @@ export function registerSessionStart(inst: BridgeInstance): void {
  
      // Listen for adapter registrations from other extensions (e.g. pi-flows)
      if (pi.events) {
@@ -312,7 +344,7 @@
        // a system-originated continuation through the single drain path by
        // emitting `dashboard:enqueue-followup`. Inert when no plugin emits it.
        // See change: add-goal-continuation-plugin (Decision 2).
-@@ -442,6 +426,10 @@
+@@ -433,6 +417,10 @@ export function registerSessionStart(inst: BridgeInstance): void {
            inst.enqueueSystemFollowup(payload.text);
          }
        });
@@ -323,6 +355,9 @@
  
        // Generic plugin bridge→server channel: a plugin bridge entry emits
        // `dashboard:plugin-message` and the main bridge wraps it in a
+diff --git a/packages/extension/src/prompt-bus-events.ts b/packages/extension/src/prompt-bus-events.ts
+new file mode 100644
+index 000000000..a81f38205
 --- /dev/null
 +++ b/packages/extension/src/prompt-bus-events.ts
 @@ -0,0 +1,42 @@
@@ -368,9 +403,11 @@
 +    adapters.clear();
 +  };
 +}
+diff --git a/packages/extension/src/prompt-bus.ts b/packages/extension/src/prompt-bus.ts
+index cc260e46e..877e2510d 100644
 --- a/packages/extension/src/prompt-bus.ts
 +++ b/packages/extension/src/prompt-bus.ts
-@@ -31,6 +31,7 @@
+@@ -31,6 +31,7 @@ export interface PromptRequest {
    question: string;
    options?: string[];
    defaultValue?: string;
@@ -378,7 +415,7 @@
    metadata?: Record<string, unknown>;
  }
  
-@@ -148,7 +149,9 @@
+@@ -148,7 +149,9 @@ export class PromptBus {
      const request: PromptRequest = { id, ...options };
  
      return new Promise<PromptResponse>((resolve) => {
@@ -389,20 +426,22 @@
        // timeoutMs <= 0 means infinite — never fire a cancellation timer.
        const timer = timeoutMs > 0
          ? setTimeout(() => { this.cancel(id); }, timeoutMs)
-@@ -203,6 +206,10 @@
-   respond(response: PromptResponse): void {
+@@ -204,6 +207,10 @@ export class PromptBus {
      const entry = this.pending.get(response.id);
      if (!entry) return; // Already resolved or unknown
-+
+ 
 +    // Navigation/blank browser input cannot consume an externally owned question.
 +    if (entry.request.metadata?.kind === "queue-question" &&
 +        (response.cancelled || !response.answer?.trim())) return;
- 
++
      this.pending.delete(response.id);
      clearTimeout(entry.timer);
+ 
+diff --git a/packages/extension/src/tui-prompt-adapter.ts b/packages/extension/src/tui-prompt-adapter.ts
+index 435be6a9a..9a993da65 100644
 --- a/packages/extension/src/tui-prompt-adapter.ts
 +++ b/packages/extension/src/tui-prompt-adapter.ts
-@@ -57,6 +57,7 @@
+@@ -57,6 +57,7 @@ export function createTuiPromptAdapter(
      name: "tui",
  
      onRequest(prompt) {
@@ -410,9 +449,11 @@
        const controller = new AbortController();
        activeControllers.set(prompt.id, controller);
  
+diff --git a/packages/server/src/__tests__/prompt-derived-tool-state.integration.test.ts b/packages/server/src/__tests__/prompt-derived-tool-state.integration.test.ts
+index 2aaa9bd14..1476f074e 100644
 --- a/packages/server/src/__tests__/prompt-derived-tool-state.integration.test.ts
 +++ b/packages/server/src/__tests__/prompt-derived-tool-state.integration.test.ts
-@@ -143,6 +143,33 @@
+@@ -143,6 +143,33 @@ describe("prompt-derived currentTool (integration)", () => {
  
    // ── M2: direct writes in the prompt_* branches ──
  
@@ -446,7 +487,7 @@
    it("#E12 a flow-raised prompt with no ask_user tool call sets currentTool", async () => {
      await boot();
      const bridge = await openBridge();
-@@ -561,6 +588,21 @@
+@@ -561,6 +588,21 @@ describe("prompt-derived currentTool (integration)", () => {
    const notifies = (messages: any[], sessionId: string) =>
      messages.filter((m) => m.type === "notify" && m.sessionId === sessionId);
  
@@ -468,7 +509,7 @@
    it("#X3 no re-arm after a turn — new notify shape", async () => {
      await boot();
      const bridge = await openBridge();
-@@ -646,7 +688,7 @@
+@@ -646,7 +688,7 @@ describe("prompt-derived currentTool (integration)", () => {
      await boot();
      const bridge = await openBridge();
      await registerLive(bridge, "s1");
@@ -477,7 +518,7 @@
      await wait(150);
  
      server.sessionManager.unregister("s1");
-@@ -742,7 +784,7 @@
+@@ -742,7 +784,7 @@ describe("prompt-derived currentTool (integration)", () => {
      fwd(bridge, "s1", "agent_start");
      await wait(80);
  
@@ -486,7 +527,7 @@
      await wait(300);
      const atCap = await connectBrowser("s1");
      await wait(200);
-@@ -750,7 +792,7 @@
+@@ -750,7 +792,7 @@ describe("prompt-derived currentTool (integration)", () => {
      expect(first).toHaveLength(50);
      expect(first[0].notifyId).toBe("n1");
  
@@ -495,7 +536,7 @@
      await wait(200);
      const pastCap = await connectBrowser("s1");
      await wait(250);
-@@ -770,10 +812,10 @@
+@@ -770,10 +812,10 @@ describe("prompt-derived currentTool (integration)", () => {
      // rows while the gateway's in-memory log is still empty (cold hydration
      // happens lazily). The first append MUST NOT clobber the restored history.
      server.sessionManager.update("s1", {
@@ -508,7 +549,7 @@
      await wait(200);
  
      const log = server.sessionManager.get("s1")!.notifyLog!;
-@@ -788,7 +830,7 @@
+@@ -788,7 +830,7 @@ describe("prompt-derived currentTool (integration)", () => {
  
    /** Send one notify frame with a raw (possibly hostile) `ts`. */
    function notifyWithTs(ws: WebSocket, sessionId: string, notifyId: string, ts: unknown) {
@@ -517,7 +558,7 @@
    }
    const ABSENT = Symbol("absent");
  
-@@ -857,7 +899,7 @@
+@@ -857,7 +899,7 @@ describe("prompt-derived currentTool (integration)", () => {
      const before = Date.now();
      // Infinity cannot survive JSON; send the raw overflow literal so the server
      // parses `1e999` → Infinity itself.
@@ -526,7 +567,7 @@
      notifyWithTs(bridge, "s1", "str", "1758650000000");
      notifyWithTs(bridge, "s1", "obj", {});
      await waitFor(() => notifies(messages, "s1").length === 3);
-@@ -884,8 +926,8 @@
+@@ -884,8 +926,8 @@ describe("prompt-derived currentTool (integration)", () => {
      // the gateway's in-memory log is cold and hydrates on first replay.
      server.sessionManager.update("s1", {
        notifyLog: [
@@ -537,7 +578,7 @@
        ],
      });
  
-@@ -902,7 +944,7 @@
+@@ -902,7 +944,7 @@ describe("prompt-derived currentTool (integration)", () => {
      const bridge = await openBridge();
      await registerLive(bridge, "s1");
  
@@ -546,9 +587,11 @@
      await waitFor(() => (server.sessionManager.get("s1")?.notifyLog?.length ?? 0) > 0, 15000);
      await wait(500);
      expect(server.sessionManager.get("s1")!.notifyLog!.length).toBeLessThanOrEqual(50);
+diff --git a/packages/server/src/event-wiring.ts b/packages/server/src/event-wiring.ts
+index 0d013f5c1..ec13b841b 100644
 --- a/packages/server/src/event-wiring.ts
 +++ b/packages/server/src/event-wiring.ts
-@@ -401,6 +401,7 @@
+@@ -428,6 +428,7 @@ export function wireEvents(deps: EventWiringDeps): void {
      },
    });
    const FILE_ACCESS_KINDS = ["agent-path-gate", "agent-path-gate-confirm"] as const;
@@ -556,7 +599,7 @@
    /**
     * Re-derive `awaitingFileAccess` from the pending-prompt registry (live,
     * replayed and resynced prompts all land there) and broadcast only on change.
-@@ -921,7 +922,7 @@
+@@ -965,7 +966,7 @@ export function wireEvents(deps: EventWiringDeps): void {
      browserGateway.reconcilePromptRequests(sessionId, [...(collected ?? [])]);
      // File-access prompts are excluded from the fold: they must never overwrite the
      // in-flight tool (`awaitingFileAccess` carries them). See change: ask-agent-file-access-in-chat.
@@ -565,7 +608,7 @@
        sessionManager.update(sessionId, { currentTool: "ask_user" });
      }
      // Re-derive from the reconciled registry (flag only; `currentTool` keeps its
-@@ -1283,7 +1284,7 @@
+@@ -1371,7 +1372,7 @@ export function wireEvents(deps: EventWiringDeps): void {
        // See change: restore-ask-user-tool-state-on-reconnect (D1/D4).
        const hasPendingPrompt =
          !replayed &&
@@ -574,7 +617,7 @@
        // The replay window can also contain live model selections. Only the
        // bridge's explicit marker makes a selection historical.
        const updates = extractSessionUpdates(msg.event, hasPendingPrompt, msg.replay === true);
-@@ -1573,7 +1574,7 @@
+@@ -1661,7 +1662,7 @@ export function wireEvents(deps: EventWiringDeps): void {
              // the same gate `extractSessionUpdates` applies via
              // `hasPendingPrompt` (design D10).
              const applied =
@@ -583,7 +626,7 @@
                  ? { status: updates.status }
                  : updates;
              // `streaming`/`idle` disagreements mean a run-boundary event was
-@@ -2506,7 +2507,7 @@
+@@ -2582,7 +2583,7 @@ export function wireEvents(deps: EventWiringDeps): void {
          // is folded to "ask_user".
          const promptKind = (msg as any).prompt?.metadata?.kind;
          const isFileAccessPrompt = typeof promptKind === "string" && (FILE_ACCESS_KINDS as readonly string[]).includes(promptKind);
@@ -592,7 +635,7 @@
            sessionManager.update(sessionId, { currentTool: "ask_user" });
            browserGateway.broadcastSessionUpdated(sessionId, { currentTool: "ask_user" });
          }
-@@ -2570,7 +2571,7 @@
+@@ -2646,7 +2647,7 @@ export function wireEvents(deps: EventWiringDeps): void {
        // derived value — a real tool that started meanwhile must not be stomped.
        if (
          !replayingSessions.has(sessionId) &&
@@ -601,9 +644,11 @@
          sessionManager.get(sessionId)?.currentTool === "ask_user"
        ) {
          sessionManager.update(sessionId, { currentTool: null });
+diff --git a/packages/server/src/questions/__tests__/question-routes.test.ts b/packages/server/src/questions/__tests__/question-routes.test.ts
+index 2a183b8f9..d84850f05 100644
 --- a/packages/server/src/questions/__tests__/question-routes.test.ts
 +++ b/packages/server/src/questions/__tests__/question-routes.test.ts
-@@ -268,6 +268,10 @@
+@@ -273,6 +273,10 @@ describe("question REST roads", () => {
        ["confirm false", { type: "confirm", options: undefined }, { answer: "false" }, 200],
        ["confirm junk", { type: "confirm", options: undefined }, { answer: "yes" }, 400],
        ["select option", { type: "select" }, { answer: "Resume" }, 200],
@@ -614,9 +659,11 @@
        ["select non-option", { type: "select" }, { answer: "Nope" }, 400],
        ["multiselect ok", { type: "multiselect" }, { answer: '["Resume"]' }, 200],
        ["multiselect empty", { type: "multiselect" }, { answer: "[]" }, 200],
+diff --git a/packages/server/src/questions/__tests__/question-store.test.ts b/packages/server/src/questions/__tests__/question-store.test.ts
+index f2698a8ca..af22ce71e 100644
 --- a/packages/server/src/questions/__tests__/question-store.test.ts
 +++ b/packages/server/src/questions/__tests__/question-store.test.ts
-@@ -66,6 +66,18 @@
+@@ -66,6 +66,18 @@ describe("question store", () => {
    }
    const settle = () => new Promise<void>((r) => setImmediate(r));
  
@@ -635,9 +682,11 @@
    describe("tracking + ids (test-plan #E5)", () => {
      it("tracked prompt → record; same id on re-send; new id for another prompt", () => {
        const { store } = make();
+diff --git a/packages/server/src/questions/question-answer.ts b/packages/server/src/questions/question-answer.ts
+index 9e98efda4..ee15a5161 100644
 --- a/packages/server/src/questions/question-answer.ts
 +++ b/packages/server/src/questions/question-answer.ts
-@@ -45,11 +45,16 @@
+@@ -45,11 +45,16 @@ export function transmitClaimed(
   */
  export function relayBrowserPromptResponse(
    store: QuestionStore | undefined,
@@ -655,9 +704,11 @@
 +  }
    return transmitClaimed(store, claim.id, send);
  }
+diff --git a/packages/server/src/questions/question-routes.ts b/packages/server/src/questions/question-routes.ts
+index 74f75f057..54ed07b89 100644
 --- a/packages/server/src/questions/question-routes.ts
 +++ b/packages/server/src/questions/question-routes.ts
-@@ -93,9 +93,11 @@
+@@ -93,9 +93,11 @@ export function registerQuestionRoutes(fastify: FastifyInstance, deps: QuestionR
      const rec = open.record;
      if (rec.origin === "file") return fail(reply, 403, "file-access prompts are answered on the access approval surface");
  
@@ -670,9 +721,11 @@
          body.answer,
        );
        if (!valid.ok) return fail(reply, 400, valid.reason);
+diff --git a/packages/server/src/questions/question-store.ts b/packages/server/src/questions/question-store.ts
+index eb6e1287b..5e97416b3 100644
 --- a/packages/server/src/questions/question-store.ts
 +++ b/packages/server/src/questions/question-store.ts
-@@ -78,6 +78,7 @@
+@@ -78,6 +78,7 @@ interface QuestionRecord {
    options?: string[];
    /** Inline "Other" opt-in from the live prompt metadata; never persisted. See change: add-ask-user-inline-other. */
    allowOther?: true;
@@ -680,7 +733,7 @@
    questions?: BatchQuestion[];
    origin?: QuestionOrigin;
    /** Context message (`metadata.message`); in memory only, never persisted. */
-@@ -168,6 +169,7 @@
+@@ -168,6 +169,7 @@ export function createQuestionStore(deps: QuestionStoreDeps): QuestionStore {
    }
  
    function persist(rec: QuestionRecord): void {
@@ -688,7 +741,7 @@
      const file: QuestionFile = {
        version: 1,
        id: rec.id,
-@@ -273,6 +275,7 @@
+@@ -274,6 +276,7 @@ export function createQuestionStore(deps: QuestionStoreDeps): QuestionStore {
        question: rec.question,
        ...(rec.options ? { options: rec.options } : {}),
        ...(rec.allowOther ? { allowOther: true as const } : {}),
@@ -696,7 +749,7 @@
        ...(rec.brief !== undefined ? { brief: rec.brief } : {}),
        ...(rec.briefLabel ? { briefLabel: rec.briefLabel } : {}),
        snapshot: rec.snapshot,
-@@ -324,6 +327,7 @@
+@@ -325,6 +328,7 @@ export function createQuestionStore(deps: QuestionStoreDeps): QuestionStore {
          question: typeof prompt.question === "string" ? prompt.question : "",
          ...(Array.isArray(prompt.options) ? { options: prompt.options.filter((o): o is string => typeof o === "string") } : {}),
          ...(metadata?.allowOther === true ? { allowOther: true as const } : {}),
@@ -704,7 +757,7 @@
          ...(Array.isArray(metadata?.questions) ? { questions: batchQuestionsOf(metadata!.questions as unknown[]) } : {}),
          ...(originOf(msg, session) ? { origin: originOf(msg, session) } : {}),
          ...(message !== undefined ? { message } : {}),
-@@ -355,7 +359,7 @@
+@@ -356,7 +360,7 @@ export function createQuestionStore(deps: QuestionStoreDeps): QuestionStore {
            rec.briefLabel = "provided";
          } else if (decision.kind === "disabled") {
            rec.briefStatus = "unavailable";
@@ -713,9 +766,11 @@
            rec.briefStatus = "unavailable"; // file-access prompts are read-only: never send them to a model
          } else {
            needsGeneration = true;
+diff --git a/packages/shared/src/prompt-answer.ts b/packages/shared/src/prompt-answer.ts
+index 3eb6b581b..b6fcf9f3b 100644
 --- a/packages/shared/src/prompt-answer.ts
 +++ b/packages/shared/src/prompt-answer.ts
-@@ -53,6 +53,7 @@
+@@ -53,6 +53,7 @@ export type AnswerValidation = { ok: true } | { ok: false; reason: string };
  
  export interface ValidatablePrompt {
    type: string;
@@ -723,7 +778,7 @@
    options?: string[];
    /** Inline "Other" opt-in. See change: add-ask-user-inline-other. */
    allowOther?: boolean;
-@@ -146,6 +147,9 @@
+@@ -150,6 +151,9 @@ function validateBatchEntry(
   * `prompt`. Text-only: batch `input` entries carrying `images` are rejected.
   */
  export function validateQuestionAnswer(prompt: ValidatablePrompt, answer: string): AnswerValidation {
@@ -733,9 +788,11 @@
    const options = prompt.options ?? [];
    const other = isOtherAllowed({ allowOther: prompt.allowOther, options });
    switch (prompt.type) {
+diff --git a/packages/shared/src/question-types.ts b/packages/shared/src/question-types.ts
+index f5b7097be..58693cd97 100644
 --- a/packages/shared/src/question-types.ts
 +++ b/packages/shared/src/question-types.ts
-@@ -50,6 +50,8 @@
+@@ -56,6 +56,8 @@ export interface QuestionSnapshot {
  }
  
  export interface QuestionDetail extends QuestionRow {

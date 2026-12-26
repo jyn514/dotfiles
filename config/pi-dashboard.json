@@ -5,7 +5,6 @@
   "reopenSessionsAfterShutdown": "off",
   "registerAskUserTool": false,
   "listenOnLoopback": true,
-  "maxConcurrentSubagents": 0,
   "defaultModel": "",
   "defaultThinkingLevel": "",
   "agentPathGate": {"enabled": false},

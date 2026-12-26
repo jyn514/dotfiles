@@ -1,4 +1,5 @@
-# Downstream web-only; ordered against Dashboard 13fea27249e8b00fc6600c1e91437e22b859b8d2.
+diff --git a/packages/client/src/App.tsx b/packages/client/src/App.tsx
+index 367e33e285900dd103bdd18a7ce7ba76401e430d..394ac542a836da5c078efa6e8367b1f860b6f230 100644
 --- a/packages/client/src/App.tsx
 +++ b/packages/client/src/App.tsx
 @@ -1,6 +1,6 @@
@@ -9,7 +10,7 @@
  import type React from "react";
  import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
  import { Redirect, Route, Switch, useLocation, useRoute, useSearch, useSearchParams } from "wouter";
-@@ -37,7 +37,6 @@
+@@ -37,7 +37,6 @@ import { PreviewOverlayView } from "./components/preview/PreviewOverlayView.js";
  import { Toast, useToast } from "./components/primitives/Toast.js";
  import { AcpEndedCallout } from "./components/session/AcpEndedCallout.js";
  import { FileAccessToastHost } from "./components/session/FileAccessToastHost.js";
@@ -17,7 +18,7 @@
  import { RecoveryOfferHost } from "./components/session/RecoveryOfferHost.js";
  import { SessionBanner } from "./components/session/SessionBanner.js";
  import { SessionHeader } from "./components/session/SessionHeader.js";
-@@ -67,6 +66,7 @@
+@@ -68,6 +67,7 @@ import { useHistoryLoadState } from "./hooks/useHistoryLoadState.js";
  import { useIdleFx } from "./hooks/useIdleFx.js";
  import { selectInflightBashTools } from "./hooks/useInflightBashTools.js";
  import { useInstallPrompt } from "./hooks/useInstallPrompt.js";
@@ -25,7 +26,7 @@
  import { useLaunchSource } from "./hooks/useLaunchSource.js";
  import { useMessageHandler } from "./hooks/useMessageHandler.js";
  import { useMobile } from "./hooks/useMobile.js";
-@@ -74,7 +74,6 @@
+@@ -75,7 +75,6 @@ import { useNetworkDenied } from "./hooks/useNetworkDenied.js";
  import { useOpenSpecReader } from "./hooks/useOpenSpecReader.js";
  import { type OpenSpecGetInflight, useOpenSpecReconcile } from "./hooks/useOpenSpecReconcile.js";
  import { usePiResourceFileFetch } from "./hooks/usePiResourceFileFetch.js";
@@ -33,7 +34,17 @@
  import { useSidebarState } from "./hooks/useSidebarState.js";
  import { useStaleToolReconcile } from "./hooks/useStaleToolReconcile.js";
  import { useWebSocket } from "./hooks/useWebSocket.js";
-@@ -182,9 +181,6 @@
+@@ -175,9 +174,6 @@ const NAV_TRACKER = { predecessor, popNav };
+ // Sudo credential dialog host: its own chunk, off the entry gzip cap (mdi-chunk-size).
+ // The request/cache bus stays in the entry (useMessageHandler); only the UI is lazy.
+ // See change: add-sudo-credential-prompt.
+-const SudoCredentialHost = lazy(() =>
+-  import("./components/SudoCredentialDialog.js").then((m) => ({ default: m.SudoCredentialHost })),
+-);
+ const ChatViewMenu = lazy(() =>
+   import("./components/chat/ChatViewMenu.js").then((m) => ({ default: m.ChatViewMenu })),
+ );
+@@ -190,9 +186,6 @@ const ProvisionPromptHost = lazy(() =>
    import("./components/access-grant/ProvisionPromptHost.js").then((m) => ({ default: m.ProvisionPromptHost })),
  );
  // The Remote access dialog (wizard, step bodies, QR) stays off the entry chunk: it loads on first open.
@@ -43,7 +54,7 @@
  const PairingApprovalHost = lazy(() =>
    import("./components/pairing-approval/PairingApprovalHost.js").then((m) => ({ default: m.PairingApprovalHost })),
  );
-@@ -1519,11 +1515,7 @@
+@@ -1532,11 +1525,7 @@ export default function App() {
      navigate,
    });
  
@@ -56,7 +67,7 @@
    const globalRefreshRequestedRef = useRef(false);
    useEffect(() => {
      if (status !== "connected" || globalRefreshRequestedRef.current) return;
-@@ -1531,8 +1523,7 @@
+@@ -1544,8 +1533,7 @@ export default function App() {
      // bridge handler runs in pi; ended sessions have no live WS). Status
      // values: "active" | "idle" | "streaming" — anything but "ended".
      let liveSession: string | undefined;
@@ -66,7 +77,7 @@
      for (const [id, s] of sessions) {
        if (s.status === "ended") continue;
        if (s.driver !== "acp") { liveSession = id; break; }
-@@ -1540,12 +1531,6 @@
+@@ -1553,12 +1541,6 @@ export default function App() {
      }
      if (!liveSession) return;
      globalRefreshRequestedRef.current = true;
@@ -79,7 +90,7 @@
      send({ type: "request_models", sessionId: liveSession });
    }, [status, sessions, send]);
  
-@@ -2190,21 +2175,8 @@
+@@ -2173,21 +2155,8 @@ export default function App() {
    // session list changes. See change: add-session-tags.
    const allTags = useMemo(() => allTagsInUse(Array.from(sessions.values())), [sessions]);
  
@@ -102,7 +113,7 @@
      ...(installPrompt.canInstall && !installPrompt.isInstalled
        ? [
            {
-@@ -2220,12 +2192,6 @@
+@@ -2203,12 +2172,6 @@ export default function App() {
        : []),
    ];
  
@@ -115,7 +126,7 @@
    const sessionList = (
      <SessionList
        sessions={Array.from(sessions.values())}
-@@ -3103,19 +3069,7 @@
+@@ -3086,19 +3049,7 @@ export default function App() {
      // Embed: desktop shows the embed home in the content area; the mobile list
      // panel already shows it, so the (off-screen) detail panel renders nothing
      // rather than a second copy.
@@ -136,7 +147,13 @@
    };
  
    // Outer chrome ErrorBoundary — defense-in-depth for first-party shell
-@@ -3361,7 +3315,6 @@
+@@ -3341,13 +3292,11 @@ export default function App() {
+         <SpawnErrorToastHost />
+         <RecoveryOfferHost onReopen={(ids) => { for (const id of ids) handleResumeSession(id, "continue"); }} onDismiss={(ids) => send({ type: "recovery_dismiss", sessionIds: ids })} />
+         <Suspense fallback={null}>
+-          <SudoCredentialHost send={send} connected={status === "connected"} sessionLabel={(id) => sessions.get(id)?.name} />
+         </Suspense>
+         {firstLaunchModal}
          {grantPromptHost}
          {provisionPromptHost}
          {pairingApprovalHost}
@@ -144,7 +161,7 @@
          <MobileShell
            depth={mobileDepth}
            onBack={() => {
-@@ -3377,7 +3330,6 @@
+@@ -3363,7 +3312,6 @@ export default function App() {
                ) : (
                  <>
                    <InstallBanner canInstall={installPrompt.canInstall} isIOS={installPrompt.isIOS} isInstalled={installPrompt.isInstalled} prompt={installPrompt.prompt} />
@@ -152,7 +169,7 @@
                    {connectionBanner}
                    {sessionList}
                  </>
-@@ -3420,7 +3372,6 @@
+@@ -3406,7 +3354,6 @@ export default function App() {
        {grantPromptHost}
        {provisionPromptHost}
        {pairingApprovalHost}
@@ -160,17 +177,27 @@
        {/* Concurrent worktree-init stack — fixed overlay, mounted in both shells
            (mobile branch above) so desktop also surfaces it. See change:
            friendlier-worktree-init. */}
+@@ -3452,7 +3399,6 @@ export default function App() {
+         {connectionBanner}
+         <RecoveryOfferHost onReopen={(ids) => { for (const id of ids) handleResumeSession(id, "continue"); }} onDismiss={(ids) => send({ type: "recovery_dismiss", sessionIds: ids })} />
+         <Suspense fallback={null}>
+-          <SudoCredentialHost send={send} connected={status === "connected"} sessionLabel={(id) => sessions.get(id)?.name} />
+         </Suspense>
+         {/* Folder-scoped editor pane (hosts terminal tabs via the keep-alive
+             TerminalPaneLayer — single <TerminalView> mount per id). See change:
+diff --git a/packages/client/src/components/session/SessionList.tsx b/packages/client/src/components/session/SessionList.tsx
+index aa47d9fe58bc8a9cb5977e544a398d7738bf4d1e..777a466f692121ad68e81d679971258ff55fabd1 100644
 --- a/packages/client/src/components/session/SessionList.tsx
 +++ b/packages/client/src/components/session/SessionList.tsx
-@@ -66,7 +66,6 @@
+@@ -68,7 +68,6 @@ import { type SessionMenuScope, SessionMenuScopeContext, type SessionMenuState,
  import { encodeFolderPath } from "../../lib/util/folder-encoding.js";
  import { truncatePathMiddle } from "../../lib/util/truncate-path.js";
  import { useYoloAppBar, YoloBarLink } from "../access-grant/YoloIndicators.js";
 -import { FolderActionBanner } from "../folder/FolderActionBanner.js";
  import { FolderActionsMenu, type FolderMenuItem, type FolderMenuRadioGroup } from "../folder/FolderActionsMenu.js";
  import { FolderSpawnButtons } from "../folder/FolderSpawnButtons.js";
- import { initializeSpawnOpts, siblingSpawnOpts } from "../../lib/spawn/spawn-opts.js";
-@@ -2395,16 +2394,6 @@
+ import { FolderStatusCapsule, WidgetBarProbe } from "../folder/FolderStatusCapsule.js";
+@@ -2495,17 +2494,6 @@ export function SessionList({ sessions, selectedId, onSelect: onSelectProp, reve
                hides the banner block, but a folder that cannot proceed still
                surfaces the compact warning chip. See change:
                add-focus-mode-and-card-block-toggles (Safety cues survive). */}
@@ -182,12 +209,13 @@
 -              onInitializeProject={onSpawnSession ? (c) => onSpawnSession(c, undefined, initializeSpawnOpts(c, PROJECT_INIT_PROMPT)) : undefined}
 -              onStatusChange={refetchInit}
 -              compact
+-              suppressChip={focusEnabled}
 -            />
 -          )}
            {!isCollapsed && !isStub && (<>
            {/* Git info + folder actions share ONE compact row (variant B):
                branch/commit left, Initialize + settings gear right-grouped.
-@@ -2435,21 +2424,6 @@
+@@ -2536,22 +2524,6 @@ export function SessionList({ sessions, selectedId, onSelect: onSelectProp, reve
              </div>
              {groupByChip}
            </div>
@@ -205,13 +233,39 @@
 -            onInitializeProject={onSpawnSession ? (c) => onSpawnSession(c, undefined, initializeSpawnOpts(c, PROJECT_INIT_PROMPT)) : undefined}
 -            onStatusChange={refetchInit}
 -            compact={!showFolderBanner}
+-            suppressChip={focusEnabled}
 -          />
            {/* Slot-pill grid: the plugin slot sections (Automations / Goals /
                KB) + OpenSpec render as single-concern pills in a 2-col grid that
                collapses to 1-col at mobile width. A section that renders null
+diff --git a/packages/client/src/components/settings/SettingsPanel.tsx b/packages/client/src/components/settings/SettingsPanel.tsx
+index 8148a7df2f9145d79b5f1e88aaad065ea5677de7..0dc0bdd363150991187648192d5cb6cf0c2dbc4f 100644
+--- a/packages/client/src/components/settings/SettingsPanel.tsx
++++ b/packages/client/src/components/settings/SettingsPanel.tsx
+@@ -100,7 +100,6 @@ import { RESOURCE_PAGE_TYPE, type ResourcePageId, ScopedResourceGrid } from "../
+ import { AccessPromptsSection } from "./AccessPromptsSection.js";
+ import { AccessSection } from "./AccessSection.js";
+ import { AgentPathGateSection } from "./AgentPathGateSection.js";
+-import { SudoCredentialSection } from "./SudoCredentialSection.js";
+ import { AllowedHostsSection } from "./AllowedHostsSection.js";
+ import { CanvasTypesSettingsSection } from "./CanvasTypesSettingsSection.js";
+ import { CardSectionsSection } from "./CardSectionsSection.js";
+@@ -2751,10 +2750,6 @@ export function SettingsPanel({ availableModels, onMessage, ws, onBack, selected
+                   envOverride={config.agentPathGateEnvOverride ?? null}
+                   onChange={(next) => update((c) => { c.agentPathGate = next; })}
+                 />
+-                <SudoCredentialSection
+-                  value={config.sudoCredentialPrompt ?? DEFAULT_SUDO_CREDENTIAL_PROMPT}
+-                  onChange={(next) => update((c) => { c.sudoCredentialPrompt = next; })}
+-                />
+                 <Section title={t("settings.pairDevice", undefined, "Pair a device")}>
+                   {/* A route, not a duplicate (D2): Security keeps the words an
+                       operator expects and one click to the act, which lives on
+diff --git a/packages/client/src/hooks/__tests__/usePluginEnabledSet.test.tsx b/packages/client/src/hooks/__tests__/usePluginEnabledSet.test.tsx
+index 5f08fc23ac54acd33e539e8f8b1fb5fbc6b1b814..38e285b48fa3d021bce794bdd121f2f0e20d561e 100644
 --- a/packages/client/src/hooks/__tests__/usePluginEnabledSet.test.tsx
 +++ b/packages/client/src/hooks/__tests__/usePluginEnabledSet.test.tsx
-@@ -89,7 +89,7 @@
+@@ -89,7 +89,7 @@ describe("usePluginEnabledSet → plugins_changed", () => {
      await act(async () => {
        await fetchMock().mock.results[0]?.value;
      });
@@ -220,7 +274,7 @@
      const callsBefore = setEnabledSet.mock.calls.length;
  
      act(() => {
-@@ -110,7 +110,7 @@
+@@ -110,7 +110,7 @@ describe("usePluginEnabledSet → plugins_changed", () => {
  });
  
  // test-plan #E90 / task 6.14 (recompute on registration). See change: decouple-plugins-from-core.
@@ -229,7 +283,7 @@
    const SLOTS = ["settings-section", "session-card-badge", "command-route", "tool-renderer"] as const;
    function registryWithFlows() {
      const registry = createSlotRegistry();
-@@ -128,12 +128,12 @@
+@@ -128,12 +128,12 @@ describe("usePluginEnabledSet → enable filter default-allow + recompute trigge
      return view;
    }
  
@@ -244,7 +298,7 @@
    });
  
    it("health {flows, enabled:false} → flows hidden in every slot, still listed for the activation UI", async () => {
-@@ -144,23 +144,23 @@
+@@ -144,23 +144,23 @@ describe("usePluginEnabledSet → enable filter default-allow + recompute trigge
      expect(registry.getAllPluginsForActivationUi().map((p) => p.id)).toContain("flows");
    });
  
@@ -272,9 +326,11 @@
    });
  
    it("one recompute per trigger: plugin_config_update and plugins_changed each apply exactly once", async () => {
+diff --git a/packages/client/src/hooks/usePluginEnabledSet.ts b/packages/client/src/hooks/usePluginEnabledSet.ts
+index 456c8cbde14cc0de8f07f46acb1d414076303172..3c573f64f301b33c6cffafdd4fe4f2ce93d40343 100644
 --- a/packages/client/src/hooks/usePluginEnabledSet.ts
 +++ b/packages/client/src/hooks/usePluginEnabledSet.ts
-@@ -58,27 +58,11 @@
+@@ -58,27 +58,11 @@ export function usePluginEnabledSet(registry: SlotRegistry): PluginEnabledSetSta
      function applySnapshot(plugins: ReadonlyArray<PluginStatusLike>) {
        lastPlugins.current = plugins;
        try {
@@ -306,7 +362,7 @@
          for (const p of plugins) {
            if (p.enabled !== false) enabled.add(p.id);
          }
-@@ -121,7 +105,7 @@
+@@ -121,7 +105,7 @@ export function usePluginEnabledSet(registry: SlotRegistry): PluginEnabledSetSta
        if (Array.isArray(plugins)) applySnapshot(plugins);
      };
      // A runtime plugin registered AFTER the status read: its id is now in the registry summaries, so
@@ -315,17 +371,19 @@
      // first read there is nothing to re-apply (the first read sees the registered plugin anyway).
      const onRuntimeRegistered = () => {
        if (lastPlugins.current) applySnapshot(lastPlugins.current);
+diff --git a/packages/client/src/lib/chat/event-reducer.ts b/packages/client/src/lib/chat/event-reducer.ts
+index daa7d604b2586966538ddbabede121d119f78a78..47e3658009d1bc085c1e624118d62cee8338f418 100644
 --- a/packages/client/src/lib/chat/event-reducer.ts
 +++ b/packages/client/src/lib/chat/event-reducer.ts
-@@ -22,6 +22,7 @@
- // per-session-events store the plugin runtime owns.
+@@ -23,6 +23,7 @@ import {
  import { parseSkillBlock, type SkillBlock } from "@blackbelt-technology/pi-dashboard-shared/skill-block-parser.js";
  import type { DashboardEvent } from "@blackbelt-technology/pi-dashboard-shared/types.js";
+ import { matchesEventTypePattern } from "@blackbelt-technology/pi-dashboard-shared/dashboard-plugin/event-type-owners.js";
 +import { WEB_ONLY_REFUSAL } from "@blackbelt-technology/pi-dashboard-shared/web-only.js";
  import { ownerOfEventType } from "../plugins/event-type-owners.js";
  import { isPluginEntryType } from "../plugins/plugin-entry-types.js";
  import {
-@@ -2888,6 +2889,11 @@
+@@ -2875,6 +2876,11 @@ export function reduceEvent(
        break;
      }
  
@@ -337,7 +395,7 @@
      case "session_compact": {
        next.messages = [
          ...next.messages,
-@@ -3031,6 +3037,10 @@
+@@ -3018,6 +3024,10 @@ export function reduceEvent(
        const status = data.status as string;
        const message = data.message as string | undefined;
        next.pendingPrompt = undefined;
@@ -348,9 +406,11 @@
        // Upsert: a terminal status (completed/error) for the same command
        // transitions the most recent matching started row in place, instead of
        // appending a duplicate. Keeps chat clean for started → terminal pairs.
+diff --git a/packages/client/src/lib/plugins/__tests__/plugin-availability.test.ts b/packages/client/src/lib/plugins/__tests__/plugin-availability.test.ts
+index 6cd55db03ac1fd98bf760d273dca6abc818d56ee..a1e4042b2e44481f14348b7f6c8be6e1500d8eaf 100644
 --- a/packages/client/src/lib/plugins/__tests__/plugin-availability.test.ts
 +++ b/packages/client/src/lib/plugins/__tests__/plugin-availability.test.ts
-@@ -25,9 +25,9 @@
+@@ -25,9 +25,9 @@ describe("pluginAvailability", () => {
      expect(["ok", "off", "failed", "refused"].map(isPluginUnavailable)).toEqual([false, true, true, true]);
    });
  
@@ -362,9 +422,11 @@
    });
  
    it("notifies subscribers only when availability actually changes", () => {
+diff --git a/packages/client/src/lib/plugins/plugin-availability.ts b/packages/client/src/lib/plugins/plugin-availability.ts
+index aa0d6f8fab565495b82bcae86afa6de451e2571c..84e439a6b4d3cbb4fcfc0a87cf85279d87892a85 100644
 --- a/packages/client/src/lib/plugins/plugin-availability.ts
 +++ b/packages/client/src/lib/plugins/plugin-availability.ts
-@@ -27,14 +27,14 @@
+@@ -27,14 +27,14 @@ export interface PluginStatusLike {
  export interface PluginAvailabilitySnapshot {
    /**
     * True only when a status read happened AND it lists the plugin as
@@ -382,17 +444,19 @@
  }
  
  // `null` table = no status read yet. id → available once read.
+diff --git a/packages/extension/src/__tests__/project-trust.test.ts b/packages/extension/src/__tests__/project-trust.test.ts
+index 11bb3baa1011a28708b67a50d4b838e3b336bf40..e20839c09388e9fafad9adf46339887f6e57ceae 100644
 --- a/packages/extension/src/__tests__/project-trust.test.ts
 +++ b/packages/extension/src/__tests__/project-trust.test.ts
-@@ -22,7 +22,6 @@
+@@ -22,7 +22,6 @@ import {
  } from "@blackbelt-technology/pi-dashboard-shared/pi-trust-resource-digest.js";
  import { hookDefHash } from "@blackbelt-technology/pi-dashboard-shared/worktree-init-hook.js";
- import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+ import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 -import { registerProjectTrust } from "../bridge-handlers/lifecycle.js";
  import { decideBridgeProjectTrust, type ProjectTrustDecisionInput, type ProjectTrustDeps, readEventCwd } from "../project-trust.js";
  import { createHttpLiveQuery, isRemoteBridge, type LiveQueryFn, type LiveQueryResult } from "../project-trust-live.js";
  import { __resetSpawnToken, captureSpawnTokenAtActivation, consumeSpawnToken } from "../spawn-token.js";
-@@ -732,70 +731,9 @@
+@@ -863,70 +862,9 @@ describe("#P4 the deadline covers the proof check", () => {
    }, 30_000);
  });
  
@@ -466,9 +530,12 @@
  });
  
  describe("remote live query targets the dashboard HTTP origin (fix-remote-bridge-ticket-origin)", () => {
+diff --git a/packages/extension/src/__tests__/web-only-boundary.test.ts b/packages/extension/src/__tests__/web-only-boundary.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..4e83d7055a7ed957b33fcc3ba101a09afe37366d
 --- /dev/null
 +++ b/packages/extension/src/__tests__/web-only-boundary.test.ts
-@@ -0,0 +1,70 @@
+@@ -0,0 +1,86 @@
 +/** Downstream fixed web-only contract. Native web controls remain; Dashboard adds no agent policy. */
 +import { describe, expect, it, vi } from "vitest";
 +import { readBridgeSource } from "./helpers/bridge-source.js";
@@ -493,6 +560,9 @@
 +    expect(forwarders).not.toContain("inst.enqueueSystemFollowup(");
 +    expect(bridge).not.toContain("function enqueueSystemFollowup(");
 +    expect(bridge).not.toContain("createAutoNamer(");
++  });
++  it("does not install the sudo credential interceptor", () => {
++    expect(bridge).not.toContain("createSudoAskpass");
 +  });
 +  it("never starts the background GitHub PR probe", () => {
 +    expect(bridge).toContain("createPassivePrStatusScheduler()");
@@ -532,6 +602,19 @@
 +    await handleInboundMessage(inst, { type, text: "hello" });
 +    expect(command).toHaveBeenCalled();
 +  });
++  it("keeps plugin ownership projection without dispatching plugin commands", async () => {
++    const setOwnership = vi.fn();
++    const setClaims = vi.fn();
++    const { inst } = makeStubInstance({
++      pluginForwardRegistry: { setOwnership } as never,
++      toolUpdateFilters: { setClaims } as never,
++      polling: {} as never,
++    });
++    const ownership = { type: "plugin_ownership", eventOwners: [], toolClaims: [] };
++    await handleInboundMessage(inst, ownership);
++    expect(setOwnership).toHaveBeenCalledWith(ownership);
++    expect(setClaims).toHaveBeenCalledWith([]);
++  });
 +  it("routes dotfiles question answers to the existing PromptBus", async () => {
 +    const respond = vi.fn();
 +    const { inst } = makeStubInstance({ promptBus: { respond } as never, polling: {} as never });
@@ -539,6 +622,8 @@
 +    expect(respond).toHaveBeenCalledWith(expect.objectContaining({ id: "queue-question", answer: "yes" }));
 +  });
 +});
+diff --git a/packages/extension/src/bridge-handlers/dispatch.ts b/packages/extension/src/bridge-handlers/dispatch.ts
+index 18bbc4d4d91a3e856fcd0867834d1f85b561d3ea..af7cab6d2efdda5307880536abcb881528c565ba 100644
 --- a/packages/extension/src/bridge-handlers/dispatch.ts
 +++ b/packages/extension/src/bridge-handlers/dispatch.ts
 @@ -1,3 +1,4 @@
@@ -555,12 +640,12 @@
 -import type { McpTokenMintedPayload } from "../mcp-token-delivery.js";
 -import { refreshAfterCredentialsReload } from "../model-refresh.js";
  import { emitPendingPrompts } from "../pending-prompt-emitter.js";
--import { buildProviderCatalogue, reloadProviders, toModelInfo } from "../provider-register.js";
+-import { buildProviderCatalogue, hasRegisteredCopies, reloadProviders, toModelInfo } from "../provider-register.js";
 -import { filterByEnabledModels } from "../session-sync.js";
- import { serveSubagentResync } from "../subagent-forward-sites.js";
  import { readTranscriptChunk, type TranscriptCursor } from "../transcript-backfill.js";
  import { handleUiManagement } from "../ui-modules.js";
-@@ -63,6 +59,13 @@
+ import type { BridgeInstance } from "./instance.js";
+@@ -62,6 +58,13 @@ export async function handleInboundMessage(inst: BridgeInstance, data: unknown):
    const pi = inst.pi;
    if (!inst.isActive()) return; // Stale listener guard
    const msg = data as ServerToExtensionMessage;
@@ -574,7 +659,7 @@
    // Prompt-rate bound (B21): ONE bucket per bridge PROCESS across every
    // turn-starting command, spent before the command does any work. Keyed by the
    // process-global `shared` state, not the `ConnectionManager`: `/reload` builds a
-@@ -144,91 +147,8 @@
+@@ -143,100 +146,8 @@ export async function handleInboundMessage(inst: BridgeInstance, data: unknown):
      inst.pluginRequests.handleReply(msg);
      return;
    }
@@ -584,6 +669,8 @@
 -  if (inst.vaultDelivery.onServerMessage(msg)) return;
 -  // Agent path gate: grant-store identity + grant results (never re-emitted).
 -  if (inst.pathGate.onServerMessage(msg as { type?: string })) return;
+-  // Reserve-path answer (never re-emitted). See change: serve-live-previews-on-capability-origin (D9).
+-  if (inst.previewPathLink?.handleResult(msg as { type?: string; requestId?: unknown; path?: unknown; error?: unknown })) return;
 -  if (msg.type === "mcp_token_minted") {
 -    // The minted MCP bearer (+ /mcp url) arrives on the session-private
 -    // lane and is registered with pi's built-in MCP — never placed in
@@ -600,6 +687,8 @@
 -      // Explicit Settings → Refresh models: force-re-register the named
 -      // providers so their /models list is re-fetched. Older servers omit the
 -      // field. See change: add-provider-models-refresh.
+-      // Reload stored credentials first: a shared-key copy fingerprints the base key.
+-      inst.cachedModelRegistry?.authStorage?.reload?.();
 -      const force = Array.isArray(msg.refreshProviders)
 -        ? msg.refreshProviders.filter((n: unknown): n is string => typeof n === "string")
 -        : [];
@@ -613,12 +702,17 @@
 -          `[dashboard] hot-reloaded providers: added=${JSON.stringify(diff.added)} removed=${JSON.stringify(diff.removed)} changed=${JSON.stringify(diff.changed)}`,
 -        );
 -      }
--      inst.cachedModelRegistry?.authStorage?.reload?.();
 -      // pi 0.84.0: await + inspect refresh() so getAvailable() below sees
 -      // the refreshed catalogue. Scoped to touched providers; an empty diff
 -      // (credential-only change) runs a local full refresh.
 -      // See changes: update-pi-core-0-84-adopt-apis, refresh-models-on-provider-change.
 -      await refreshAfterCredentialsReload(inst.cachedModelRegistry, diff);
+-      // Copies take the base's effective models: re-register them once more after the
+-      // refresh so a changed base models.json block / model list lands without a write.
+-      // Snapshot-diffed, so a no-op when nothing changed. See change: add-provider-advanced-settings (D6).
+-      if (hasRegisteredCopies()) {
+-        await reloadProviders(pi).catch((err) => console.error("[dashboard] copy re-registration failed:", err));
+-      }
 -    } catch (err) { console.error("[dashboard] credentials reload failed:", err); }
 -    // Push updated models list to dashboard client
 -    if (inst.cachedModelRegistry && inst.sessionReady) {
@@ -668,7 +762,7 @@
    // Graceful stop-after-turn: latch a per-session flag; the next turn_end
    // shuts the session down cleanly. Idempotent. See change:
    // adopt-pi-071-072-073-features.
-@@ -240,108 +160,6 @@
+@@ -248,108 +159,6 @@ export async function handleInboundMessage(inst: BridgeInstance, data: unknown):
    // only targets bridges whose cwd is inside the worktree. See change:
    // redesign-composer-session-strip (D5).
    if (routeGitInfoRefresh(msg, { prStatus: inst.prStatus, gitTracker: inst.polling.gitTracker })) return;
@@ -777,12 +871,10 @@
    // Route PromptBus responses from dashboard client
    if (msg.type === "prompt_response" && inst.promptBus) {
      inst.promptBus.respond({
-@@ -353,23 +171,6 @@
-       // See change: add-ask-user-input-multiline-paste.
-       images: (msg as any).images,
+@@ -363,26 +172,7 @@ export async function handleInboundMessage(inst: BridgeInstance, data: unknown):
      });
--    return;
--  }
+     return;
+   }
 -  // Legacy architect_prompt_response routing REMOVED.
 -  // Previously routed to flow:prompt-response + cancelAllPending().
 -  // Now handled by PromptBus: dashboard sends prompt_response,
@@ -798,12 +890,20 @@
 -      const data = (msg as { data?: unknown }).data;
 -      pi.events.emit(eventType, data && typeof data === "object" ? (data as Record<string, unknown>) : {});
 -    }
-     return;
-   }
-   // Subagent resync (D2): reply with the latest retained snapshot of a
+-    return;
+-  }
+-  // Plugin ownership table (D1): manifest event-type + tool-renderer ownership,
+-  // sent by the server on every session_register. Releases held plugin
+-  // declarations. See change: move-subagents-to-plugin.
++  // Ownership declarations only affect projection of user-installed plugins.
+   if (msg.type === "plugin_ownership") {
+     inst.pluginForwardRegistry.setOwnership(msg);
+     inst.toolUpdateFilters.setClaims(msg.toolClaims);
+diff --git a/packages/extension/src/bridge-handlers/forwarders.ts b/packages/extension/src/bridge-handlers/forwarders.ts
+index 39ebc00f3046e2350807a564e1af287a7166bd3a..e75d50c74cc116ab17ff4723075a5fbaee3d8724 100644
 --- a/packages/extension/src/bridge-handlers/forwarders.ts
 +++ b/packages/extension/src/bridge-handlers/forwarders.ts
-@@ -9,13 +9,11 @@
+@@ -9,11 +9,9 @@ import fs from "node:fs";
  import os from "node:os";
  import { isUnderArtifactRoot, resolveArtifactRoots } from "../artifact-roots.js";
  import { feedPollingEvent, scheduleModelRecheckOnSelect } from "../bridge-polling.js";
@@ -811,14 +911,12 @@
 -import { mapEventToProtocol, redactBeforeSettleContext, redactCompactionEntry } from "../event-forwarder.js";
 +import { mapEventToProtocol, redactCompactionEntry } from "../event-forwarder.js";
  import { flushesParkedText } from "../message-update-coalescer.js";
- import { stripForForward } from "../subagent-frame-strip.js";
- import { isSubagentTick } from "../subagent-tick-throttle.js";
  import { inlineToolResultImages } from "../tool-result-image-inliner.js";
 -import { classifyTurnActionability } from "../turn-actionability.js";
  import type { BridgeInstance } from "./instance.js";
  
  // Forward all pi core events to the dashboard.
-@@ -24,7 +22,6 @@
+@@ -22,7 +20,6 @@ const enrichedEventTypes = [
    "agent_start",
    "agent_end",
    "agent_settled",
@@ -826,7 +924,7 @@
    "turn_end",
    "message_start",
    "message_update",
-@@ -39,17 +36,10 @@
+@@ -37,17 +34,10 @@ const enrichedEventTypes = [
  // Pass-through events: forwarded as-is with no special handling.
  // Unrecognized types render as expandable JSON cards in the dashboard.
  const passThroughEventTypes = [
@@ -846,7 +944,7 @@
    // pi >= 0.84.3. Clears the server-side `compacting` latch on the failure
    // path (see event-status-extraction.ts) — without it a failed or aborted
    // compaction blocks every later reload of the session.
-@@ -60,10 +50,6 @@
+@@ -58,10 +48,6 @@ const passThroughEventTypes = [
    // unconditional (no version gate, not merely inert below an old floor).
    "ui_prompt_start",
    "ui_prompt_end",
@@ -857,7 +955,7 @@
  ] as const;
  // Excluded from subscription (not forwarded):
  // - `context`: carries full message arrays (very large)
-@@ -161,10 +147,6 @@
+@@ -159,10 +145,6 @@ export function registerEnrichedForwarders(inst: BridgeInstance): void {
          if (trackerSynth) {
            inst.sendSyntheticRetryEvent(trackerSynth.eventType, trackerSynth.data);
          }
@@ -868,7 +966,7 @@
          // Bridge shadow follow-up queue: the per-entry drain matcher in
          // the `message_start` handler removes each entry as pi delivers it
          // (mirrors pi's internal `_processAgentEvent`). No bulk clear here
-@@ -175,58 +157,6 @@
+@@ -173,58 +155,6 @@ export function registerEnrichedForwarders(inst: BridgeInstance): void {
          // (above), which fires once per run after pi is idle.
          // See change: update-pi-core-1-3-adopt-apis (design D4).
  
@@ -927,7 +1025,7 @@
        }
        // For model_select, enrich the event data with thinkingLevel
        if (eventType === "model_select") {
-@@ -344,7 +274,6 @@
+@@ -342,7 +272,6 @@ export function registerEnrichedForwarders(inst: BridgeInstance): void {
              // (possibly aborted) empty-actionable chain never shortens the next
              // unrelated prompt's retry budget.
              // See change: fix-gemini-subagent-silent-tool-schema-failure.
@@ -935,7 +1033,7 @@
            } else if (inst.abortLatch.shouldAbort(inst.sessionId)) {
              try { inst.cachedCtx?.abort?.(); } catch { /* idempotent */ }
            }
-@@ -596,7 +525,7 @@
+@@ -575,7 +504,7 @@ export function registerEnrichedForwarders(inst: BridgeInstance): void {
    }
  }
  
@@ -944,7 +1042,7 @@
  export function registerPassThroughForwarders(inst: BridgeInstance): void {
    const pi = inst.pi;
    for (const eventType of passThroughEventTypes) {
-@@ -606,8 +535,8 @@
+@@ -585,8 +514,8 @@ export function registerPassThroughForwarders(inst: BridgeInstance): void {
        if (!inst.sessionReady) return;
        // Same choke point as the enriched loop (D5).
        inst.coalescer.flush();
@@ -955,13 +1053,17 @@
        inst.connection.send(msg);
      }));
    }
+diff --git a/packages/extension/src/bridge-handlers/lifecycle.ts b/packages/extension/src/bridge-handlers/lifecycle.ts
+index 8e300f26d2442a2981e34c19527dc776ad4e8066..67dbfdcac6e9c898cc125c762ca81e028dda207f 100644
 --- a/packages/extension/src/bridge-handlers/lifecycle.ts
 +++ b/packages/extension/src/bridge-handlers/lifecycle.ts
-@@ -12,11 +12,8 @@
+@@ -11,12 +11,9 @@ import { discoverDashboard } from "@blackbelt-technology/pi-dashboard-shared/mdn
+ import { processPidNamespace } from "@blackbelt-technology/pi-dashboard-shared/pid-namespace.js";
  import { isDashboardRunning } from "@blackbelt-technology/pi-dashboard-shared/server-identity.js";
  import { Loader } from "@earendil-works/pi-tui";
- import { cleanupAttachmentsForSession, } from "../ask-user-attachments.js";
+-import { cleanupAttachmentsForSession, } from "../ask-user-attachments.js";
 -import { registerAskUserTool } from "../ask-user-tool.js";
++import { cleanupAttachmentsForSession } from "../ask-user-attachments.js";
  import { connectPromptBusEvents } from "../prompt-bus-events.js";
  import { extractFirstMessage, filterHiddenCommands, getCurrentModelString, isHeadlessRpcSession, safeCwd } from "../bridge-context.js";
 -import { hasExplicitModelArg, shouldApplyDefaultModel } from "../bridge-default-model-gate.js";
@@ -969,7 +1071,7 @@
  import { ensureDisposable, drainDisposables } from "../bridge-polling.js";
  import { buildUserMessageContent } from "../command-handler.js";
  import { DashboardDefaultAdapter } from "../dashboard-default-adapter.js";
-@@ -28,17 +25,13 @@
+@@ -28,17 +25,13 @@ import { createGitPollState, runGitPollTick } from "../git-poll.js";
  import { flipHasUI } from "../hasui-flip.js";
  import { healthUrlForInstance, verifyInstanceIdentity } from "../instance-verification.js";
  import { sendPiVersionIfChanged as _sendPiVersionIfChanged } from "../model-tracker.js";
@@ -988,7 +1090,7 @@
  import { autoStartServer } from "../server-auto-start.js";
  import { launchServer } from "../server-launcher.js";
  import { loadServerPins, notePinEndpoint, serverPinsPath } from "../server-pin-store.js";
-@@ -183,61 +176,15 @@
+@@ -174,61 +167,15 @@ export function registerSessionInfoChanged(inst: BridgeInstance): void {
        if (!inst.isActive() || !inst.sessionReady) return;
        const name = typeof event?.name === "string" ? event.name : pi.getSessionName();
        if (typeof name === "string" && name.length > 0) {
@@ -1054,7 +1156,7 @@
  /** `session_start`: register the session, build the PromptBus, patch `ctx.ui`, arm timers. */
  export function registerSessionStart(inst: BridgeInstance): void {
    const pi = inst.pi;
-@@ -248,20 +195,6 @@
+@@ -239,20 +186,6 @@ export function registerSessionStart(inst: BridgeInstance): void {
      // Bail out if a newer bridge instance has taken over
      if (!inst.isActive()) return;
      const newSessionId = ctx.sessionManager.getSessionId();
@@ -1075,7 +1177,7 @@
      // On session switch/fork (0.65.0+: event.reason replaces session_switch/session_fork events),
      // unregister the old session before re-registering the new one.
      const reason = _event?.reason;
-@@ -295,32 +228,6 @@
+@@ -286,32 +219,6 @@ export function registerSessionStart(inst: BridgeInstance): void {
      inst.cachedCtx = ctx;
      inst.sessionId = newSessionId;
  
@@ -1108,7 +1210,7 @@
      // Wrap sessionManager.appendMessage so that future message_end events can
      // recover the just-generated entry id, even when their setTimeout(0)
      // fires before pi has finished mutating event.message in place. The
-@@ -336,30 +243,6 @@
+@@ -327,30 +234,6 @@ export function registerSessionStart(inst: BridgeInstance): void {
      inst.customWrappedSm = null;
      inst.wrapCustomPersistenceForCtx(ctx);
  
@@ -1139,7 +1241,7 @@
      // Extract session file/dir early — needed for source detection and UI proxy
      const sessionFile = ctx.sessionManager.getSessionFile?.() ?? undefined;
      const sessionDir = ctx.sessionManager.getSessionDir?.() ?? undefined;
-@@ -418,14 +301,6 @@
+@@ -409,14 +292,6 @@ export function registerSessionStart(inst: BridgeInstance): void {
  
      // Listen for adapter registrations from other extensions (e.g. pi-flows)
      if (pi.events) {
@@ -1154,7 +1256,7 @@
        disconnectPromptEvents();
        const bus = inst.promptBus;
        disconnectPromptEvents = connectPromptBusEvents(pi.events, bus, () => inst.isActive() && inst.promptBus === bus);
-@@ -634,22 +509,6 @@
+@@ -625,25 +500,7 @@ export function registerSessionStart(inst: BridgeInstance): void {
      // See change: bridge-owned-cancellable-steer (D7).
      inst.emitQueueUpdate();
  
@@ -1174,10 +1276,14 @@
 -      payload: {},
 -    });
 -
-     // Flush any subagent frames buffered during the not-ready window (D1) so a
-     // reconnect/discovery/reload gap self-heals instead of leaving a running
-     // subagent's detail empty. See change: fix-subagent-live-detail-reliability.
-@@ -687,54 +546,9 @@
+-    // Flush plugin latest/stream messages retained during the not-ready window
+-    // so a reconnect/discovery/reload gap self-heals. See change:
+-    // add-plugin-bridge-contributions, move-subagents-to-plugin.
++    // Drain passive plugin projection retained while this bridge was not ready.
+     inst.pluginForwardRegistry.flush();
+ 
+     // Replay full session history so the dashboard has all messages. A turn
+@@ -678,54 +535,9 @@ export function registerSessionStart(inst: BridgeInstance): void {
          const models = filterByEnabledModels(inst.cachedModelRegistry.getAvailable().map(toModelInfo));
          inst.connection.send({ type: "models_list", sessionId: inst.sessionId, models });
          // See change: replace-hardcoded-provider-lists.
@@ -1232,7 +1338,7 @@
      // Discover or auto-start server (non-blocking — connection will reconnect)
      //
      // When a real launchServer() is about to run (not on mDNS/health-check
-@@ -887,7 +701,6 @@
+@@ -878,7 +690,6 @@ export function registerSessionStart(inst: BridgeInstance): void {
      startMetricsMonitor();
      inst.heartbeatTimer = setInterval(() => {
        if (!inst.isActive()) return;
@@ -1240,10 +1346,14 @@
        inst.connection.send({
          type: "session_heartbeat",
          sessionId: inst.sessionId,
-@@ -919,11 +732,6 @@
+@@ -906,15 +717,6 @@ export function registerSessionStart(inst: BridgeInstance): void {
            pluginForwardRetained: inst.pluginForwardRegistry.stats.buffer.retained,
            pluginForwardDropped:
              inst.pluginForwardRegistry.stats.buffer.dropped + inst.pluginForwardRegistry.stats.buffer.keyRejected,
+-          // Plugin tool-update filter counters (D5). See change: move-subagents-to-plugin.
+-          toolUpdateFilterDeclared: inst.toolUpdateFilters.stats.declared,
+-          toolUpdateFilterRefused: inst.toolUpdateFilters.stats.refused,
+-          toolUpdateFilterApplied: inst.toolUpdateFilters.stats.applied,
 -          // Agent path gate counters (in-root decisions are counted, not logged).
 -          pathGateInRoot: inst.pathGate.counters.inRoot,
 -          pathGateAsked: inst.pathGate.counters.asked,
@@ -1252,7 +1362,7 @@
            // Poll-cost counters (summed across sessions on /api/health).
            // See change: optimize-polling-hot-paths.
            ...pollCost,
-@@ -1070,9 +878,6 @@
+@@ -1061,9 +863,6 @@ export function registerSessionShutdown(inst: BridgeInstance): void {
      // Let the reloaded instance (fresh ExtensionAPI) pass the re-entry guard.
      // See change: fix-terminal-session-dashboard-reload (D4).
      releaseBridgeOwnerOnShutdown(inst.shared, event?.reason);
@@ -1262,9 +1372,11 @@
      inst.shared.isAgentStreaming = false;
      stopMetricsMonitor();
      if (inst.heartbeatTimer) {
+diff --git a/packages/extension/src/bridge.ts b/packages/extension/src/bridge.ts
+index 0fdf490888fb3ac1b367f563e2ca99525f27fecc..1f181454cad10ae6533ad44b5aa5b3fca638cc91 100644
 --- a/packages/extension/src/bridge.ts
 +++ b/packages/extension/src/bridge.ts
-@@ -7,24 +7,20 @@
+@@ -7,25 +7,21 @@
  
  import { randomUUID } from "node:crypto";
  import fs from "node:fs";
@@ -1276,6 +1388,7 @@
  import { processPidNamespace } from "@blackbelt-technology/pi-dashboard-shared/pid-namespace.js";
  import * as git from "@blackbelt-technology/pi-dashboard-shared/platform/git.js";
  import { rendezvousEndpoint } from "@blackbelt-technology/pi-dashboard-shared/rendezvous.js";
+ import { readRoleConfigFromDisk } from "@blackbelt-technology/pi-dashboard-shared/role-config-disk.js";
  import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
  import { AbortLatch } from "./abort-latch.js";
 -import { type AutoNamer, createAutoNamer, type PersistedNamerState, type StreamSimpleFn } from "./auto-session-namer.js";
@@ -1289,8 +1402,8 @@
 +import { registerSessionInfoChanged, registerSessionShutdown, registerSessionStart, registerTurnEnd } from "./bridge-handlers/lifecycle.js";
  import { appendIdentityLog } from "./bridge-identity-log.js";
  import { createPollingHolder, drainDisposables, ensureDisposable, teardownPreviousIncarnation } from "./bridge-polling.js";
- import {
-@@ -32,14 +28,9 @@
+ import { runBridgeShutdown } from "./bridge-shutdown.js";
+@@ -34,15 +30,9 @@ import {
    tryExecSlashTemplate,
    validateImages,
  } from "./command-handler.js";
@@ -1299,19 +1412,19 @@
 -import { createCredentialGuard, createCredentialGuardToolCallHandler } from "./credential-guard.js";
  import { toCustomEntryForward, toCustomMessageForward } from "./custom-entry-forward.js";
 -import { registerDashboardContextInjector } from "./dashboard-context-injector.js";
+-import { applyDefaultModel as applyDefaultModelFromConfig } from "./default-model-apply.js";
  import { runDevBuild } from "./dev-build.js";
 -import { EmptyActionableGuard, } from "./empty-actionable-guard.js";
 -import { resolveGuardConfig } from "./empty-actionable-guard-config.js";
  import { instanceIdFileForSocket, resolveEndpoint } from "./endpoint-resolution.js";
  import { mapEventToProtocol, } from "./event-forwarder.js";
  import { bridgeExtensionIdentity } from "./extension-identity.js";
-@@ -54,24 +45,19 @@
+@@ -55,24 +45,19 @@ import { createGitTracker, type GitTracker } from "./git-tracker.js";
  import { createInboundLimits } from "./inbound-limits.js";
  import { localCredentialPlan, proofFailureLogCause } from "./local-token-header.js";
  import { inlineMessageText, type ReadFileOutcome } from "./markdown-image-inliner.js";
 -import { createMcpDashboardRegistrar, type McpRegistrationApi, } from "./mcp-token-delivery.js";
  import { COALESCE_WINDOW_MS, MessageUpdateCoalescer } from "./message-update-coalescer.js";
- import { buildSpawnNewSessionMessage } from "./spawn-new-session.js";
  import { resetReconnectCaches as _resetReconnectCaches, sendCwdMissingIfChanged as _sendCwdMissingIfChanged, sendModelUpdateIfChanged as _sendModelUpdateIfChanged, sendPiVersionIfChanged as _sendPiVersionIfChanged, sendSessionNameIfChanged as _sendSessionNameIfChanged } from "./model-tracker.js";
 -import { createPathGate } from "./path-gate/index.js";
 -import { Suppression } from "./path-gate/suppression.js";
@@ -1322,6 +1435,7 @@
  import { createPluginRequestClient, installPluginRequest } from "./plugin-request-client.js";
 -import { createPrStatusScheduler, type PrStatusScheduler } from "./pr-status.js";
 +import { createPassivePrStatusScheduler, type PrStatusScheduler } from "./pr-status.js";
+ import { createPreviewPathLink, installBaseReservationListener } from "./preview-path-link.js";
  import { getOwnPgid, } from "./process-scanner.js";
  import { expandPromptTemplateFromDisk } from "./prompt-expander.js";
 -import { activate as activateProviderRegister, awaitStartupProviderModels, buildProviderCatalogue, onProviderChanged, reloadProviders, toModelInfo } from "./provider-register.js";
@@ -1331,7 +1445,16 @@
  import { loadServerPins, serverPinsPath } from "./server-pin-store.js";
  import { replaySessionEntries as _replaySessionEntries, sendStateSync as _sendStateSync, filterByEnabledModels, isLive } from "./session-sync.js";
  import { tryDispatchExtensionCommand } from "./slash-dispatch.js";
-@@ -88,9 +74,6 @@
+@@ -80,8 +65,6 @@ import { buildSpawnNewSessionMessage } from "./spawn-new-session.js";
+ import { captureSpawnTokenAtActivation } from "./spawn-token.js";
+ import { admitSteer, createSteerBuffer } from "./steer-buffer.js";
+ import { ToolUpdateFilterRegistry } from "./tool-update-filter-registry.js";
+-import { createSudoAskpass, createSudoConfigReader } from "./sudo-askpass/index.js";
+-import { sudoMaskState } from "./sudo-askpass/sudo-mask-registry.js";
+ import {
+   createTerminalReload,
+   isBridgeReentry,
+@@ -90,9 +73,6 @@ import {
  import { createTransportDiagnostics } from "./transport-diagnostics.js";
  import { refreshUiModules, type UiModulesBridgeCtx } from "./ui-modules.js";
  import { drainUsageAndSend, makeCacheWarmingDecisionHandler, UsageDrain, } from "./usage-drain.js";
@@ -1341,7 +1464,7 @@
  
  /**
   * Formats the state behind a watchdog force-close for `server.log`.
-@@ -119,45 +102,15 @@
+@@ -121,45 +101,15 @@ function getBridgeState(): BridgeState {
    return (process as any)[BRIDGE_KEY];
  }
  
@@ -1388,50 +1511,48 @@
    } catch (err) {
      // Never crash the host pi agent — dashboard is non-essential
      console.error("[dashboard] Bridge init failed:", err);
-@@ -214,41 +167,9 @@
+@@ -190,6 +140,8 @@ function initBridge(pi: ExtensionAPI) {
+   const generation = (prev.generation ?? 0) + 1;
+   prev.generation = generation;
+   prev.pi = pi;
++  // An in-process reload can inherit the old build's setting; flows reads this field.
++  prev.claudeSubscriptionCompat = false;
+   const inst = createInstance(pi, generation, prev);
+   /** Return true if this bridge instance is still the active one */
+   const isActive = (): boolean => inst.isActive();
+@@ -216,30 +168,7 @@ function initBridge(pi: ExtensionAPI) {
    // instead of the captured ctx, or they crash the host after a session change.
    // See change: fix-stale-ctx-cwd-crash.
    // → inst.cachedCwd (BridgeInstance field; unset until assigned)
 -  inst.pendingDefaultModel = null; // non-null if default model not yet applied (custom provider not ready)
-+  // The flow list is plugin-owned; the web-only bridge never probes or manages it.
- 
--  /** Try to apply the default model from config. Returns the model string if not found (pending), null if applied or no default. */
+-
+-  /**
+-   * Try to apply the default model from config. Returns the model string if not
+-   * found (pending), null if applied or no default. An `@role` default resolves
+-   * against the current role map on every call (startup + pending retry).
+-   * See change: add-default-thinking-level, default-model-follows-role.
+-   */
 -  function applyDefaultModel(): string | null {
--    const freshConfig = loadConfig();
--    if (!freshConfig.defaultModel || !inst.cachedModelRegistry) return null;
--    const slashIdx = freshConfig.defaultModel.indexOf("/");
--    if (slashIdx <= 0) return null;
--    const provider = freshConfig.defaultModel.slice(0, slashIdx);
--    const modelId = freshConfig.defaultModel.slice(slashIdx + 1);
--    try {
--      const found = inst.cachedModelRegistry.find(provider, modelId);
--      if (found) {
--        (pi as any).setModel(found).then(() => {
--          // Apply the configured default thinking level alongside the default
--          // model. setModel preserves the current level, so an explicit call is
--          // required. pi.setThinkingLevel is synchronous and clamps the level to
--          // the model's capabilities. Empty value = "do not override".
--          // See change: add-default-thinking-level.
--          const level = freshConfig.defaultThinkingLevel;
--          if (level) (pi as any).setThinkingLevel?.(level);
--          setTimeout(() => sendModelUpdateIfChanged(), 50);
--        }).catch(() => {});
--        return null; // applied
--      }
--    } catch { /* ignore */ }
--    return freshConfig.defaultModel; // not found yet — pending
+-    return applyDefaultModelFromConfig({
+-      loadConfig,
+-      readRoles: () => readRoleConfigFromDisk(),
+-      registry: inst.cachedModelRegistry,
+-      setModel: (m) => (pi as any).setModel(m),
+-      setThinkingLevel: (level) => (pi as any).setThinkingLevel?.(level),
+-      onApplied: () => setTimeout(() => sendModelUpdateIfChanged(), 50),
+-      log: (msg) => console.log(msg),
+-    });
 -  }
 -  inst.applyDefaultModel = applyDefaultModel;
- 
+-
 -  // The flow list is plugin-owned (flows plugin bridge publishes a catalog
 -  // event); core no longer probes or sends it. See change:
 -  // flows-dock-chip-and-panel-actions (D8).
--
--
++  // The flow list is plugin-owned; the web-only bridge never probes or manages it.
+ 
+ 
    inst.heartbeatTimer = null;
-   inst.gitPollTimer = null;
-   // Adaptive async process-scan scheduler (replaces the fixed setInterval).
-@@ -324,35 +245,12 @@
+@@ -317,35 +246,12 @@ function initBridge(pi: ExtensionAPI) {
      }));
    }
    inst.renewGitTracker = renewGitTracker;
@@ -1468,7 +1589,7 @@
    inst.cachedHasUI = prev.hasUI;
    inst.cachedModelRegistry = prev.modelRegistry;
    inst.cachedCtx = prev.ctx;
-@@ -372,11 +270,7 @@
+@@ -365,11 +271,7 @@ function initBridge(pi: ExtensionAPI) {
    const dashboardSpawned = prev.dashboardSpawned;
    inst.dashboardSpawned = dashboardSpawned;
  
@@ -1481,7 +1602,7 @@
    const activationCwd = process.cwd();
    inst.activationCwd = activationCwd;
  
-@@ -393,13 +287,6 @@
+@@ -386,13 +288,6 @@ function initBridge(pi: ExtensionAPI) {
    // covers the async gap and a missing peer. See change: fix-retry-delay-cap.
    installPiAiDelayFn(retryTracker);
    inst.retryTracker = retryTracker;
@@ -1495,9 +1616,9 @@
    // Abort latch: keeps a user abort latched so a provider backoff that
    // outlives the 2 s persistent-abort scheduler still stops pi's retry.
    // Set on abort; cleared on a new user prompt or terminal agent_end; honored
-@@ -415,25 +302,6 @@
-   const subagentFrameBuffer = new SubagentFrameBuffer();
-   inst.subagentFrameBuffer = subagentFrameBuffer;
+@@ -401,24 +296,6 @@ function initBridge(pi: ExtensionAPI) {
+   const abortLatch = new AbortLatch();
+   inst.abortLatch = abortLatch;
  
 -  // Dashboard MCP server registration with pi's built-in MCP. The bearer lives
 -  // only in this registrar and pi's registration — never in process.env.
@@ -1517,14 +1638,14 @@
 -    log: console,
 -  });
 -  inst.mcpRegistrar = mcpRegistrar;
--
-   // Bound the Agent-tick rate on the `tool_execution_update` carrier. That
-   // carrier has no throttle anywhere on its path, so its rate is the
-   // subagent's raw session-event rate; the sibling `subagents:*` carrier is
-@@ -672,45 +540,6 @@
+ 
+   // Bound the bridge's per-token streaming cost. pi's `message_update` carries
+   // the FULL accumulated text snapshot, so forwarding each one synchronously
+@@ -638,45 +515,6 @@ function initBridge(pi: ExtensionAPI) {
+     }
    }
    inst.drainFollowupQueue = drainFollowupQueue;
-   /**
+-  /**
 -   * System-originated follow-up enqueue. Unlike `bufferFollowupSend`, this
 -   * does NOT gate on `isAgentStreaming` — it is called by plugin bridges
 -   * (via the `dashboard:enqueue-followup` pi.event) AFTER the run's terminal
@@ -1563,11 +1684,10 @@
 -    setTimeout(() => drainFollowupQueue(), 0);
 -  }
 -  inst.enqueueSystemFollowup = enqueueSystemFollowup;
--  /**
+   /**
     * Mirror of pi's `_getUserMessageText` (pi-coding-agent agent-session.js).
     * Used by the per-entry shadow-queue drain matcher in the `message_start`
-    * handler. Joining all text blocks (and dropping non-text content) keeps
-@@ -1118,92 +947,8 @@
+@@ -1085,36 +923,7 @@ function initBridge(pi: ExtensionAPI) {
      pluginRequests.failAll("disconnected");
    };
  
@@ -1599,6 +1719,16 @@
 -  });
 -  inst.pathGate = pathGate;
 -
+-  // Reserve-path pair (D9): the neutral `mock-site:base-reservation` probe is answered by the server's decision.
+-  // See change: serve-live-previews-on-capability-origin.
++  // Keep explicit preview link projection without installing the agent path gate.
+   const previewPathLink = createPreviewPathLink({
+     send: (m) => inst.connection.sendIfOpen(m),
+     sessionId: () => inst.sessionId ?? "",
+@@ -1122,125 +931,8 @@ function initBridge(pi: ExtensionAPI) {
+   inst.previewPathLink = previewPathLink;
+   const disposeBaseReservation = installBaseReservationListener(pi.events, () => (isActive() ? previewPathLink : undefined));
+ 
 -  // Credential vault: applies the hub's granted env values to process.env and
 -  // reconciles on every connect and session_start. State lives on `process`, so
 -  // a reload keeps it. See change: add-credential-vault.
@@ -1614,7 +1744,12 @@
 -  // every outgoing event_forward frame on a copy (with tail hold-back) and is
 -  // installed at the connection, so no plaintext value reaches the send buffer.
 -  const vaultRedaction = createVaultRedaction({
--    getState: () => vaultDelivery.redactionState(),
+-    // Vault values plus operator-entered sudo passwords (append-only registry).
+-    getState: () => {
+-      const vault = vaultDelivery.redactionState();
+-      const sudo = sudoMaskState();
+-      return { version: vault.version + sudo.version, entries: [...vault.entries, ...sudo.entries] };
+-    },
 -    createLocalBashOperations: async () => {
 -      try {
 -        const pkg: any = await import("@earendil-works/pi-coding-agent");
@@ -1646,9 +1781,65 @@
 -      return { message: { ...message, content: [{ type: "text", text: "[message withheld: vault redaction failed]" }] } } as any;
 -    }
 -  });
+-  // Sudo credential prompt: installs an askpass wrapper while the server advertises
+-  // `sudo-credential` (observed on `dashboard_identity`), asks the operator through
+-  // the server relay and answers the helper. Never logs or stores the password
+-  // beyond a zeroable in-memory cache. See change: add-sudo-credential-prompt.
+-  const sudoAskpass = createSudoAskpass({
+-    send: (m) => inst.connection.sendIfOpen(m),
+-    sessionId: () => inst.sessionId ?? "",
+-    isConnected: () => inst.connection?.isConnected === true,
+-    readConfig: createSudoConfigReader({
+-      load: () => loadConfig().sudoCredentialPrompt,
+-      mtimeMs: () => {
+-        try {
+-          return fs.statSync(path.join(os.homedir(), ".pi", "dashboard", "config.json")).mtimeMs;
+-        } catch {
+-          return undefined;
+-        }
+-      },
+-    }),
+-    log: (line) => console.log(line),
+-  });
+-  // A Settings change applies live: re-evaluate the install predicate on a cheap tick.
+-  {
+-    const sudoTick = setInterval(() => {
+-      if (isActive()) sudoAskpass.reconcile();
+-    }, 2000);
+-    sudoTick.unref?.();
+-    getBridgeState().timers!.push(sudoTick);
+-  }
+-  pi.on("tool_execution_start", (event: any) => {
+-    try {
+-      if (isActive()) sudoAskpass.toolExecutionStart(event);
+-    } catch {
+-      /* the gate input is best effort; a failure leaves the gate closed */
+-    }
+-  });
+-  pi.on("tool_execution_end", (event: any) => {
+-    try {
+-      sudoAskpass.toolExecutionEnd(event);
+-    } catch {
+-      /* see above */
+-    }
+-  });
+-  pi.on("session_shutdown", () => {
+-    try {
+-      sudoAskpass.shutdown();
+-    } catch {
+-      /* best effort: the process-exit hook removes the directory */
+-    }
+-  });
 -  pi.on("user_bash", async () => {
 -    try {
--      return (await vaultRedaction.userBash()) as any;
+-      // While the askpass wrapper is installed the `!` command is always wrapped (the
+-      // password is registered mid-command, after this event) and tracked, so the
+-      // gate opens for it. No operations while installed = untracked: gate closed
+-      // for that command, never run unwrapped with the gate open (D7).
+-      const installed = sudoAskpass.featureInstalled();
+-      const result = await vaultRedaction.userBash({ always: installed });
+-      if (!installed || !result) return result as any;
+-      return { operations: sudoAskpass.trackUserBash(result.operations) } as any;
 -    } catch {
 -      return undefined;
 -    }
@@ -1660,24 +1851,34 @@
      // fix-bridge-mdns-migration-hijack (D5): every migration decision —
      // accepted or refused, including a reversibility fallback — is reported
      // through this single chokepoint. `console.log` serves capture-enabled
-@@ -1260,7 +1005,6 @@
+@@ -1297,8 +989,6 @@ function initBridge(pi: ExtensionAPI) {
      onOpen: () => {
        if (!isActive() || inst.connection !== primaryConnection) return;
        pluginLaneUp();
 -      vaultDelivery.onOpen();
+-      sudoAskpass.onOpen();
        // `onReconnect` skips the FIRST open, so plugin latest/stream messages
        // retained before it would wait for the next emission. Drain after the
        // manager flushes its buffered register frame (microtask).
-@@ -1277,8 +1021,6 @@
+@@ -1315,16 +1005,9 @@ function initBridge(pi: ExtensionAPI) {
      onClose: () => {
        if (inst.connection !== primaryConnection) return;
        pluginLaneDown();
 -      pathGate.reset();
+       previewPathLink.reset();
 -      vaultDelivery.onClose();
+-      sudoAskpass.onClose();
      },
-     onMessage: safe(async (data: unknown) => {
-     return handleInboundMessage(inst, data);
-@@ -1385,38 +1127,17 @@
+-    onMessage: safe(async (data: unknown) => {
+-    // Sudo prompt answers are consumed here (never re-emitted); the identity is only observed.
+-    if (isActive() && sudoAskpass.onServerMessage(data)) return;
+-    return handleInboundMessage(inst, data);
+-  }),
++    onMessage: safe(async (data: unknown) => handleInboundMessage(inst, data)),
+     onReconnect: safe(() => {
+       if (!isActive()) return; // Stale listener guard
+       // A reconnect is a TRANSPORT boundary, not a session boundary: the live
+@@ -1426,37 +1109,16 @@ function initBridge(pi: ExtensionAPI) {
    const commandHandler = createCommandHandler(pi, () => inst.sessionId, {
      limits: inboundLimits,
      getModelRegistry: () => inst.cachedModelRegistry,
@@ -1709,18 +1910,17 @@
 -        rollbackNamer();
 -        inst.lastSessionName = prevName;
 -      };
+-    },
+-    onUserRename: () => {
+-      // Only matters once a namer exists; never create one for a user rename.
+-      inst.autoNamer?.noteUserRename();
 +      const previous = inst.lastSessionName;
 +      inst.lastSessionName = name;
 +      return () => { inst.lastSessionName = previous; };
      },
--    onUserRename: () => {
--      // Only matters once a namer exists; never create one for a user rename.
--      inst.autoNamer?.noteUserRename();
--    },
      onAttachProposalChanged: (next: string | null) => {
        inst.attachedChange = next;
-       const s = getBridgeState();
-@@ -1686,13 +1407,11 @@
+@@ -1725,13 +1387,11 @@ function initBridge(pi: ExtensionAPI) {
          sessionId: inst.sessionId,
          sessionFile: inst.lastSessionFile,
          originEndpoint: inst.dashboardUrl,
@@ -1735,7 +1935,7 @@
              onIdentityFailure: (report) => appendIdentityLog(report),
              getSessionId: () => inst.sessionId,
              onMessage: (data) => {
-@@ -1857,91 +1576,6 @@
+@@ -1896,91 +1556,6 @@ function initBridge(pi: ExtensionAPI) {
    function sendSessionNameIfChanged() { const bc = syncBc(); _sendSessionNameIfChanged(bc); applyBc(bc); }
    inst.sendSessionNameIfChanged = sendSessionNameIfChanged;
  
@@ -1827,7 +2027,7 @@
    function sendCwdMissingIfChanged(cwd: string) { const bc = syncBc(); _sendCwdMissingIfChanged(bc, cwd); applyBc(bc); }
    inst.sendCwdMissingIfChanged = sendCwdMissingIfChanged;
    function sendPiVersionIfChanged() { _sendPiVersionIfChanged(syncBc()); }
-@@ -1956,31 +1590,6 @@
+@@ -1993,31 +1568,6 @@ function initBridge(pi: ExtensionAPI) {
    // Pass-through events: forward with no enrichment
    registerPassThroughForwarders(inst);
  
@@ -1859,7 +2059,7 @@
    // Generic custom entries/messages (pi.appendEntry / pi.sendMessage) are NOT
    // subscribed here: pi does NOT dispatch `entry_appended` to extensions, and
    // the idle-path sendMessage emits message_start/end to internal listeners
-@@ -1989,36 +1598,9 @@
+@@ -2026,36 +1576,9 @@ function initBridge(pi: ExtensionAPI) {
    // pattern as wrapAppendMessageForCtx), installed at session_start below.
    // See change: render-inline-reasoning-and-custom-entries (D2).
  
@@ -1897,7 +2097,7 @@
    // Pi does NOT forward `queue_update` events to extensions (verified in
    // pi-coding-agent 0.71+ — see _emitExtensionEvent allowlist). Bridge
    // tracks the shadow queues itself; drain happens on observed boundaries:
-@@ -2124,24 +1706,6 @@
+@@ -2137,24 +1660,6 @@ function initBridge(pi: ExtensionAPI) {
  
    registerSessionShutdown(inst);
  
@@ -1922,17 +2122,19 @@
    // Register cleanup for /reload — saves state to globalThis and tears down resources
    const state = getBridgeState();
    state.cleanup = () => {
-@@ -2154,7 +1718,6 @@
+@@ -2167,7 +1672,6 @@ function initBridge(pi: ExtensionAPI) {
      if (inst.heartbeatTimer) { clearInterval(inst.heartbeatTimer); inst.heartbeatTimer = null; }
      if (inst.gitPollTimer) { clearInterval(inst.gitPollTimer); inst.gitPollTimer = null; }
      drainDisposables(s);
 -
      // Dev build & restart: rebuild client and stop server before reload
-     if (config.devBuildOnReload) {
-       const __filename = fileURLToPath(import.meta.url);
+     // `/reload` only: a new/resume/fork session switch tears down too but must not rebuild or stop the server.
+     if (config.devBuildOnReload && s.shutdownReason === "reload") {
+diff --git a/packages/extension/src/pr-status.ts b/packages/extension/src/pr-status.ts
+index 1f06b9a08bedd0939eab502f721e47d32f56a421..1876255ab3bbd2625f6c8248ebcc6e11d12dc3de 100644
 --- a/packages/extension/src/pr-status.ts
 +++ b/packages/extension/src/pr-status.ts
-@@ -86,6 +86,17 @@
+@@ -86,6 +86,17 @@ export interface PrStatusScheduler {
    dispose(): void;
  }
  
@@ -1950,6 +2152,9 @@
  const UNKNOWN: PrTuple = {};
  const ALL_NULL: PrTuple = {
    gitPrNumber: null,
+diff --git a/packages/server/src/__tests__/web-only-compaction-reload.test.ts b/packages/server/src/__tests__/web-only-compaction-reload.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..4001660881d97bf8e08f49ae9ee977ebcfa505a7
 --- /dev/null
 +++ b/packages/server/src/__tests__/web-only-compaction-reload.test.ts
 @@ -0,0 +1,60 @@
@@ -2013,19 +2218,25 @@
 +    expect(respawn).toHaveBeenCalledOnce();
 +  });
 +});
+diff --git a/packages/server/src/__tests__/web-only-preferences-routes.test.ts b/packages/server/src/__tests__/web-only-preferences-routes.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..701e2e057c7d346a05ce81575b987b68c76ac897
 --- /dev/null
 +++ b/packages/server/src/__tests__/web-only-preferences-routes.test.ts
-@@ -0,0 +1,34 @@
+@@ -0,0 +1,51 @@
 +import Fastify from "fastify";
 +import { describe, expect, it, vi } from "vitest";
 +
++import { buildPreferencesUpdate } from "../preferences-relay.js";
++import { registerPreferencesClaudeCompatRoutes } from "../routes/preferences-claude-compat-routes.js";
 +import { registerPreferencesAutoNameRoutes } from "../routes/preferences-auto-name-routes.js";
 +import { registerPreferencesWorktreeInitRoutes } from "../routes/preferences-worktree-init-routes.js";
 +
 +describe("fixed web-only preferences", () => {
-+  it("reports automatic naming and worktree creation as disabled despite stale stored values", async () => {
++  it("reports automatic naming, worktree creation and Claude compat as disabled despite stale stored values", async () => {
 +    const app = Fastify();
 +    const preferencesStore = {
++      getClaudeSubscriptionCompat: vi.fn(() => true),
 +      getAutoNameSessions: vi.fn(() => true),
 +      getAutoInitWorktreeOnSpawn: vi.fn(() => true),
 +      setAutoNameSessions: vi.fn(),
@@ -2041,6 +2252,20 @@
 +      networkGuard: async () => {},
 +    });
 +
++    registerPreferencesClaudeCompatRoutes(app, {
++      preferencesStore: preferencesStore as never,
++      piGateway: { broadcast: vi.fn() },
++      networkGuard: async () => {},
++    });
++
++    const compat = await app.inject({ method: "GET", url: "/api/preferences/claude-subscription-compat" });
++    expect(compat.json()).toEqual({ claudeSubscriptionCompat: false });
++    expect(buildPreferencesUpdate(preferencesStore)).toEqual({
++      type: "preferences_update",
++      autoNameSessions: false,
++      claudeSubscriptionCompat: false,
++    });
++
 +    const naming = await app.inject({ method: "GET", url: "/api/preferences/auto-name" });
 +    const worktree = await app.inject({ method: "GET", url: "/api/preferences/worktree-auto-init" });
 +
@@ -2050,9 +2275,12 @@
 +    expect(preferencesStore.getAutoInitWorktreeOnSpawn).not.toHaveBeenCalled();
 +  });
 +});
+diff --git a/packages/server/src/__tests__/web-only-server-boundary.test.ts b/packages/server/src/__tests__/web-only-server-boundary.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..7f3382158e5e00a04a1adf761be92fb39d015a5e
 --- /dev/null
 +++ b/packages/server/src/__tests__/web-only-server-boundary.test.ts
-@@ -0,0 +1,138 @@
+@@ -0,0 +1,155 @@
 +import fs from "node:fs";
 +import os from "node:os";
 +import path from "node:path";
@@ -2061,7 +2289,8 @@
 +import type { WebSocket } from "ws";
 +
 +import { createServer, type DashboardServer, type ServerConfig } from "../server.js";
-+import { proofWebSocket } from "../test-support/local-credential-stamp.js";
++import { seedProjectDefaults } from "../project-seed.js";
++import { proofFetch, proofWebSocket } from "../test-support/local-credential-stamp.js";
 +
 +const config: ServerConfig = {
 +  port: 0,
@@ -2124,11 +2353,13 @@
 +
 +    for (const [method, path] of [
 +      ["PUT", "/api/pi-settings"],
++      ["PUT", "/api/provider-overrides/openai"],
++      ["PATCH", "/api/preferences/claude-subscription-compat"],
 +      ["POST", "/api/access/grants"],
 +      ["PATCH", "/api/preferences/auto-name"],
 +      ["PATCH", "/api/preferences/worktree-auto-init"],
 +    ] as const) {
-+      const response = await fetch(base + path, {
++      const response = await proofFetch(base + path, {
 +        method,
 +        headers: { "content-type": "application/json" },
 +        body: "{}",
@@ -2137,10 +2368,24 @@
 +      expect(await response.json()).toMatchObject({ error: "web_only" });
 +    }
 +
-+    const naming = await fetch(base + "/api/preferences/auto-name");
-+    const worktree = await fetch(base + "/api/preferences/worktree-auto-init");
++    const naming = await proofFetch(base + "/api/preferences/auto-name");
++    const worktree = await proofFetch(base + "/api/preferences/worktree-auto-init");
++    const compat = await proofFetch(base + "/api/preferences/claude-subscription-compat");
 +    expect(await naming.json()).toEqual({ autoNameSessions: false });
 +    expect(await worktree.json()).toEqual({ autoInitWorktreeOnSpawn: false });
++    expect(await compat.json()).toEqual({ claudeSubscriptionCompat: false });
++  });
++
++  it("disables project seeding in the running server", async () => {
++    const project = fs.mkdtempSync(path.join(os.tmpdir(), "dashboard-no-seed-"));
++    try {
++      server = await createServer(config);
++      await server.start();
++      expect(seedProjectDefaults(project)).toMatchObject({ seeded: false, reason: "disabled" });
++      expect(fs.readdirSync(project)).toEqual([]);
++    } finally {
++      fs.rmSync(project, { recursive: true, force: true });
++    }
 +  });
 +
 +  it("wires a broken managed bridge declaration to an immediate browser spawn failure", async () => {
@@ -2191,22 +2436,63 @@
 +    }
 +  });
 +});
+diff --git a/packages/server/src/event-wiring.ts b/packages/server/src/event-wiring.ts
+index 86b043348f211fb7292b316516c1848918a444fa..9e0758625c0ccbd811345c1256a6270fb9d7ce29 100644
+--- a/packages/server/src/event-wiring.ts
++++ b/packages/server/src/event-wiring.ts
+@@ -10,14 +10,11 @@ import { detectOpenSpecActivity, isValidOpenSpecChangeSlug } from "@blackbelt-te
+ import type { ExtensionToServerMessage, PluginRequestMessage } from "@blackbelt-technology/pi-dashboard-shared/protocol.js";
+ import { mergeSessionMeta, readSessionMeta, type SessionMeta, writeSessionMeta } from "@blackbelt-technology/pi-dashboard-shared/session-meta.js";
+ import { extractTurnStats, type StatsData } from "@blackbelt-technology/pi-dashboard-shared/stats-extractor.js";
+-import { SUDO_CREDENTIAL_FEATURE } from "@blackbelt-technology/pi-dashboard-shared/sudo-credential.js";
+ import type { DashboardSession, NotifyLogEntry } from "@blackbelt-technology/pi-dashboard-shared/types.js";
+ import { usageToTotals } from "@blackbelt-technology/pi-dashboard-shared/usage-totals.js";
+-import { VAULT_DELIVERY_FEATURE } from "@blackbelt-technology/pi-dashboard-shared/vault-delivery.js";
+ import { createAgentConfirmRegistry } from "./access/agent-confirm-registry.js";
+ import { handlePathGrantRequest } from "./access/agent-grant.js";
+ import { handlePathGateRefusal, handlePathYoloRequest } from "./access/agent-yolo.js";
+-import { announceableGrantStoreId } from "./access/grant-store-id.js";
+ import { recordRefusal } from "./access/refusal-ledger.js";
+ import { type PendingAttachment, prepareEventForIngest } from "./attachments/attachment-ingest.js";
+ import { createPluginOwnership, type PluginOwnership } from "./plugin-ownership.js";
+@@ -638,19 +635,8 @@ export function wireEvents(deps: EventWiringDeps): void {
+     // See change: retire-anthropic-messages-bridge (design D3).
+     piGateway.sendToSession(sessionId, buildPreferencesUpdate(preferencesStore));
+ 
+-    // Announce which grant store this dashboard writes (re-read every time, never
+-    // cached) so the bridge's path gate can decide whether "Always allow" is
+-    // honest. See change: ask-agent-file-access-in-chat (D3).
+-    {
+-      // Always sent: `features` advertises server capabilities (`path-yolo`);
+-      // `grantStoreId` only when announceable. See change: yolo-covers-agent-path-gate.
+-      const grantStoreId = announceableGrantStoreId();
+-      piGateway.sendToSession(sessionId, {
+-        type: "dashboard_identity",
+-        ...(grantStoreId ? { grantStoreId } : {}),
+-        features: deps.vaultDelivery ? ["path-yolo", VAULT_DELIVERY_FEATURE, SUDO_CREDENTIAL_FEATURE] : ["path-yolo", SUDO_CREDENTIAL_FEATURE],
+-      });
+-    }
++    // Do not invite peers built without this profile to install agent helpers.
++    piGateway.sendToSession(sessionId, { type: "dashboard_identity", features: [] });
+ 
+     // Restore the persisted auto-namer stop state AND the session-owned name
+     // provenance to the bridge, so a permanent stop and the auto/system/user
+diff --git a/packages/server/src/pairing/browser-gateway.ts b/packages/server/src/pairing/browser-gateway.ts
+index 889d0de4567a6910792e7bc59bd5c37438bb43ad..6c808d5148db5bae6f62dd78a7136b35a37327b3 100644
 --- a/packages/server/src/pairing/browser-gateway.ts
 +++ b/packages/server/src/pairing/browser-gateway.ts
-@@ -11,6 +11,7 @@
- import type { ExitIntent } from "@blackbelt-technology/pi-dashboard-shared/boot-state.js";
- import type { NotifyLogEntry } from "@blackbelt-technology/pi-dashboard-shared/types.js";
+@@ -11,6 +11,7 @@ import type {
+ } from "@blackbelt-technology/pi-dashboard-shared/browser-protocol.js";
+ import type { DashboardEvent, NotifyLogEntry } from "@blackbelt-technology/pi-dashboard-shared/types.js";
  import { normalizeNotifyLevel } from "@blackbelt-technology/pi-dashboard-shared/notify.js";
 +import { isWebOnlyDisabledCommand, WEB_ONLY_REFUSAL } from "@blackbelt-technology/pi-dashboard-shared/web-only.js";
  import { WebSocket, WebSocketServer } from "ws";
  import { getLastBindReachability } from "../auth/bind-reachability-service.js";
  import { type DirectoryService, hasOpenSpecDir, hasOpenSpecRoot } from "../directory-service.js";
-@@ -2285,6 +2286,17 @@
-             resource: road?.resource ?? { kind: "", ws: msg.type },
-           });
+@@ -2255,6 +2256,17 @@ export function createBrowserGateway(
            if (!allowed) return;
-+        }
-+
+         }
+ 
 +        if (isWebOnlyDisabledCommand(msg.type)) {
 +          if (msg.type === "plugin_action") {
 +            const action = msg as { pluginId?: string; action?: string };
@@ -2216,12 +2502,36 @@
 +            sendTo(ws, { type: "event", sessionId: (msg as { sessionId?: string }).sessionId ?? "", seq: 0, event });
 +          }
 +          return;
-         }
- 
++        }
++
          // ACP sessions: pi-only operations are refused before any forwarding.
+         // See change: add-acp-session-driver (D12).
+         if (guardAcpBrowserMessage(msg, acpGuardCtx(ctx))) return;
+diff --git a/packages/server/src/preferences-relay.ts b/packages/server/src/preferences-relay.ts
+index 4e2360dc24f61ec60c169ca10b2459d86000eafb..63579b256251c8c52ed7270a4b841200aba244d8 100644
+--- a/packages/server/src/preferences-relay.ts
++++ b/packages/server/src/preferences-relay.ts
+@@ -10,11 +10,12 @@ import type { PreferencesUpdateExtensionMessage } from "@blackbelt-technology/pi
+ import type { PreferencesStore } from "./persistence/preferences-store.js";
+ 
+ export function buildPreferencesUpdate(
+-  store: Pick<PreferencesStore, "getAutoNameSessions" | "getClaudeSubscriptionCompat">,
++  _store: Pick<PreferencesStore, "getAutoNameSessions" | "getClaudeSubscriptionCompat">,
+ ): PreferencesUpdateExtensionMessage {
+   return {
+     type: "preferences_update",
+-    autoNameSessions: store.getAutoNameSessions(),
+-    claudeSubscriptionCompat: store.getClaudeSubscriptionCompat(),
++    // Older bridges still act on these fields even though this build doesn't.
++    autoNameSessions: false,
++    claudeSubscriptionCompat: false,
+   };
+ }
+diff --git a/packages/server/src/routes/preferences-auto-name-routes.ts b/packages/server/src/routes/preferences-auto-name-routes.ts
+index 2f11c41e19eaa2f224ad9d642d842df7a550271c..e40dcf0587fd1d1bf891dc01cade4ee5d5b5f910 100644
 --- a/packages/server/src/routes/preferences-auto-name-routes.ts
 +++ b/packages/server/src/routes/preferences-auto-name-routes.ts
-@@ -33,7 +33,9 @@
+@@ -33,7 +33,9 @@ export function registerPreferencesAutoNameRoutes(
      "/api/preferences/auto-name",
      { preHandler: networkGuard },
      async () => {
@@ -2232,9 +2542,24 @@
      },
    );
  
+diff --git a/packages/server/src/routes/preferences-claude-compat-routes.ts b/packages/server/src/routes/preferences-claude-compat-routes.ts
+index 9fce4746f2a16b2aa27084feaeafc7be9602b252..86a1811801edb6b2c898d579fd9c2d4fb657ee77 100644
+--- a/packages/server/src/routes/preferences-claude-compat-routes.ts
++++ b/packages/server/src/routes/preferences-claude-compat-routes.ts
+@@ -30,7 +30,7 @@ export function registerPreferencesClaudeCompatRoutes(
+   fastify.get(
+     "/api/preferences/claude-subscription-compat",
+     { preHandler: networkGuard },
+-    async () => ({ claudeSubscriptionCompat: preferencesStore.getClaudeSubscriptionCompat() }),
++    async () => ({ claudeSubscriptionCompat: false }),
+   );
+ 
+   fastify.patch<{ Body: { value?: unknown } }>(
+diff --git a/packages/server/src/routes/preferences-worktree-init-routes.ts b/packages/server/src/routes/preferences-worktree-init-routes.ts
+index 352d462568d1e49207fd9517f0adfdc12953e5b9..7570421d4ab22a15393e0110d9d38ab382482f97 100644
 --- a/packages/server/src/routes/preferences-worktree-init-routes.ts
 +++ b/packages/server/src/routes/preferences-worktree-init-routes.ts
-@@ -27,7 +27,9 @@
+@@ -27,7 +27,9 @@ export function registerPreferencesWorktreeInitRoutes(
      "/api/preferences/worktree-auto-init",
      { preHandler: networkGuard },
      async () => {
@@ -2245,9 +2570,20 @@
      },
    );
  
+diff --git a/packages/server/src/routes/system-routes.ts b/packages/server/src/routes/system-routes.ts
+index 98bcd5672437c8f5be99f2932c1b94d19a18eb34..2bf02621ac7751244f1eeb038406146901e4d4d7 100644
 --- a/packages/server/src/routes/system-routes.ts
 +++ b/packages/server/src/routes/system-routes.ts
-@@ -158,17 +158,9 @@
+@@ -68,8 +68,6 @@ import {
+   readCurrentPiVersion,
+   readPiCompatibility,
+ } from "../pi/pi-version-skew.js";
+-import { mirrorDefaultsToPi } from "../pi-agent-settings.js";
+-import { notePiMirrorWrite } from "../pi-default-remirror.js";
+ import { EMPTY_KEEPER_LOG_STATS, type KeeperLogStats } from "../rpc-keeper/keeper-manager.js";
+ import type { ServerConfig } from "../server.js";
+ import { serverHeapTelemetry } from "../server-heap-telemetry.js";
+@@ -161,18 +159,9 @@ function saveConfigAndMirror(partial: Record<string, any>) {
      if (!result.success) return { ok: false as const, error: result.error };
      const config = await import("@blackbelt-technology/pi-dashboard-shared/config.js");
      const reloaded = config.loadConfig();
@@ -2261,6 +2597,7 @@
 -        console.warn("[pi-settings] default-model mirror threw:", err instanceof Error ? err.message : err);
 -      }
 -      if (!piMirror.ok) console.warn(`[pi-settings] default-model mirror failed: ${piMirror.error}`);
+-      else notePiMirrorWrite();
 -    }
 +    // Downstream web-only: saving Dashboard config never mirrors agent defaults
 +    // into Pi's settings (which may be a user-owned tracked symlink).
@@ -2268,18 +2605,20 @@
      return { ok: true as const, result, reloaded, piMirror };
    };
    return runOnConfigSaveChain(run);
+diff --git a/packages/server/src/server.ts b/packages/server/src/server.ts
+index 280d04ddd3a02e8f8fccaf9e153c646c30f17292..05a423aa35dc364ca842680097e174600410d4b0 100644
 --- a/packages/server/src/server.ts
 +++ b/packages/server/src/server.ts
-@@ -13,7 +13,7 @@
+@@ -11,7 +11,7 @@ import os from "node:os";
+ import path from "node:path";
+ import { monitorEventLoopDelay } from "node:perf_hooks";
  import { fileURLToPath } from "node:url";
- import { computeReplayEntryTypes } from "@blackbelt-technology/pi-dashboard-shared/dashboard-plugin/replay-entry-types.js";
- import { getReplayEntryTypes, recordRejectedPluginAction, setReplayEntryTypesProvider } from "./plugin-entry-stats.js";
 -import { createGatedProviderAuth, createIsPiExtensionInstalled, createPluginServiceRegistry, createPluginSessionManager, createServerPluginContext, discoverPlugins, fixtureEntryAllowed, getFileValidatorPool, getFileValidatorRegistry, getPluginStatusStore, getWsRouteRegistry, loadServerEntries, pluginServerAllowed, redactPluginConfigForClient, refreshRequirementProbesFor, registerPluginAssetsRoute, resolvePluginEnabled, type ServerLoadDeps, setDeclaredBundledPluginIds } from "@blackbelt-technology/dashboard-plugin-runtime/server";
 +import { createGatedProviderAuth, createIsPiExtensionInstalled, createPluginServiceRegistry, createPluginSessionManager, createServerPluginContext, discoverPlugins, fixtureEntryAllowed, getFileValidatorPool, getFileValidatorRegistry, getPluginStatusStore, getWsRouteRegistry, pluginServerAllowed, redactPluginConfigForClient, refreshRequirementProbesFor, registerPluginAssetsRoute, resolvePluginEnabled, type ServerLoadDeps, setDeclaredBundledPluginIds } from "@blackbelt-technology/dashboard-plugin-runtime/server";
  import {
    createMcpClientConfigService,
    createRealConfigIO,
-@@ -30,13 +30,9 @@
+@@ -29,13 +29,9 @@ import { parseLaunchSource } from "@blackbelt-technology/pi-dashboard-shared/das
  import type { HostAction, HostResource, Principal } from "@blackbelt-technology/pi-dashboard-shared/identity.js";
  import { advertiseDashboard, createBrowser, type DashboardBrowser, type DiscoveredServer, resolveAdvertisedAddresses, stopAdvertising } from "@blackbelt-technology/pi-dashboard-shared/mdns-discovery.js";
  import { DEFAULT_MEMORY_LIMITS } from "@blackbelt-technology/pi-dashboard-shared/memory-limits.js";
@@ -2294,7 +2633,41 @@
  import {
    deriveEffectiveSource,
    deriveLocalIdentity,
-@@ -641,21 +637,6 @@
+@@ -145,7 +141,7 @@ import { createPluginCredentialStore } from "./auth/plugin-credential-store.js";
+ import { isServerTrusted } from "./auth/plugin-server-trust.js";
+ import { bearerChannelOf, isProvenTls } from "./auth/proven-tls.js";
+ import { setOAuthRegistryRuntimeSource } from "./auth/provider-auth-registry.js";
+-import { hasAnthropicCredential, readAuthJson } from "./auth/provider-auth-storage.js";
++import { readAuthJson } from "./auth/provider-auth-storage.js";
+ import { countReloads, type RadiusMcpService } from "./auth/radius-mcp.js";
+ import { createRouteTierGate } from "./auth/route-tier-gate.js";
+ import { RotationError, rotateSecretsOnce } from "./auth/secret-rotation.js";
+@@ -310,7 +306,6 @@ import { PiCoreChecker } from "./pi/pi-core-checker.js";
+ import { PiCoreUpdater } from "./pi/pi-core-updater.js";
+ import { createPiGateway, type GatewayConn } from "./pi/pi-gateway.js";
+ import { listGlobalSkills } from "./pi/pi-resource-scanner.js";
+-import { createPiDefaultRemirror, setActivePiDefaultRemirror } from "./pi-default-remirror.js";
+ import { createPackageCompletionHandler, createPluginDiscoveryWiring, type PluginDiscoveryWiring } from "./plugin-discovery-wiring.js";
+ import { getReplayEntryTypes, recordRejectedPluginAction, setReplayEntryTypesProvider } from "./plugin-entry-stats.js";
+ import * as pluginEventSeam from "./plugin-event-seam.js";
+@@ -318,7 +313,7 @@ import { pluginIntentCache } from "./plugin-intent-cache.js";
+ import { createHostLocalRequest, HOST_LOCAL_REQUEST_KEY } from "./plugin-local-request.js";
+ import { createPluginRequestLane } from "./plugin-request-lane.js";
+ import { getRuntimeClientRegistry, installRuntimeClientRegistry, logRuntimeAdmissions } from "./plugin-runtime-clients.js";
+-import { configureProjectSeed, resolveAutoSeedEnabled, sweepKnownProjects } from "./project-seed.js";
++import { configureProjectSeed } from "./project-seed.js";
+ import { createPushService, type PushService } from "./push/push-service.js";
+ import type { SessionPresence } from "./questions/question-files.js";
+ import { registerQuestionRoutes } from "./questions/question-routes.js";
+@@ -428,7 +423,6 @@ import { removePid, writePid } from "./spawn-process/server-pid.js";
+ import { createSessionTerminator } from "./spawn-process/session-terminator.js";
+ import { registerSpawnEnvContributorForPlugin, setSpawnEnvPluginEnabledCheck } from "./spawn-process/spawn-env-contributors.js";
+ import { armSpawnWatchdog } from "./spawn-process/spawn-register-watchdog.js";
+-import { createSudoCredentialRelay } from "./sudo-credential/relay.js";
+ import { createTerminalGateway } from "./terminal/terminal-gateway.js";
+ import { createTerminalManager, deriveTranscriptCapBytes } from "./terminal/terminal-manager.js";
+ import { createAcmeCredentials } from "./tls/sources/acme/credentials.js";
+@@ -671,21 +665,6 @@ const NON_DOMAIN_PLUGIN_FRAMES: ReadonlySet<string> = new Set(["plugin_intents",
   * (filesystem → persisted grant; cwd → pin). Best-effort — the grant itself already
   * stands. See change: mirror-dashboard-trust-to-pi.
   */
@@ -2316,7 +2689,36 @@
  export async function createServer(config: ServerConfig): Promise<DashboardServer> {
    // Decide the network trust mode ONCE, before any hook is installed and before
    // the server listens (so no operator write can race it). Never re-derived
-@@ -1761,31 +1742,9 @@
+@@ -783,9 +762,6 @@ export async function createServer(config: ServerConfig): Promise<DashboardServe
+     customEventGroupDefaults: Object.fromEntries(
+       customEventGroupsStore.definitions().map((g) => [g.id, g.default]),
+     ),
+-    // One-time compat-switch seed for upgraders with an anthropic sign-in.
+-    // See change: seed-claude-compat-on-upgrade (design D2).
+-    hasAnthropicCredential,
+   });
+   // Single cwd-policy registry (Part B — host-cwd-policy). Recognized workspace
+   // roots = pinned directories + every folder in a folder-workspace, evaluated
+@@ -799,16 +775,8 @@ export async function createServer(config: ServerConfig): Promise<DashboardServe
+     ],
+   });
+   setCwdPolicyRegistry(cwdPolicyRegistry);
+-  // Auto-seed pi project defaults (change: auto-seed-project-defaults). The
+-  // boot sweep covers folders the dashboard ALREADY knows about — pinned dirs +
+-  // workspace folders, the same set `recognizedRoots` spans; folders learned
+-  // later are covered by the pin handler and bridge registration. Each dir is
+-  // deferred onto its own tick, so a large pin list never stalls startup.
+-  configureProjectSeed(resolveAutoSeedEnabled(loadConfig(), CONFIG_FILE));
+-  sweepKnownProjects([
+-    ...preferencesStore.getPinnedDirectories(),
+-    ...preferencesStore.getWorkspaces().flatMap((w) => w.folders),
+-  ]);
++  // Disable all seed triggers, including later folder pins and bridge registrations.
++  configureProjectSeed(false);
+   // Server identity + device pairing (D2/D5/D6). Additive; independent of OAuth.
+   const serverIdentity = ensureServerIdentity();
+   const pairedDeviceRegistry = new PairedDeviceRegistry();
+@@ -1832,31 +1800,9 @@ export async function createServer(config: ServerConfig): Promise<DashboardServe
      listPersistedGrants: () => listAccessGrants().filter((g) => g.scope === "project"),
      live: piTrustLive,
    });
@@ -2351,12 +2753,51 @@
    const hostProjectTrust = await loadHostProjectTrustService();
    pluginServiceRegistry.set("host.isProjectTrusted", hostProjectTrust.isProjectTrusted);
    pluginServiceRegistry.set("host.projectTrustSource", hostProjectTrust.projectTrustSource);
-@@ -2063,6 +2022,12 @@
+@@ -1867,14 +1813,6 @@ export async function createServer(config: ServerConfig): Promise<DashboardServe
+   // Authenticated loopback REST for plugins (fixed allowlist; per-request local proof, token never exposed).
+   // See change: add-agent-teams-openspec (D4/D8).
+   pluginServiceRegistry.set(HOST_LOCAL_REQUEST_KEY, createHostLocalRequest({ getToken: () => localToken, host: config.host, getPort: () => httpListenPort }));
+-  // `@role` default model: re-mirror into pi when its resolution moves (roles
+-  // watcher calls this), and expose the ref for the Roles "used by" list.
+-  // See change: default-model-follows-role (D4, D5).
+-  const piDefaultRemirror = createPiDefaultRemirror({ readDashboardConfig: loadConfig });
+-  piDefaultRemirror.seed();
+-  setActivePiDefaultRemirror(piDefaultRemirror);
+-  pluginServiceRegistry.set("host.remirrorPiDefaults", () => piDefaultRemirror.remirror());
+-  pluginServiceRegistry.set("host.defaultModelRef", () => piDefaultRemirror.defaultModelRef());
+   // Operator-visible (global + global-package) skills for the team plugin's
+   // admin skill picker. Never project-local. See change: add-team-skill-access (D11).
+   pluginServiceRegistry.set("host.listOperatorSkills", async () =>
+@@ -2083,14 +2021,6 @@ export async function createServer(config: ServerConfig): Promise<DashboardServe
+     isTlsBridgesLive: tlsBridgesLive,
+     exposurePending: () => pairedDeviceRegistry.exposurePending(),
+   });
+-  // Sudo credential prompt: in-memory relay (never persists a password); the bridge must also pass the
+-  // vault trust predicate. See change: add-sudo-credential-prompt.
+-  const sudoCredential = createSudoCredentialRelay({
+-    browsers: browserGateway.sudoSeam,
+-    sendToBridge: (sessionId, msg) => piGateway.sendToSession(sessionId, msg),
+-    isBridgeTrusted: (sessionId) => vaultDelivery.isBridgeTrusted(sessionId),
+-  });
+-  browserGateway.setSudoCredentialRelay(sudoCredential);
+   onVaultRoutingChanged = (sessionId, declared) => vaultDelivery.handleRegister(sessionId, declared);
+   // Revoke, rotation, add and a first plaintext exposure withdraw within the push debounce (~150 ms).
+   pairedDeviceRegistry.onChange(() => vaultDelivery.schedulePush());
+@@ -2109,7 +2039,6 @@ export async function createServer(config: ServerConfig): Promise<DashboardServe
+     replayState,
+     inFlightToolCalls,
+     vaultDelivery,
+-    sudoCredential,
+     // Lazy: `yolo` is constructed further down; a pre-init call throws and the
+     // handler declines. See change: yolo-covers-agent-path-gate.
+     decideAgentPath: (p) =>
+@@ -2211,6 +2140,13 @@ export async function createServer(config: ServerConfig): Promise<DashboardServe
      maxParamLength: 1024,
    });
  
 +  fastify.addHook("onRequest", async (request, reply) => {
-+    if (isWebOnlyDisabledRoute(request.method, request.url)) {
++    if (isWebOnlyDisabledRoute(request.method, request.routeOptions.url ?? request.url)
++      || isWebOnlyDisabledRoute(request.method, request.url)) {
 +      return reply.code(403).send({ error: "web_only", message: WEB_ONLY_REFUSAL });
 +    }
 +  });
@@ -2364,7 +2805,7 @@
    // Optional native TLS listener (off by default): a second `https.Server` that
    // dispatches into THIS Fastify instance — one route table, one gate chain, one
    // upgrade switch, two transports. Reconciled after `listen`; failure-isolated.
-@@ -2272,7 +2237,6 @@
+@@ -2429,7 +2365,6 @@ export async function createServer(config: ServerConfig): Promise<DashboardServe
      isRefused,
    });
    yoloForLiveTrust = yolo;
@@ -2372,7 +2813,7 @@
    const yoloBoot = yolo.activateFromEnv(process.env[YOLO_ENV]);
    if (yoloBoot.ok) {
      const s = yoloBoot.session;
-@@ -2299,7 +2263,6 @@
+@@ -2456,7 +2391,6 @@ export async function createServer(config: ServerConfig): Promise<DashboardServe
    browserGateway.registerHandler("grant_response", (msg) => {
      grantCoordinator
        .onResponse(msg)
@@ -2380,7 +2821,7 @@
        .catch((err: unknown) => {
          console.error(`[access-grant] grant_response failed: ${(err as Error)?.message ?? err}`);
        });
-@@ -2311,13 +2274,7 @@
+@@ -2468,13 +2402,7 @@ export async function createServer(config: ServerConfig): Promise<DashboardServe
      deps: {
        now: Date.now,
        grants: createDefaultProvisioningGrantStore(),
@@ -2395,7 +2836,7 @@
        ladder: {
          killSwitch: () => isGrantPromptKilled(),
          promptEnabled: () => loadConfig().accessGrants?.promptEnabled === true,
-@@ -4821,15 +4778,7 @@
+@@ -5007,15 +4935,7 @@ export async function createServer(config: ServerConfig): Promise<DashboardServe
              },
            )),
          };
@@ -2412,7 +2853,7 @@
        } catch (err) {
          console.error('[plugin-loader] Unexpected error during pre-listen load:', err);
        } finally {
-@@ -5428,72 +5377,7 @@
+@@ -5637,72 +5557,7 @@ export async function createServer(config: ServerConfig): Promise<DashboardServe
            },
          );
  
@@ -2486,9 +2927,19 @@
  
        // Log-only health scan of settings.json packages[] (never mutates, never
        // throws). Not awaited: cold listConfiguredPackages can take seconds on
+@@ -5900,7 +5755,6 @@ export async function createServer(config: ServerConfig): Promise<DashboardServe
+       pairingManager.dispose();
+       stopDeviceExpirySweep();
+       vaultDelivery.dispose();
+-      sudoCredential.dispose();
+       // Every pending ack holds a timer; a create/stop cycle must not leak them.
+       // See change: fix-spawn-correlation-ttl-coupling (D7).
+       pendingPromptAcks.dispose();
+diff --git a/packages/shared/src/__tests__/config-bridge-activation.test.ts b/packages/shared/src/__tests__/config-bridge-activation.test.ts
+index f6f79ce6830cb91171779c1ba20124ac2f7194dd..e1cfbc58347ffaddca17ed747d6c30899e30b433 100644
 --- a/packages/shared/src/__tests__/config-bridge-activation.test.ts
 +++ b/packages/shared/src/__tests__/config-bridge-activation.test.ts
-@@ -101,6 +101,14 @@
+@@ -101,6 +101,14 @@ describe("bridge.enabled loader", () => {
      });
    });
  
@@ -2503,9 +2954,11 @@
    it("#E7 ensureConfig does not seed bridge", () => {
      ensureConfig();
      const raw = JSON.parse(fs.readFileSync(cfgFile(), "utf-8"));
+diff --git a/packages/shared/src/__tests__/config.test.ts b/packages/shared/src/__tests__/config.test.ts
+index 5453574e1f8b7f8a9f36452b449bc5004eb7e557..5fad1bbd13f4a8c27017df905a4057b808640fbb 100644
 --- a/packages/shared/src/__tests__/config.test.ts
 +++ b/packages/shared/src/__tests__/config.test.ts
-@@ -122,14 +122,14 @@
+@@ -122,14 +122,14 @@ describe("loadConfig", () => {
      }
    });
  
@@ -2524,7 +2977,7 @@
    });
  
    it("should default bindHost to 127.0.0.1 when absent and preserve an explicit value", () => {
-@@ -245,10 +245,10 @@
+@@ -245,10 +245,10 @@ describe("loadConfig", () => {
      expect(config.devBuildOnReload).toBe(false);
    });
  
@@ -2537,7 +2990,7 @@
    });
  
    it("should default defaultModel to empty string when missing", () => {
-@@ -265,10 +265,10 @@
+@@ -265,10 +265,10 @@ describe("loadConfig", () => {
  
    // defaultThinkingLevel — mirrors defaultModel "do not override" semantics.
    // See change: add-default-thinking-level.
@@ -2550,7 +3003,7 @@
    });
  
    it("should default defaultThinkingLevel to empty string when missing", () => {
-@@ -978,21 +978,18 @@
+@@ -978,21 +978,18 @@ describe("loadConfig gitWorktreeEnabled", () => {
      const c = loadConfig();
      expect(c.gitWorktreeEnabled).toBe(false);
      expect(c.port).toBe(1234);
@@ -2576,6 +3029,9 @@
    });
  });
  
+diff --git a/packages/shared/src/__tests__/web-only.test.ts b/packages/shared/src/__tests__/web-only.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..c322217ec9adf806e046a6cd0902e1aa556399df
 --- /dev/null
 +++ b/packages/shared/src/__tests__/web-only.test.ts
 @@ -0,0 +1,45 @@
@@ -2594,11 +3050,11 @@
 +});
 +it("forces one fixed profile for missing, malformed and explicitly full-mode configs", () => {
 +  fs.mkdirSync(path.dirname(configFile), { recursive: true });
-+  for (const raw of [undefined, "{bad", JSON.stringify({ registerAskUserTool: true, defaultModel: "p/m", defaultThinkingLevel: "high", reopenSessionsAfterShutdown: "auto", openspec: { enabled: true }, vault: { deliveryEnabled: true }, piTrustMirror: { enabled: true, liveQuery: true }, agentPathGate: { enabled: true }, accessGrants: { promptEnabled: true }, questions: { autoBrief: true }, modelProxy: { enabled: true } })]) {
++  for (const raw of [undefined, "{bad", JSON.stringify({ registerAskUserTool: true, autoSeedProjects: true, sudoCredentialPrompt: { enabled: true }, defaultModel: "p/m", defaultThinkingLevel: "high", reopenSessionsAfterShutdown: "auto", openspec: { enabled: true }, vault: { deliveryEnabled: true }, piTrustMirror: { enabled: true, liveQuery: true }, agentPathGate: { enabled: true }, accessGrants: { promptEnabled: true }, questions: { autoBrief: true }, modelProxy: { enabled: true } })]) {
 +    if (raw === undefined) fs.rmSync(configFile, { force: true });
 +    else fs.writeFileSync(configFile, raw);
 +    const config = loadConfig();
-+    expect(config).toMatchObject({ registerAskUserTool: false, defaultModel: "", defaultThinkingLevel: "", reopenSessionsAfterShutdown: "off", openspec: { enabled: false }, vault: { deliveryEnabled: false }, piTrustMirror: { enabled: false, liveQuery: false }, agentPathGate: { enabled: false }, accessGrants: { promptEnabled: false }, questions: { autoBrief: false }, modelProxy: { enabled: false } });
++    expect(config).toMatchObject({ registerAskUserTool: false, autoSeedProjects: false, sudoCredentialPrompt: { enabled: false }, defaultModel: "", defaultThinkingLevel: "", reopenSessionsAfterShutdown: "off", openspec: { enabled: false }, vault: { deliveryEnabled: false }, piTrustMirror: { enabled: false, liveQuery: false }, agentPathGate: { enabled: false }, accessGrants: { promptEnabled: false }, questions: { autoBrief: false }, modelProxy: { enabled: false } });
 +  }
 +});
 +it("does not change web listener/auth/session settings or mutate the input", () => {
@@ -2612,9 +3068,9 @@
 +  expect(output.spawnStrategy).toBe("tmux");
 +  expect(JSON.stringify(input)).toBe(before);
 +});
-+it.each(["role_set", "plugin_action", "flow_management", "credentials_updated", "vault_snapshot", "mcp_token_minted", "git_commit_draft"])("rejects %s", type => expect(isWebOnlyDisabledCommand(type)).toBe(true));
++it.each(["role_set", "plugin_action", "flow_management", "credentials_updated", "vault_snapshot", "mcp_token_minted", "git_commit_draft", "sudo_credential_response", "sudo_credential_shown", "sudo_credential_forget", "sudo_credential_cancel"])("rejects %s", type => expect(isWebOnlyDisabledCommand(type)).toBe(true));
 +it.each(["send_prompt", "abort", "set_model", "set_thinking_level", "spawn_session", "resume_session", "prompt_response"])("preserves %s", type => expect(isWebOnlyDisabledCommand(type)).toBe(false));
-+it.each(["/api/providers", "/api/providers/name", "/api/provider-auth/start", "/api/vault/import", "/api/plugins/id/toggle", "/api/config/plugins/id", "/api/openspec/init", "/api/git/commit-draft", "/api/pi-settings", "/api/pi-settings/raw", "/api/access/grants", "/api/preferences/auto-name", "/api/preferences/worktree-auto-init"])("rejects management route %s", url => expect(isWebOnlyDisabledRoute("POST", url)).toBe(true));
++it.each(["/api/providers", "/api/providers/name", "/api/provider-auth/start", "/api/provider-overrides/openai", "/api/preferences/claude-subscription-compat", "/api/vault/import", "/api/plugins/id/toggle", "/api/config/plugins/id", "/api/openspec/init", "/api/git/commit-draft", "/api/pi-settings", "/api/pi-settings/raw", "/api/access/grants", "/api/preferences/auto-name", "/api/preferences/worktree-auto-init"])("rejects management route %s", url => expect(isWebOnlyDisabledRoute("POST", url)).toBe(true));
 +it.each(["/api/config", "/api/ws-ticket", "/api/sessions", "/api/sessions/id/resume", "/auth/login", "/api/pair/request"])("preserves native web route %s", url => expect(isWebOnlyDisabledRoute("POST", url)).toBe(false));
 +it("does not confuse readonly plugin assets or similar path prefixes with management", () => {
 +  expect(isWebOnlyDisabledRoute("GET", "/api/plugins")).toBe(false);
@@ -2624,6 +3080,8 @@
 +  expect(isWebOnlyDisabledRoute("POST", "/api/providers-extra")).toBe(false);
 +  expect(isWebOnlyDisabledRoute("PUT", "/api/providers?ignored=/allowed")).toBe(true);
 +});
+diff --git a/packages/shared/src/config.ts b/packages/shared/src/config.ts
+index 0402f75bfd0b9135536dab0f6cdce4bfb13755fa..a074e87cbf399e8cb07856755e96a9613f93a522 100644
 --- a/packages/shared/src/config.ts
 +++ b/packages/shared/src/config.ts
 @@ -1,3 +1,4 @@
@@ -2631,7 +3089,7 @@
  /**
   * Shared configuration module for PI Dashboard.
   * Used by both the server CLI and bridge extension.
-@@ -1223,6 +1224,9 @@
+@@ -1220,6 +1221,9 @@ export interface DashboardConfig {
     * If the key is absent from config.json the default of 300 s applies.
     */
    askUserPromptTimeoutSeconds: number;
@@ -2641,7 +3099,7 @@
    /**
     * Hostnames the dashboard may answer on that are NOT already implied by
     * `publicBaseUrls`, `cors.allowedOrigins`, a live tunnel, an IP literal,
-@@ -1787,6 +1791,7 @@
+@@ -1786,6 +1790,7 @@ const DEFAULTS: DashboardConfig = {
    knownServers: [],
    questions: { ...DEFAULT_QUESTIONS },
    askUserPromptTimeoutSeconds: DEFAULT_ASK_USER_PROMPT_TIMEOUT_SECONDS,
@@ -2649,7 +3107,7 @@
    reattachPlacement: DEFAULT_REATTACH_PLACEMENT,
    reopenSessionsAfterShutdown: DEFAULT_REOPEN_SESSIONS_AFTER_SHUTDOWN,
    completedFirst: false,
-@@ -2686,7 +2691,7 @@
+@@ -2700,7 +2705,7 @@ function tightenConfigMode(file: string): void {
  export function loadConfig(): DashboardConfig {
    const configDir = path.join(os.homedir(), ".pi", "dashboard");
    const configFile = path.join(configDir, "config.json");
@@ -2658,7 +3116,7 @@
  
    if (fs.existsSync(configFile)) tightenConfigMode(configFile);
  
-@@ -2799,6 +2804,7 @@
+@@ -2809,6 +2814,7 @@ export function loadConfig(): DashboardConfig {
        folderListMode: parsed.folderListMode === "accordion" ? "accordion" : "classic",
        folderAttentionPeek: typeof parsed.folderAttentionPeek === "boolean" ? parsed.folderAttentionPeek : defaults.folderAttentionPeek,
        plugins: parsePluginsConfig(parsed.plugins),
@@ -2666,7 +3124,7 @@
        askUserPromptTimeoutSeconds: typeof parsed.askUserPromptTimeoutSeconds === "number"
          ? parsed.askUserPromptTimeoutSeconds
          : defaults.askUserPromptTimeoutSeconds,
-@@ -2834,7 +2840,7 @@
+@@ -2844,7 +2850,7 @@ export function loadConfig(): DashboardConfig {
        for (const h of result.auth.bypassHosts) merged.add(h);
      }
      result.resolvedTrustedNetworks = Array.from(merged);
@@ -2675,9 +3133,12 @@
    } catch {
      return defaults;
    }
+diff --git a/packages/shared/src/web-only.ts b/packages/shared/src/web-only.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..66caa8d3fda6e29a9f08778b995c2b6885157766
 --- /dev/null
 +++ b/packages/shared/src/web-only.ts
-@@ -0,0 +1,52 @@
+@@ -0,0 +1,55 @@
 +/**
 + * Fixed downstream profile, not an upstream full-mode compatibility switch.
 + * Dashboard observes Pi and carries explicit human web controls/questions. Pi
@@ -2690,7 +3151,8 @@
 +const disabledCommands = new Set([
 +  "credentials_updated", "vault_snapshot", "mcp_token_minted", "path_grant_result",
 +  "role_set", "role_remove", "role_preset_load", "role_preset_save", "role_preset_delete", "request_roles",
-+  "flow_management", "flow_control", "plugin_emit_event", "plugin_action", "ui_management",
++  "flow_management", "flow_control", "plugin_emit_event", "plugin_action", "plugin_config_write", "ui_management",
++  "sudo_credential_response", "sudo_credential_cancel", "sudo_credential_forget", "sudo_credential_shown",
 +  "git_commit_draft", "attach_proposal", "detach_proposal", "accept_replace_proposal", "dismiss_replace_proposal",
 +  "openspec_get", "openspec_refresh", "openspec_bulk_archive",
 +]);
@@ -2703,13 +3165,13 @@
 +export function isWebOnlyDisabledRoute(method: string, url: string): boolean {
 +  const pathname = url.split("?", 1)[0];
 +  const under = (prefix: string) => pathname === prefix || pathname.startsWith(prefix + "/");
-+  if (["/api/providers", "/api/provider-auth", "/api/vault", "/api/roles", "/api/flows", "/api/automation", "/api/openspec", "/api/model-proxy", "/api/pi-trust"].some(under)) return true;
++  if (["/api/providers", "/api/provider-auth", "/api/provider-overrides", "/api/mcp-client", "/api/vault", "/api/roles", "/api/flows", "/api/automation", "/api/openspec", "/api/model-proxy", "/api/pi-trust"].some(under)) return true;
 +  if (pathname === "/api/git/commit-draft") return true;
 +  if (method === "GET" || method === "HEAD" || method === "OPTIONS") return false;
 +  return [
 +    "/api/plugins", "/api/config/plugins", "/api/auth/plugin-trust",
 +    "/api/pi-settings", "/api/access", "/api/preferences/auto-name",
-+    "/api/preferences/worktree-auto-init",
++    "/api/preferences/worktree-auto-init", "/api/preferences/claude-subscription-compat",
 +  ].some(under);
 +}
 +
@@ -2718,6 +3180,8 @@
 +  return {
 +    ...config,
 +    registerAskUserTool: false,
++    autoSeedProjects: false,
++    sudoCredentialPrompt: { ...config.sudoCredentialPrompt, enabled: false },
 +    defaultModel: "",
 +    defaultThinkingLevel: "",
 +    reopenSessionsAfterShutdown: "off",

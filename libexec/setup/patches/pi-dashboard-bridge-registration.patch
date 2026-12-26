@@ -1,7 +1,9 @@
-# Downstream bridge-registration; ordered against Dashboard 13fea27249e8b00fc6600c1e91437e22b859b8d2.
+# Downstream bridge-registration; ordered against Dashboard a97b44aeb658ce4157182c4f0130f761f825ffe3.
+diff --git a/packages/client/src/components/__tests__/SpawnErrorBanner.test.tsx b/packages/client/src/components/__tests__/SpawnErrorBanner.test.tsx
+index d69990b1e..ef0dc3c95 100644
 --- a/packages/client/src/components/__tests__/SpawnErrorBanner.test.tsx
 +++ b/packages/client/src/components/__tests__/SpawnErrorBanner.test.tsx
-@@ -25,6 +25,24 @@
+@@ -26,6 +26,24 @@ describe("SpawnErrorBanner (InlineMessage migration)", () => {
      expect(el.outerHTML).not.toMatch(/\bred-500\b/);
    });
  
@@ -26,9 +28,11 @@
    it("renders stderr inside a collapsible LogBlock (closed by default), not <details>", () => {
      const detail: SpawnErrorDetail = { kind: "error", message: "crash", code: "PI_CRASHED", stderr: "Error: nope" };
      const { getByTestId, queryByTestId } = render(<SpawnErrorBanner detail={detail} />);
+diff --git a/packages/client/src/hooks/__tests__/useMessageHandler.spawn-failed.test.tsx b/packages/client/src/hooks/__tests__/useMessageHandler.spawn-failed.test.tsx
+index e793897d0..222c35ef4 100644
 --- a/packages/client/src/hooks/__tests__/useMessageHandler.spawn-failed.test.tsx
 +++ b/packages/client/src/hooks/__tests__/useMessageHandler.spawn-failed.test.tsx
-@@ -62,6 +62,53 @@
+@@ -70,6 +70,53 @@ describe("useMessageHandler — onSpawnFailed", () => {
      expect(onSpawnFailed).not.toHaveBeenCalled();
    });
  
@@ -82,9 +86,11 @@
    it("F9/X7: session_added with the spawnRequestId navigates exactly once (App owns navigation)", () => {
      const { dispatch, navigate, onSpawnFailed } = setup({ R: { cwd: "/p", kind: "spawn" } });
      dispatch({
+diff --git a/packages/client/src/hooks/useMessageHandler.ts b/packages/client/src/hooks/useMessageHandler.ts
+index 14c45b8a0..6561b770a 100644
 --- a/packages/client/src/hooks/useMessageHandler.ts
 +++ b/packages/client/src/hooks/useMessageHandler.ts
-@@ -1598,6 +1598,10 @@
+@@ -1666,6 +1666,10 @@ export function useMessageHandler(
          // production builds (per AGENTS.md ServerToBrowserMessage invariant).
          // See change: spawn-failure-diagnostics for new code/reasons/stderr fields.
          clearSpawningCwd(msg.cwd);
@@ -95,7 +101,7 @@
          setSpawnErrors((prev) => {
            const next = new Map(prev);
            next.set(msg.cwd, {
-@@ -1620,7 +1624,7 @@
+@@ -1688,7 +1692,7 @@ export function useMessageHandler(
              cwd: msg.cwd,
              code: msg.code ?? "SPAWN_ERROR",
              message: msg.message,
@@ -104,9 +110,11 @@
            });
          }
          break;
+diff --git a/packages/server/src/__tests__/extension-register-appimage.test.ts b/packages/server/src/__tests__/extension-register-appimage.test.ts
+index 6dc056201..504211245 100644
 --- a/packages/server/src/__tests__/extension-register-appimage.test.ts
 +++ b/packages/server/src/__tests__/extension-register-appimage.test.ts
-@@ -24,7 +24,7 @@
+@@ -24,7 +24,7 @@ describe("findBundledExtension - AppImage guard", () => {
      fs.mkdirSync(extDir, { recursive: true });
      fs.writeFileSync(path.join(extDir, "package.json"), "{}");
  
@@ -115,9 +123,11 @@
      expect(result).toBe(extDir);
      expect(result).not.toContain("/tmp/.mount_");
    });
+diff --git a/packages/server/src/__tests__/extension-register.test.ts b/packages/server/src/__tests__/extension-register.test.ts
+index c817a83c6..fa349fe37 100644
 --- a/packages/server/src/__tests__/extension-register.test.ts
 +++ b/packages/server/src/__tests__/extension-register.test.ts
-@@ -51,10 +51,9 @@
+@@ -51,10 +51,9 @@ describe("bridge extension registration (server context)", () => {
    it("should not crash on malformed settings.json", () => {
      fs.mkdirSync(path.dirname(settingsPath), { recursive: true });
      fs.writeFileSync(settingsPath, "not valid json{{{");
@@ -131,9 +141,11 @@
    });
  
    it("should not crash when settings directory does not exist", () => {
+diff --git a/packages/server/src/__tests__/process-manager-keeper-spawn.test.ts b/packages/server/src/__tests__/process-manager-keeper-spawn.test.ts
+index 3dcd05c19..e1b1275ef 100644
 --- a/packages/server/src/__tests__/process-manager-keeper-spawn.test.ts
 +++ b/packages/server/src/__tests__/process-manager-keeper-spawn.test.ts
-@@ -526,3 +526,13 @@
+@@ -586,3 +586,13 @@ describe("PWD at every spawn sink (E12)", () => {
      expect(env.PWD).toBe(fs.realpathSync(tmpCwd));
    });
  });
@@ -147,6 +159,9 @@
 +  expect(result.message).toContain("Install tmux");
 +  expect(keeper.state.spawnCalls).toEqual([]);
 +});
+diff --git a/packages/server/src/__tests__/process-manager-tmux-monitor.test.ts b/packages/server/src/__tests__/process-manager-tmux-monitor.test.ts
+new file mode 100644
+index 000000000..d003407de
 --- /dev/null
 +++ b/packages/server/src/__tests__/process-manager-tmux-monitor.test.ts
 @@ -0,0 +1,73 @@
@@ -223,9 +238,11 @@
 +    }
 +  },
 +);
+diff --git a/packages/server/src/__tests__/process-manager.test.ts b/packages/server/src/__tests__/process-manager.test.ts
+index e2e676df1..8351fdac2 100644
 --- a/packages/server/src/__tests__/process-manager.test.ts
 +++ b/packages/server/src/__tests__/process-manager.test.ts
-@@ -3,6 +3,7 @@
+@@ -3,6 +3,7 @@ import os from "node:os";
  import path from "node:path";
  import type { ToolResolver } from "@blackbelt-technology/pi-dashboard-shared/platform/binary-lookup.js";
  import { execFileSync, execSync } from "@blackbelt-technology/pi-dashboard-shared/platform/exec.js";
@@ -233,7 +250,7 @@
  import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  import {
    buildHeadlessArgs,
-@@ -501,12 +502,19 @@
+@@ -503,12 +504,19 @@ describe("Process Manager", () => {
      afterEach(() => resetResolver());
  
      it("D9: carries the registry-resolved pi argv into the pane, not a bare `pi`", () => {
@@ -256,7 +273,7 @@
      });
  
      it("D9: returns PI_NOT_FOUND when the runtime cannot be resolved", () => {
-@@ -582,12 +590,13 @@
+@@ -584,12 +592,13 @@ describe("Process Manager", () => {
      });
      afterEach(() => resetResolver());
  
@@ -272,9 +289,11 @@
          expect((opts!.env as Record<string, string>).PI_DASHBOARD_SPAWN_TOKEN).toBe("tok-1");
        }
      });
+diff --git a/packages/server/src/__tests__/session-action-handler-spawn.test.ts b/packages/server/src/__tests__/session-action-handler-spawn.test.ts
+index 0f760a573..0a66c1ffc 100644
 --- a/packages/server/src/__tests__/session-action-handler-spawn.test.ts
 +++ b/packages/server/src/__tests__/session-action-handler-spawn.test.ts
-@@ -28,6 +28,7 @@
+@@ -28,6 +28,7 @@ vi.mock("@blackbelt-technology/pi-dashboard-shared/config.js", () => ({
    loadConfig: vi.fn().mockReturnValue({
      spawnStrategy: "headless",
      spawnRegisterTimeoutMs: 30000,
@@ -282,7 +301,7 @@
    }),
  }));
  
-@@ -52,6 +53,7 @@
+@@ -52,6 +53,7 @@ const mockAppendSpawnFailure = vi.mocked(appendSpawnFailure);
  
  function makeCtx() {
    const messages: unknown[] = [];
@@ -290,7 +309,7 @@
    const ws = {
      readyState: WebSocket.OPEN,
      send: vi.fn((data: string) => messages.push(JSON.parse(data))),
-@@ -65,7 +67,8 @@
+@@ -65,7 +67,8 @@ function makeCtx() {
      sendTo,
      headlessPidRegistry: { register: vi.fn() } as never,
      pendingDashboardSpawns: new Map(),
@@ -300,12 +319,10 @@
      sessionManager: {} as never,
      broadcast: vi.fn() as never,
      piGateway: {} as never,
-@@ -91,6 +94,94 @@
-     expect(errorMsg).toBeDefined();
-     expect(errorMsg.code).toBe("PREFLIGHT_FAILED");
+@@ -93,6 +96,94 @@ describe("handleSpawnSession", () => {
      expect(mockAppendSpawnFailure).toHaveBeenCalledWith(expect.objectContaining({ code: "PREFLIGHT_FAILED" }));
-+  });
-+
+   });
+ 
 +  it("refuses a broken bridge before intents or watchdog and retries after repair", async () => {
 +    mockPreflightSpawn.mockReturnValue({ ok: true, reasons: [] });
 +    mockSpawnPiSession.mockResolvedValue({
@@ -392,9 +409,13 @@
 +    expect(ctx.messages).not.toContainEqual(expect.objectContaining({
 +      reasons: [expect.objectContaining({ code: "DASHBOARD_BRIDGE_UNAVAILABLE" })],
 +    }));
-   });
- 
++  });
++
    it("successful headless spawn arms watchdog with pid", async () => {
+     mockPreflightSpawn.mockReturnValue({ ok: true, reasons: [] });
+     mockSpawnPiSession.mockResolvedValue({
+diff --git a/packages/server/src/__tests__/spawn-register-watchdog.test.ts b/packages/server/src/__tests__/spawn-register-watchdog.test.ts
+index 35b0db952..a71f78f41 100644
 --- a/packages/server/src/__tests__/spawn-register-watchdog.test.ts
 +++ b/packages/server/src/__tests__/spawn-register-watchdog.test.ts
 @@ -2,7 +2,7 @@
@@ -406,12 +427,10 @@
  import { tmpdir } from "node:os";
  import { join } from "node:path";
  import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-@@ -88,6 +88,73 @@
-     w.clearByCwd("/p/x");
-     vi.advanceTimersByTime(15000);
+@@ -90,6 +90,73 @@ describe("SpawnRegisterWatchdog", () => {
      expect(messages).toHaveLength(0);
-+  });
-+
+   });
+ 
 +  it("reports a failed tmux pane immediately with its captured output", () => {
 +    const { ws, messages } = makeMockWs();
 +    const kill = vi.fn();
@@ -477,9 +496,13 @@
 +    expect(() => readFileSync(failurePath)).toThrow();
 +    expect(releasePane).toHaveBeenCalledWith("%10");
 +    expect(killPane).not.toHaveBeenCalled();
-   });
- 
++  });
++
    it("arm without clear fires spawn_register_timeout", () => {
+     const { ws, messages } = makeMockWs();
+     const w = new SpawnRegisterWatchdog(10000);
+diff --git a/packages/server/src/browser-handlers/handler-context.ts b/packages/server/src/browser-handlers/handler-context.ts
+index a89838c6b..a5b3524f0 100644
 --- a/packages/server/src/browser-handlers/handler-context.ts
 +++ b/packages/server/src/browser-handlers/handler-context.ts
 @@ -3,6 +3,7 @@
@@ -490,7 +513,7 @@
  import type { ServerToBrowserMessage } from "@blackbelt-technology/pi-dashboard-shared/browser-protocol.js";
  import type { WebSocket } from "ws";
  import type { DirectoryService } from "../directory-service.js";
-@@ -88,6 +89,8 @@
+@@ -88,6 +89,8 @@ export interface BrowserHandlerContext {
     */
    terminalAdmission?: import("../lib/route-admission.js").RouteAdmissionDeps;
    headlessPidRegistry: HeadlessPidRegistry;
@@ -499,9 +522,11 @@
    pendingResumeRegistry: PendingResumeRegistry;
    pendingDashboardSpawns?: Map<string, number>;
    /**
+diff --git a/packages/server/src/browser-handlers/session-action-handler.ts b/packages/server/src/browser-handlers/session-action-handler.ts
+index 6f24f7ea2..9df45d208 100644
 --- a/packages/server/src/browser-handlers/session-action-handler.ts
 +++ b/packages/server/src/browser-handlers/session-action-handler.ts
-@@ -795,6 +795,41 @@
+@@ -796,6 +796,41 @@ export async function handleSpawnSession(
    const config = loadConfig();
    const strategy = config.spawnStrategy ?? "tmux";
  
@@ -543,7 +568,7 @@
    // §6.2 / D11: stamp the session owner ONLY through this trusted road, and
    // only while the resolver is active AND the socket carries a human principal.
    // Pre-mint the spawn token so the owner is filed against it BEFORE the spawn
-@@ -981,6 +1016,9 @@
+@@ -982,6 +1017,9 @@ export async function handleSpawnSession(
          timeoutMs: config.spawnRegisterTimeoutMs,
          ws,
          spawnToken: spawnResult.spawnToken,
@@ -553,9 +578,11 @@
          ...(msg.requestId ? { requestId: msg.requestId } : {}),
        });
      }
+diff --git a/packages/server/src/pairing/browser-gateway.ts b/packages/server/src/pairing/browser-gateway.ts
+index 9a9b54396..b8badfe18 100644
 --- a/packages/server/src/pairing/browser-gateway.ts
 +++ b/packages/server/src/pairing/browser-gateway.ts
-@@ -772,6 +772,8 @@
+@@ -731,6 +731,8 @@ export function createBrowserGateway(
     *  `wireEvents`. Absent → subscribe never waits on a bridge replay.
     *  See change: fix-large-session-resume-replay. */
    replayState?: ReplayState,
@@ -564,7 +591,7 @@
  ): BrowserGateway {
    const wss = new WebSocketServer({ noServer: true });
  
-@@ -2167,6 +2169,7 @@
+@@ -2135,6 +2137,7 @@ export function createBrowserGateway(
                }),
            },
            headlessPidRegistry, pendingResumeRegistry, pendingDashboardSpawns,
@@ -572,9 +599,11 @@
            pendingAttachRegistry,
            pendingInitialPromptRegistry,
            pendingResumeIntents,
+diff --git a/packages/server/src/server.ts b/packages/server/src/server.ts
+index 3d3d8e266..f97f46425 100644
 --- a/packages/server/src/server.ts
 +++ b/packages/server/src/server.ts
-@@ -17,7 +17,7 @@
+@@ -15,7 +15,7 @@ import {
  } from "@blackbelt-technology/pi-dashboard-mcp-core";
  import type { ExitIntent } from "@blackbelt-technology/pi-dashboard-shared/boot-state.js";
  import { isRecoveryAllowed } from "@blackbelt-technology/pi-dashboard-shared/boot-state.js";
@@ -583,7 +612,7 @@
  import type { PackageOperationCompleteMessage, ServerToBrowserMessage } from "@blackbelt-technology/pi-dashboard-shared/browser-protocol.js";
  import type { AuthConfig, DashboardConfig } from "@blackbelt-technology/pi-dashboard-shared/config.js";
  import { CONFIG_DIR, CONFIG_FILE, getPluginConfig as getPluginConfigFromFile, loadConfig, resolvePublicBaseUrls, writeConfigFileSecure } from "@blackbelt-technology/pi-dashboard-shared/config.js";
-@@ -698,10 +698,15 @@
+@@ -732,10 +732,15 @@ export async function createServer(config: ServerConfig): Promise<DashboardServe
    const extPath = activeExtension?.dir ?? findBundledExtension(path.resolve(__serverDir, "..", "..", ".."));
    if (extPath) {
      registerBridgeExtension(extPath);
@@ -601,15 +630,17 @@
        `Manually add the extension path to ~/.pi/agent/settings.json packages[] as a workaround.`);
    }
  
-@@ -1487,7 +1492,7 @@
+@@ -1547,7 +1552,7 @@ export async function createServer(config: ServerConfig): Promise<DashboardServe
    const browseRoots = () => (confineRemoteBrowse ? resolveBrowseRoots(browseRootSources) : Promise.resolve(null));
  
    const replayState = createReplayState(config.replayTimings);
 -  const browserGateway = createBrowserGateway(sessionManager, eventStore, piGateway, undefined, pendingForkRegistry, sessionOrderManager, preferencesStore, directoryService, terminalManager, pendingDashboardSpawns, config.maxWsBufferBytes, pendingAttachRegistry, pendingInitialPromptRegistry, pendingResumeIntents, pendingClientCorrelations, pendingWorktreeBaseRegistry, metaPersistence, fitWorkerPool, config.maxReplayEvents, config.replayWindowMode, sessionArchive, pendingArchiveIntents, remoteTranscriptStore, pendingPrincipalOwnerRegistry, identityEnforced, undefined, questionStore, browseRoots, replayState);
 +  const browserGateway = createBrowserGateway(sessionManager, eventStore, piGateway, undefined, pendingForkRegistry, sessionOrderManager, preferencesStore, directoryService, terminalManager, pendingDashboardSpawns, config.maxWsBufferBytes, pendingAttachRegistry, pendingInitialPromptRegistry, pendingResumeIntents, pendingClientCorrelations, pendingWorktreeBaseRegistry, metaPersistence, fitWorkerPool, config.maxReplayEvents, config.replayWindowMode, sessionArchive, pendingArchiveIntents, remoteTranscriptStore, pendingPrincipalOwnerRegistry, identityEnforced, undefined, questionStore, browseRoots, replayState, () => probeBridgeDeclaration(extPath));
-   // Transition-only feed behind `GET /api/events/stream` (registry frames + question changes).
-   // See change: add-agent-event-stream.
-   const agentEventHub = createAgentEventHub({
+   // A revoke closes every open socket of that device (4401 / `device revoked`): browser sockets (tagged at
+   // upgrade from the ticket) and bridge sockets. See change: device-key-mutual-check (D7).
+   pairedDeviceRegistry.onRevoked((deviceId) => {
+diff --git a/packages/server/src/spawn-process/process-manager.ts b/packages/server/src/spawn-process/process-manager.ts
+index afb706eb6..a97423032 100644
 --- a/packages/server/src/spawn-process/process-manager.ts
 +++ b/packages/server/src/spawn-process/process-manager.ts
 @@ -17,7 +17,8 @@
@@ -622,7 +653,7 @@
  import path from "node:path";
  import type { SpawnFailureCode } from "@blackbelt-technology/pi-dashboard-shared/browser-protocol.js";
  import { loadConfig, type SpawnStrategy } from "@blackbelt-technology/pi-dashboard-shared/config.js";
-@@ -255,6 +256,12 @@
+@@ -255,6 +256,12 @@ export interface SpawnResult {
    stderr?: string;
    /** Path to the per-session stderr log (Windows headless). Forwarded to watchdog. See change: spawn-failure-diagnostics. */
    logPath?: string;
@@ -635,7 +666,7 @@
    /**
     * Token minted by `spawnPiSession` and injected into the spawned process's
     * env as `PI_DASHBOARD_SPAWN_TOKEN`. Returned so callers can register it
-@@ -677,6 +684,24 @@
+@@ -696,6 +703,24 @@ export function buildTmuxCommand(
    return ["tmux", "new-session", "-d", "-s", "pi-dashboard", ...envArgs, "-c", cwd, paneCommand];
  }
  
@@ -660,7 +691,7 @@
  /** The endpoint pin `buildSpawnEnv` set, for the tmux `-e` path (D6). */
  function tmuxEndpoint(env: NodeJS.ProcessEnv): { url?: string; socket?: string; marker?: string } | undefined {
    if (spawnDashboardPiPort == null) return undefined;
-@@ -905,7 +930,18 @@
+@@ -924,6 +949,17 @@ export async function spawnPiSession(
    const opts = policy ? mergeCwdPolicy(policy, baseOpts) : baseOpts;
  
    const mechanism = chooseMechanism(opts, opts?.electronMode ?? false);
@@ -674,12 +705,11 @@
 +      spawnToken,
 +    };
 +  }
- 
 +
+ 
    let result: SpawnResult;
    switch (mechanism) {
-     case "tmux":     result = spawnTmux(cwd, opts); break;
-@@ -949,15 +985,46 @@
+@@ -968,15 +1004,46 @@ export function spawnTmux(cwd: string, options?: SessionOptions): SpawnResult {
    // child environment — unrelated operator options survive into the pane, and
    // the dashboard's own flag is already gone.
    const cmd = buildTmuxCommand(cwd, exists, options, piCmd, tmuxHeapNodeOptions(env), tmuxEndpoint(env), contributed);
@@ -727,6 +757,8 @@
      return { success: false, code: "TMUX_MISSING", message: `Failed to start session: ${err.message}` };
    }
  }
+diff --git a/packages/server/src/spawn-process/spawn-register-watchdog.ts b/packages/server/src/spawn-process/spawn-register-watchdog.ts
+index 5ef8a70f2..ffc6ff514 100644
 --- a/packages/server/src/spawn-process/spawn-register-watchdog.ts
 +++ b/packages/server/src/spawn-process/spawn-register-watchdog.ts
 @@ -27,14 +27,17 @@
@@ -748,7 +780,7 @@
  import type { SpawnMechanism } from "@blackbelt-technology/pi-dashboard-shared/platform/spawn-mechanism.js";
  import WebSocket from "ws";
  import { appendSpawnFailure } from "./spawn-failure-log.js";
-@@ -59,6 +62,9 @@
+@@ -59,6 +62,9 @@ export function normalizeCwdKey(cwd: string): string {
  export interface WatchdogReclaimDeps {
    findPidsBySpawnToken: (token: string) => number[];
    kill: (pid: number) => void;
@@ -758,7 +790,7 @@
  }
  
  export interface WatchdogArmOptions {
-@@ -86,6 +92,10 @@
+@@ -86,6 +92,10 @@ export interface WatchdogArmOptions {
     * See change: redesign-directory-home-split.
     */
    requestId?: string;
@@ -769,7 +801,7 @@
  }
  
  interface Entry {
-@@ -101,6 +111,10 @@
+@@ -101,6 +111,10 @@ interface Entry {
    timeoutMs: number;
    spawnToken?: string;
    requestId?: string;
@@ -780,7 +812,7 @@
  }
  
  interface RecentlyFiredEntry {
-@@ -138,6 +152,44 @@
+@@ -138,6 +152,44 @@ export class SpawnRegisterWatchdog {
            // Fire-and-forget: the diagnostic below must not wait on it.
            void killProcess(pid, { timeoutMs: 2000 }).catch(() => undefined);
          }),
@@ -825,7 +857,7 @@
      };
    }
  
-@@ -146,7 +198,7 @@
+@@ -146,7 +198,7 @@ export class SpawnRegisterWatchdog {
      // takes effect on the next spawn without a server restart.
      // See change: spawn-failure-diagnostics (fix W1).
      const effectiveTimeout = clampSpawnRegisterTimeoutMs(opts.timeoutMs ?? this.timeoutMs);
@@ -834,7 +866,7 @@
      const cwdKey = normalizeCwdKey(cwd);
      const entry: Entry = {
        timer: null as unknown as ReturnType<typeof setTimeout>,
-@@ -154,8 +206,17 @@
+@@ -154,8 +206,17 @@ export class SpawnRegisterWatchdog {
        timeoutMs: effectiveTimeout,
        spawnToken,
        requestId,
@@ -852,7 +884,7 @@
      // Always index by cwd so a `session_register` clears the watchdog even
      // when the bridge's reported pid differs from the spawner's pid (e.g.
      // headless `--mode rpc` spawn returns the RPC keeper PID, not pi's PID;
-@@ -171,16 +232,16 @@
+@@ -171,16 +232,16 @@ export class SpawnRegisterWatchdog {
      // leaked pi were never diagnosed and (now) would never be reclaimed. Its
      // own `clearByToken` cancels it when it actually registers.
      // See change: fix-tmux-session-shutdown-leak.
@@ -872,7 +904,7 @@
        this.byToken.set(spawnToken, entry);
      }
    }
-@@ -194,7 +255,7 @@
+@@ -194,7 +255,7 @@ export class SpawnRegisterWatchdog {
      const entry = this.byToken.get(spawnToken);
      if (entry) {
        clearTimeout(entry.timer);
@@ -881,7 +913,7 @@
        return true;
      }
      // Check for late recovery: `recentlyFired` is keyed by token when the entry
-@@ -210,7 +271,7 @@
+@@ -210,7 +271,7 @@ export class SpawnRegisterWatchdog {
      const entry = this.byPid.get(pid);
      if (entry) {
        clearTimeout(entry.timer);
@@ -890,7 +922,7 @@
        return true;
      }
      // Check for late recovery.
-@@ -222,7 +283,7 @@
+@@ -222,7 +283,7 @@ export class SpawnRegisterWatchdog {
      const entry = this.byCwd.get(cwdKey);
      if (entry) {
        clearTimeout(entry.timer);
@@ -899,7 +931,7 @@
        return true;
      }
      // Check for late recovery. An entry that HAS a token is indexed under it,
-@@ -233,7 +294,16 @@
+@@ -233,7 +294,16 @@ export class SpawnRegisterWatchdog {
    }
  
    /** Remove an entry from every index that still points at it. */
@@ -917,7 +949,7 @@
      const cwdEntry = this.byCwd.get(entry.cwdKey);
      if (cwdEntry === entry) this.byCwd.delete(entry.cwdKey);
      if (entry.pid !== undefined) {
-@@ -252,6 +322,7 @@
+@@ -252,6 +322,7 @@ export class SpawnRegisterWatchdog {
    }
  
    private _fireEntry(entry: Entry): void {
@@ -925,15 +957,15 @@
      const { cwd, pid, logPath, ws, timeoutMs: entryTimeoutMs } = entry;
      // Remove from active maps.
      this._dropFromIndices(entry);
-@@ -314,6 +385,7 @@
-     // Reclaim BEFORE the `readyState` early-return: the leak is real whether or
+@@ -300,6 +371,7 @@ export class SpawnRegisterWatchdog {
+     // and before the `readyState` early-return: the leak is real whether or
      // not a browser is still listening for the diagnostic.
-     this._reclaimSpawn(entry);
+     const terminatedPids = this._reclaimSpawn(entry);
 +    if (entry.paneId) this.reclaim.killPane(entry.paneId);
+     const evidence =
+       terminatedPids.length > 0 ? { terminated: true as const, terminatedPids } : {};
  
-     if (!ws || ws.readyState !== WebSocket.OPEN) return;
- 
-@@ -328,6 +400,42 @@
+@@ -337,6 +409,42 @@ export class SpawnRegisterWatchdog {
      ws.send(JSON.stringify(msg));
    }
  
@@ -976,7 +1008,7 @@
    /**
     * Terminate the process behind a spawn that never registered.
     *
-@@ -433,6 +541,9 @@
+@@ -458,6 +566,9 @@ export interface ArmableSpawnResult {
    pid?: number;
    logPath?: string;
    spawnToken?: string;
@@ -986,7 +1018,7 @@
  }
  
  /**
-@@ -471,6 +582,9 @@
+@@ -496,6 +607,9 @@ export function armSpawnWatchdog(
        pid: result.pid,
        logPath: result.logPath,
        spawnToken: result.spawnToken,
@@ -996,6 +1028,8 @@
        timeoutMs: effectiveTimeout,
        ...(ws ? { ws } : {}),
      });
+diff --git a/packages/shared/src/__tests__/bridge-register.test.ts b/packages/shared/src/__tests__/bridge-register.test.ts
+index f534a5110..e8dd83350 100644
 --- a/packages/shared/src/__tests__/bridge-register.test.ts
 +++ b/packages/shared/src/__tests__/bridge-register.test.ts
 @@ -1,13 +1,13 @@
@@ -1015,14 +1049,14 @@
  
  describe("shared bridge-register", () => {
    let tmpDir: string;
-@@ -42,9 +42,20 @@
+@@ -42,7 +42,18 @@ describe("shared bridge-register", () => {
        fs.mkdirSync(extDir, { recursive: true });
        fs.writeFileSync(path.join(extDir, "package.json"), '{"name":"test"}');
  
 -      expect(findBundledExtension(baseDir)).toBe(extDir);
 +      expect(findBundledExtension(baseDir, { resolvePackage: () => null })).toBe(extDir);
-     });
- 
++    });
++
 +    it("prefers the resolvable runtime package over a bundled core source copy", () => {
 +      const core = path.join(tmpDir, "core");
 +      const bundled = path.join(core, "packages", "extension");
@@ -1032,12 +1066,10 @@
 +        fs.writeFileSync(path.join(dir, "package.json"), '{"name":"@blackbelt-technology/pi-dashboard-extension"}');
 +      }
 +      expect(findBundledExtension(core, { resolvePackage: () => path.join(runtime, "package.json") })).toBe(runtime);
-+    });
-+
+     });
+ 
      it("returns null when extension dir does not exist", () => {
-       // Disable Strategy 2 (node-resolver fallback) so we test Strategy 1 in isolation.
-       expect(findBundledExtension(tmpDir, { resolvePackage: () => null })).toBeNull();
-@@ -318,4 +329,147 @@
+@@ -318,4 +329,147 @@ describe("shared bridge-register", () => {
        expect(readSettings().packages).toEqual([overlay]);
      });
    });
@@ -1185,6 +1217,8 @@
 +    expect(fs.readFileSync(tracked, "utf8")).toBe(original);
 +  } finally { fs.rmSync(home, { recursive: true, force: true }); }
  });
+diff --git a/packages/shared/src/bridge-register.ts b/packages/shared/src/bridge-register.ts
+index ff2cab4a0..1a7cc0dc9 100644
 --- a/packages/shared/src/bridge-register.ts
 +++ b/packages/shared/src/bridge-register.ts
 @@ -8,9 +8,10 @@
@@ -1200,7 +1234,7 @@
  
  /**
   * Check that a candidate path is a valid, stable extension directory.
-@@ -38,7 +39,7 @@
+@@ -38,7 +39,7 @@ export interface FindExtensionDeps {
    /**
     * Resolve `@blackbelt-technology/pi-dashboard-extension/package.json`
     * via Node's module resolver. Return the absolute package.json path
@@ -1209,7 +1243,7 @@
     */
    resolvePackage?: () => string | null;
  }
-@@ -60,9 +61,9 @@
+@@ -60,9 +61,9 @@ function readPackageName(dir: string): string | null {
    }
  }
  
@@ -1221,7 +1255,7 @@
      return req.resolve("@blackbelt-technology/pi-dashboard-extension/package.json");
    } catch {
      return null;
-@@ -73,12 +74,14 @@
+@@ -73,12 +74,14 @@ function defaultResolvePackage(): string | null {
   * Find the bundled extension directory.
   *
   * Resolution order:
@@ -1240,7 +1274,7 @@
   *
   * Returns null if both strategies fail, the resolved directory doesn't
   * have a package.json, or the path is under /tmp/.mount_* (AppImage).
-@@ -89,23 +92,101 @@
+@@ -89,23 +92,101 @@ export function findBundledExtension(
    baseDir: string,
    deps: FindExtensionDeps = {},
  ): string | null {
@@ -1348,10 +1382,11 @@
  /** Optional overrides for testing / multi-HOME scenarios. */
  export interface BridgeRegisterOptions {
    /**
-@@ -122,6 +203,65 @@
+@@ -121,6 +202,65 @@ export interface BridgeRegisterOptions {
+   strict?: boolean;
  }
  
- /**
++/**
 + * Re-read Pi settings and verify that its public package declarations load the
 + * selected Dashboard bridge. This is deliberately read-only and uncached so a
 + * repaired declaration takes effect on the next spawn without restarting the
@@ -1410,11 +1445,10 @@
 +  };
 +}
 +
-+/**
+ /**
   * Register an extension path in pi's settings.json packages array.
   *
-  * Non-destructive cleanup: only removes dashboard-related paths
-@@ -151,9 +291,26 @@
+@@ -151,9 +291,26 @@ export function registerBridgeExtension(
        const raw = fs.readFileSync(settingsPath, "utf-8").trim();
        if (raw) settings = JSON.parse(raw);
      }
@@ -1442,9 +1476,11 @@
  
    // Compute the identity (package.json#name) of the new entry. We use it
    // to dedupe across install layouts (dev / .app / npm-global / legacy
+diff --git a/packages/shared/src/browser-protocol.ts b/packages/shared/src/browser-protocol.ts
+index c11b533ba..2a8703381 100644
 --- a/packages/shared/src/browser-protocol.ts
 +++ b/packages/shared/src/browser-protocol.ts
-@@ -536,6 +536,8 @@
+@@ -550,6 +550,8 @@ export interface SpawnErrorMessage {
    reasons?: PreflightReason[];
    /** Interpolation vars for `err.<domain>.<code>`. Additive. See change: make-all-ui-text-i18n. */
    vars?: Record<string, string | number>;

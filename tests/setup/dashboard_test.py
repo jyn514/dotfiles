@@ -500,8 +500,8 @@ class DashboardPolicyTests(DashboardFixture, unittest.TestCase):
         before = path.read_bytes()
         cases = [[], {'hmacSecret': 'must-remain-local'}, {'bindHost': '127.0.0.1'},
                  {'agentPathGate': {'enabled': 0}}, {'network': {'unmanaged': False}},
-                 {'allowedHosts': 'not-a-list'}, {'maxConcurrentSubagents': True},
-                 {'maxConcurrentSubagents': -1}, {'spawnRegisterTimeoutMs': True},
+                 {'allowedHosts': 'not-a-list'}, {'maxConcurrentSubagents': 0},
+                 {'spawnRegisterTimeoutMs': True},
                  {'spawnRegisterTimeoutMs': 4999}, {'spawnRegisterTimeoutMs': 120001}]
         for policy in cases:
             with self.subTest(policy=policy):

@@ -1,4 +1,7 @@
-# Downstream local-listeners; ordered against Dashboard 13fea27249e8b00fc6600c1e91437e22b859b8d2.
+# Downstream local-listeners; ordered against Dashboard a97b44aeb658ce4157182c4f0130f761f825ffe3.
+diff --git a/packages/extension/src/__tests__/server-auto-start-bind.test.ts b/packages/extension/src/__tests__/server-auto-start-bind.test.ts
+new file mode 100644
+index 000000000..0ab6d9f05
 --- /dev/null
 +++ b/packages/extension/src/__tests__/server-auto-start-bind.test.ts
 @@ -0,0 +1,81 @@
@@ -83,9 +86,11 @@
 +    }
 +  });
 +});
+diff --git a/packages/extension/src/server-auto-start.ts b/packages/extension/src/server-auto-start.ts
+index 737823c8c..d0fd59579 100644
 --- a/packages/extension/src/server-auto-start.ts
 +++ b/packages/extension/src/server-auto-start.ts
-@@ -21,7 +21,7 @@
+@@ -21,7 +21,7 @@ import {
    recordChildPid,
    releaseAutoStartLock,
  } from "./autostart-lock.js";
@@ -94,7 +99,7 @@
  
  export interface DiscoveredServer {
    host: string;
-@@ -214,10 +214,11 @@
+@@ -214,10 +214,11 @@ export function selectLocalCandidate<T extends { host: string; port: number; isL
   * Returns the server to connect to.
   */
  export async function autoStartServer(
@@ -107,7 +112,7 @@
    const log = deps.log ?? appendAutoStartLog;
    const probeOpts = { ...RESOLVED_PORT_PROBE_OPTS, _sleep: deps.probeSleep };
  
-@@ -226,12 +227,12 @@
+@@ -226,12 +227,12 @@ export async function autoStartServer(
    // retried, a refused one is not. When it serves, auto-start returns it and
    // does NOT consult discovery at all — there is no divergence to record and
    // no banner, because the correct answer is already known (D4).
@@ -122,7 +127,7 @@
    }
  
    // 2. Discovery — runs ONLY when the resolved port is silent or foreign.
-@@ -362,9 +363,9 @@
+@@ -362,9 +363,9 @@ export async function autoStartServer(
  
      let holderGone = false;
      while (probes.now() < deadline) {
@@ -134,7 +139,7 @@
        }
        if (readLock(lockPath) === null) { holderGone = true; break; }
        await sleep(pollMs);
-@@ -373,9 +374,9 @@
+@@ -373,9 +374,9 @@ export async function autoStartServer(
      // Holder released without a dashboard coming up, or the budget elapsed:
      // one last look, then report unavailable.
      if (holderGone) {
@@ -146,7 +151,7 @@
        }
      }
      return {};
-@@ -427,12 +428,13 @@
+@@ -427,12 +428,13 @@ async function firstVerifiedLocal(
   * is released on ready, failed AND timed-out spawns alike).
   */
  async function spawnAndAttach(
@@ -161,7 +166,7 @@
    // Resolve a Node satisfying the SERVER engines range (pi's own Node may be
    // below it). Inside the single-flight lock, so concurrent sessions resolve
    // once. See change: raise-node-floor-to-26 (design D4–D6).
-@@ -441,9 +443,9 @@
+@@ -441,9 +443,9 @@ async function spawnAndAttach(
    if (!runtime.resolved) {
      // A dashboard may have come up while we resolved (another starter,
      // the desktop app): attach to it and stay quiet.
@@ -173,7 +178,7 @@
      }
      log(
        `refused: no Node satisfying ${runtime.range} for the dashboard server — no launch ` +
-@@ -490,7 +492,7 @@
+@@ -490,7 +492,7 @@ async function spawnAndAttach(
        deps.onServerSpawned?.(result.childPid);
      }
      deps.onLaunchEnd?.(true);
@@ -182,7 +187,7 @@
  
      // D-post: the server we just launched owns the attach decision. Probe the
      // resolved port with the SAME bootstrap-aware opts as the pre-launch gate;
-@@ -498,9 +500,9 @@
+@@ -498,9 +500,9 @@ async function spawnAndAttach(
      // advertiser can never displace the server we just started. The retry
      // absorbs our own server's bootstrap; no "resolved port silent" warning
      // is ever raised on this path (D4).
@@ -194,7 +199,7 @@
      }
  
      // Resolved port still silent after the bootstrap-aware probe: discovery
-@@ -523,14 +525,14 @@
+@@ -523,14 +525,14 @@ async function spawnAndAttach(
        }
      }
  
@@ -212,6 +217,8 @@
    }
  
    // Surface the log path so users can inspect the crash output without having
+diff --git a/packages/extension/src/server-launcher.ts b/packages/extension/src/server-launcher.ts
+index 7c0a08112..b43a062c6 100644
 --- a/packages/extension/src/server-launcher.ts
 +++ b/packages/extension/src/server-launcher.ts
 @@ -1,3 +1,4 @@
@@ -219,7 +226,7 @@
  /**
   * Server launcher — spawns the dashboard server as a detached process.
   * The spawned server runs in foreground mode (no subcommand) and writes
-@@ -24,6 +25,12 @@
+@@ -24,6 +25,12 @@ import {
  const __dirname = path.dirname(fileURLToPath(import.meta.url));
  const require = createRequire(import.meta.url);
  
@@ -232,7 +239,7 @@
  export interface LaunchResult {
    success: boolean;
    message: string;
-@@ -186,6 +193,7 @@
+@@ -186,6 +193,7 @@ export async function launchServer(
        stdio: { logFile: getDashboardServerLogPath() },
        healthTimeoutMs: config.readinessTimeoutMs ?? HEALTH_CHECK_TIMEOUT_MS,
        port: config.port,
@@ -240,9 +247,11 @@
        starter: "Bridge",
      });
      return { success: true, message: "Server started", childPid: result.childPid, logOwned: true };
+diff --git a/packages/server/src/__tests__/cli-parse.test.ts b/packages/server/src/__tests__/cli-parse.test.ts
+index 6dc4c5c50..bd300c6b7 100644
 --- a/packages/server/src/__tests__/cli-parse.test.ts
 +++ b/packages/server/src/__tests__/cli-parse.test.ts
-@@ -162,6 +162,12 @@
+@@ -162,6 +162,12 @@ describe("buildConfig host resolution", () => {
      expect(buildConfig({}).host).toBe("127.0.0.1");
    });
  
@@ -255,6 +264,9 @@
    it("config.bindHost overrides default", () => {
      fs.writeFileSync(configFile, JSON.stringify({ bindHost: "10.0.0.5" }));
      expect(buildConfig({}).host).toBe("10.0.0.5");
+diff --git a/packages/server/src/__tests__/cli-specific-bind.test.ts b/packages/server/src/__tests__/cli-specific-bind.test.ts
+new file mode 100644
+index 000000000..656e8313d
 --- /dev/null
 +++ b/packages/server/src/__tests__/cli-specific-bind.test.ts
 @@ -0,0 +1,60 @@
@@ -318,6 +330,9 @@
 +    }
 +  });
 +});
+diff --git a/packages/server/src/__tests__/http-loopback-listener.test.ts b/packages/server/src/__tests__/http-loopback-listener.test.ts
+new file mode 100644
+index 000000000..a74f5e207
 --- /dev/null
 +++ b/packages/server/src/__tests__/http-loopback-listener.test.ts
 @@ -0,0 +1,141 @@
@@ -462,9 +477,11 @@
 +    }
 +  });
 +});
+diff --git a/packages/server/src/cli.ts b/packages/server/src/cli.ts
+index db3232240..f03210faa 100755
 --- a/packages/server/src/cli.ts
 +++ b/packages/server/src/cli.ts
-@@ -248,6 +248,7 @@
+@@ -249,6 +249,7 @@ export function buildConfig(
      port: guardTempHomePort(resolvedPort, os.homedir(), os.tmpdir(), warn),
      piPort: flags.piPort ?? (parseInt(process.env.PI_DASHBOARD_PI_PORT ?? "") || null) ?? fileConfig.piPort,
      host: flags.host ?? (process.env.PI_DASHBOARD_HOST || null) ?? fileConfig.bindHost,
@@ -472,7 +489,7 @@
      // The `--host` FLAG, kept alongside the resolved value. `pendingBindHost`
      // must re-resolve the same chain against the CURRENT config, and a flag
      // wins on the next start too — so the flag has to survive resolution.
-@@ -605,6 +606,7 @@
+@@ -607,6 +608,7 @@ export async function cmdStart(config: ServerConfig, injected?: Partial<StartDep
        starter: "Standalone",
        healthTimeoutMs: 30_000,
        port: config.port,
@@ -480,7 +497,7 @@
      });
    } catch (err: unknown) {
      // Any early exit — a foreground bind failure exits 1, only the recovery
-@@ -636,11 +638,10 @@
+@@ -638,11 +640,10 @@ export async function cmdStart(config: ServerConfig, injected?: Partial<StartDep
      return;
    }
  
@@ -494,7 +511,7 @@
      return;
    }
  
-@@ -896,7 +897,7 @@
+@@ -898,7 +899,7 @@ async function cmdRestartImpl(
    stopFn: (cfg: ServerConfig) => Promise<void>,
    startFn: (cfg: ServerConfig) => Promise<void>,
  ): Promise<void> {
@@ -503,6 +520,8 @@
    if (status.running) {
      console.log(
        `[restart] dashboard running at ${localBase(config)}, delegating to /api/restart`,
+diff --git a/packages/server/src/server.ts b/packages/server/src/server.ts
+index f97f46425..280d04ddd 100644
 --- a/packages/server/src/server.ts
 +++ b/packages/server/src/server.ts
 @@ -2,8 +2,11 @@
@@ -517,7 +536,7 @@
  import os from "node:os";
  import path from "node:path";
  import { monitorEventLoopDelay } from "node:perf_hooks";
-@@ -435,6 +438,8 @@
+@@ -465,6 +468,8 @@ export interface ServerConfig {
     * port stays loopback. See change: configurable-bind-host.
     */
    host: string;
@@ -526,7 +545,7 @@
    /**
     * The raw `--host` flag, or `null`. Retained so `pendingBindHost` can
     * re-resolve the full chain against the current config — a flag wins on the
-@@ -817,6 +822,24 @@
+@@ -861,6 +866,24 @@ export async function createServer(config: ServerConfig): Promise<DashboardServe
    let httpBoundAt = 0;
    // Same contract for the optional TLS listener (its own bind, its own floor). See change: add-tailscale-cert-tls.
    let tlsBoundAt = 0;
@@ -551,7 +570,7 @@
    // Strict local-proof context (`requireLocalProof`, live config read). Threaded to
    // every genuinely-local admission site. See change: harden-trust-and-credential-boundaries (D2).
    // The proof cookie is bound to the listener's port; `0` until `listen` runs (inject() in tests).
-@@ -2079,7 +2102,7 @@
+@@ -2227,7 +2250,7 @@ export async function createServer(config: ServerConfig): Promise<DashboardServe
    fastify.addHook("onRequest", async (request) => {
      localCredential.stamp(request.raw, {
        kind: "http",
@@ -560,15 +579,15 @@
      });
    });
  
-@@ -4001,6 +4024,7 @@
+@@ -4261,6 +4284,7 @@ export async function createServer(config: ServerConfig): Promise<DashboardServe
              try { await secondFastify.close(); } catch { /* ignore */ }
              secondFastify = null;
            }
 +          try { await stopLoopbackHttp(); } catch { /* ignore */ }
            try { await tlsListener.stop(); } catch { /* ignore */ }
-           try { await fastify.close(); } catch { /* ignore */ }
-         },
-@@ -4813,18 +4837,16 @@
+           try { await previewDispatch?.close(); } catch { /* ignore */ }
+           try { liveCapabilities.close(); } catch { /* ignore */ }
+@@ -4999,8 +5023,7 @@ export async function createServer(config: ServerConfig): Promise<DashboardServe
          routeOwners.end();
        }
  
@@ -577,6 +596,9 @@
 +      // Named so optional HTTP/TLS listeners share this exact upgrade switch. See change: add-tailscale-cert-tls (D1).
        // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: legacy server wiring, grandfathered; decompose in a dedicated refactor, not piecemeal
        const onUpgrade = (request: import("node:http").IncomingMessage, socket: import("node:stream").Duplex, head: Buffer): void => {
+         // FIRST branch (D3): a preview-shaped Host is served — or refused — by the preview dispatcher, ahead of
+@@ -5008,12 +5031,11 @@ export async function createServer(config: ServerConfig): Promise<DashboardServe
+         if (routePreviewUpgrade(previewDispatch, request, socket, head)) return;
          // Stamp the local-credential verdict FIRST (before the Host/Origin gates):
          // everything below reads it via `hasLocalCredential(request.headers)`.
 -        // The proof floor is per transport: a TLS socket is stamped against the
@@ -591,7 +613,7 @@
          });
          // Ephemeral single-use ticket (D11) bound to the requested WS route
          // scope. The one cheap read BEFORE the first gate — the host-admission
-@@ -5188,6 +5210,31 @@
+@@ -5397,6 +5419,31 @@ export async function createServer(config: ServerConfig): Promise<DashboardServe
        await listenWithProofFloor(fastify, (at) => (httpBoundAt = at), { port: config.port, host: config.host });
        const bound = fastify.server.address();
        if (bound && typeof bound === "object") httpListenPort = bound.port;
@@ -623,17 +645,19 @@
        writePid(process.pid);
        console.log(`Dashboard server running at http://${config.host}:${config.port}`);
        // Optional TLS listener: only after Fastify is ready and the main listen resolved.
-@@ -5687,6 +5734,7 @@
+@@ -5905,6 +5952,7 @@ export async function createServer(config: ServerConfig): Promise<DashboardServe
          try { await secondFastify.close(); } catch { /* ignore */ }
          secondFastify = null;
        }
 +      await stopLoopbackHttp();
        // The TLS listener (and its open connections) closes with the server.
        try { await tlsListener.stop(); } catch { /* ignore */ }
-       await fastify.close();
+       try { await previewDispatch?.close(); } catch { /* ignore */ }
+diff --git a/packages/shared/src/__tests__/config.test.ts b/packages/shared/src/__tests__/config.test.ts
+index 921a6404e..5453574e1 100644
 --- a/packages/shared/src/__tests__/config.test.ts
 +++ b/packages/shared/src/__tests__/config.test.ts
-@@ -140,6 +140,16 @@
+@@ -140,6 +140,16 @@ describe("loadConfig", () => {
      expect(loadConfig().bindHost).toBe("0.0.0.0");
    });
  
@@ -650,9 +674,11 @@
    it("should fall back to default for empty-string or non-string bindHost", () => {
      fs.writeFileSync(configFile, JSON.stringify({ bindHost: "" }));
      expect(loadConfig().bindHost).toBe("127.0.0.1");
+diff --git a/packages/shared/src/__tests__/server-launcher.test.ts b/packages/shared/src/__tests__/server-launcher.test.ts
+index fe2e2e345..5e887fba4 100644
 --- a/packages/shared/src/__tests__/server-launcher.test.ts
 +++ b/packages/shared/src/__tests__/server-launcher.test.ts
-@@ -496,3 +496,23 @@
+@@ -496,3 +496,23 @@ describe("launchDashboardServer — TS loader", () => {
      await expect(launchDashboardServer(baseOpts({ _resolveNativeLoader: undefined }))).resolves.toMatchObject({ healthOk: true });
    });
  });
@@ -676,9 +702,11 @@
 +    expect(result.healthOk).toBe(true);
 +  } finally { await new Promise<void>((resolve, reject) => listener.close(err => err ? reject(err) : resolve())); }
 +});
+diff --git a/packages/shared/src/config.ts b/packages/shared/src/config.ts
+index a2f9938ee..0402f75bf 100644
 --- a/packages/shared/src/config.ts
 +++ b/packages/shared/src/config.ts
-@@ -1053,6 +1053,8 @@
+@@ -1057,6 +1057,8 @@ export interface DashboardConfig {
     * See change: configurable-bind-host.
     */
    bindHost: string;
@@ -687,7 +715,7 @@
    autoStart: boolean;
    autoShutdown: boolean;
    shutdownIdleSeconds: number;
-@@ -1734,6 +1736,7 @@
+@@ -1732,6 +1734,7 @@ const DEFAULTS: DashboardConfig = {
    port: DEFAULT_DASHBOARD_PORT,
    piPort: DEFAULT_GATEWAY_PORT,
    bindHost: "127.0.0.1",
@@ -695,7 +723,7 @@
    autoStart: true,
    autoShutdown: false,
    shutdownIdleSeconds: 300,
-@@ -2700,6 +2703,7 @@
+@@ -2714,6 +2717,7 @@ export function loadConfig(): DashboardConfig {
        port: parsed.port ?? defaults.port,
        piPort: parsed.piPort ?? defaults.piPort,
        bindHost: typeof parsed.bindHost === "string" && parsed.bindHost ? parsed.bindHost : defaults.bindHost,
@@ -703,9 +731,11 @@
        autoStart: parsed.autoStart ?? defaults.autoStart,
        autoShutdown: parsed.autoShutdown ?? defaults.autoShutdown,
        shutdownIdleSeconds: parsed.shutdownIdleSeconds ?? defaults.shutdownIdleSeconds,
+diff --git a/packages/shared/src/server-launcher.ts b/packages/shared/src/server-launcher.ts
+index 0681e83d2..a08074066 100644
 --- a/packages/shared/src/server-launcher.ts
 +++ b/packages/shared/src/server-launcher.ts
-@@ -111,6 +111,8 @@
+@@ -111,6 +111,8 @@ export interface LaunchOpts {
    healthTimeoutMs: number;
    /** Port to probe via `isDashboardRunning(port)`. */
    port: number;
@@ -714,7 +744,7 @@
    /**
     * Whether the spawned server detaches from the parent's process
     * group / Windows Job Object. Default: `true` (server outlives the
-@@ -220,6 +222,7 @@
+@@ -220,6 +222,7 @@ export async function launchDashboardServer(opts: LaunchOpts): Promise<LaunchRes
    const nodeBin = opts.nodeBin ?? process.execPath;
    const spawn = opts._spawnNodeScript ?? spawnNodeScript;
    const probe = opts._isDashboardRunning ?? isDashboardRunning;
@@ -722,7 +752,7 @@
    const pollIntervalMs = opts._pollIntervalMs ?? DEFAULT_POLL_MS;
    const now = opts._now ?? Date.now;
    const sleep = opts._sleep ?? defaultSleep;
-@@ -310,14 +313,14 @@
+@@ -310,14 +313,14 @@ export async function launchDashboardServer(opts: LaunchOpts): Promise<LaunchRes
        // conflict. Ask the probe once (C2: the normal path's conflict signal is the
        // probe, not a second exit code); a failed probe keeps the generic verdict.
        if (exitErr instanceof EarlyExitError) {

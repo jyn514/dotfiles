@@ -1,0 +1,889 @@
+diff --git a/packages/extension/src/__tests__/bridge-handlers.test.ts b/packages/extension/src/__tests__/bridge-handlers.test.ts
+index 0c700da5130fa111a80bae1ce84bcf127b774cdc..f1eb096373b0499fc44523d3cfb2c6c53d50028d 100644
+--- a/packages/extension/src/__tests__/bridge-handlers.test.ts
++++ b/packages/extension/src/__tests__/bridge-handlers.test.ts
+@@ -123,41 +123,6 @@ describe("X3: cross-reload values are adopted, not defaulted", () => {
+   });
+ });
+ 
+-describe("E9: session_start delegates the session change to session-sync", () => {
+-  it("a resume to a different session id calls session-sync's handleSessionChange once", async () => {
+-    vi.resetModules();
+-    const handleSessionChange = vi.fn();
+-    vi.doMock("../session-sync.js", async (orig) => ({ ...(await orig<typeof import("../session-sync.js")>()), handleSessionChange }));
+-    const { registerSessionStart } = await import("../bridge-handlers/lifecycle.js");
+-    const { inst, pi } = makeStubInstance({
+-      sessionId: "OLD",
+-      pathGate: { onSessionStart: vi.fn() } as never,
+-      mcpRegistrar: { onSessionStart: vi.fn() } as never,
+-      usageDrain: { baseline: vi.fn(() => undefined) } as never,
+-      abortLatch: { clear: vi.fn() } as never,
+-      // Session-change reset surface (everything handleSessionChange touches before delegating).
+-      coalescer: { clear: vi.fn() } as never,
+-      bridgeSteer: { length: 0, clear: vi.fn() } as never,
+-      bridgeFollowUp: { length: 0, reset: vi.fn() } as never,
+-      renewGitTracker: vi.fn() as never,
+-      syncBc: vi.fn(() => ({})) as never,
+-      applyBc: vi.fn(),
+-      sendPiVersionIfChanged: vi.fn(),
+-      gitPollTimer: null,
+-      polling: { setGitPollTimer: vi.fn() } as never,
+-    });
+-    // The handler continues past the delegation into registration, which this test does not
+-    // exercise: it may throw on the first unstubbed field once the delegation has happened.
+-    registerSessionStart(inst);
+-    const ctx = { sessionManager: { getSessionId: () => "NEW" }, hasUI: false };
+-    await pi.handlers.get("session_start")![0]({ reason: "resume" }, ctx).catch(() => {});
+-    expect(handleSessionChange).toHaveBeenCalledTimes(1);
+-    // The new bridge context is handed on with the session ctx (arg 2) and the flow lister.
+-    expect(handleSessionChange.mock.calls[0][1]).toBe(ctx);
+-    vi.doUnmock("../session-sync.js");
+-  });
+-});
+-
+ // ── E5 / X5: inbound dispatch decision table ─────────────────────────────────────────────
+ 
+ describe("E5: inbound message dispatch — one row per accepted message type", () => {
+diff --git a/packages/extension/src/__tests__/bridge-reentry-guard.test.ts b/packages/extension/src/__tests__/bridge-reentry-guard.test.ts
+index 07063af078f0a22ad6b0118a594b21f0a9f00ea8..87d055df1778a24c8e14aa31e89f9ee434063b53 100644
+--- a/packages/extension/src/__tests__/bridge-reentry-guard.test.ts
++++ b/packages/extension/src/__tests__/bridge-reentry-guard.test.ts
+@@ -83,9 +83,7 @@ describe("X4: subagent re-entry guard is unchanged", () => {
+     bridge(intruder.pi as never);
+     expect((g[BRIDGE_KEY] as { generation: number }).generation).toBe(1);
+     expect((g[BRIDGE_KEY] as { pi: unknown }).pi).toBe(owner.pi);
+-    // `activateProviderRegister` / `activateRoleManager` run BEFORE initBridge and legitimately
+-    // register on any pi; everything initBridge registers (commands, turn/shutdown handlers,
+-    // the dashboard forwarders) must be absent.
++    // Loading in a child must leave the owner's commands and listeners alone.
+     const bridgeRegistrations = intruder.calls.filter(
+       (c) =>
+         (c.method === "registerCommand" && String(c.args[0]).startsWith("dashboard-")) ||
+@@ -126,7 +124,7 @@ describe("E6: a distinct pi loaded after session_shutdown{new|resume|fork} re-in
+   // the bridge after the test ends (process.cwd() is this repo, so it would).
+   const noGitCwd = mkdtempSync(join(tmpdir(), "bridge-e6-"));
+ 
+-  function makeCtx(sessionId: string) {
++  function makeCtx(sessionId: string, entries: unknown[] = []) {
+     return {
+       cwd: noGitCwd,
+       hasUI: false,
+@@ -136,8 +134,8 @@ describe("E6: a distinct pi loaded after session_shutdown{new|resume|fork} re-in
+         getSessionFile: () => undefined,
+         getSessionDir: () => undefined,
+         getCwd: () => noGitCwd,
+-        getBranch: () => [],
+-        getEntries: () => [],
++        getBranch: () => entries,
++        getEntries: () => entries.slice(),
+       },
+       ui: {},
+     };
+@@ -156,7 +154,10 @@ describe("E6: a distinct pi loaded after session_shutdown{new|resume|fork} re-in
+       const state = g[BRIDGE_KEY] as { generation: number; pi: unknown };
+       expect(state.pi).toBe(pi1.pi);
+       expect(state.generation).toBe(1);
+-      await pi1.handlers.get("session_shutdown")?.({ type: "session_shutdown", reason }, makeCtx("old-session"));
++      const old = makeCtx("old-session");
++      await pi1.handlers.get("session_start")?.({ type: "session_start", reason: "startup" }, old);
++      await pi1.handlers.get("session_shutdown")?.({ type: "session_shutdown", reason }, old);
++      Object.defineProperty(old, "model", { get() { throw new Error("expired model context"); } });
+       expect(state.pi).toBeUndefined();
+ 
+       // pi then loads a DISTINCT ExtensionAPI for the replacement session.
+@@ -166,15 +167,61 @@ describe("E6: a distinct pi loaded after session_shutdown{new|resume|fork} re-in
+       expect(pi2.handlers.has("session_start")).toBe(true);
+       expect(pi2.handlers.has("session_shutdown")).toBe(true);
+ 
+-      await pi2.handlers.get("session_start")?.({ type: "session_start", reason }, makeCtx("new-session"));
+-      const conn = fakeConnections.instances[fakeConnections.instances.length - 1];
+-      const registers = conn.sent.filter((m) => m.type === "session_register");
+-      expect(registers.map((m) => m.sessionId)).toContain("new-session");
++      const incoming = makeCtx("new-session", [
++        { type: "message", id: "history", message: { role: "user", content: "previous message" }, timestamp: "2026-01-01T00:00:00Z" },
++        { type: "usage", id: "copied-usage", kind: "cache_warm", provider: "anthropic", model: "test",
++          usage: { input: 0, output: 0, cacheRead: 123, cacheWrite: 0, totalTokens: 123, cost: { total: 0.001 } } },
++      ]);
++      if (reason === "new") Object.defineProperty(incoming, "model", { value: undefined });
++      else incoming.model = { provider: "test-provider", id: "incoming" };
++      await pi2.handlers.get("session_start")?.({ type: "session_start", reason }, incoming);
++      const oldFrames = fakeConnections.instances[0].sent;
++      const newFrames = fakeConnections.instances.at(-1)!.sent;
++      expect(oldFrames.filter((m) => m.type === "session_unregister")).toEqual([{ type: "session_unregister", sessionId: "old-session" }]);
++      expect(newFrames.filter((m) => m.type === "session_unregister")).toEqual([]);
++      const registers = newFrames.filter((m) => m.type === "session_register");
++      expect(registers).toHaveLength(1);
++      expect(registers[0]).toMatchObject({
++        sessionId: "new-session",
++        cwd: noGitCwd,
++        liveTailOpen: false,
++        model: reason === "new" ? undefined : "test-provider/incoming",
++        usageSeed: { cacheRead: 123, cost: 0.001 },
++      });
++      const replay = newFrames.filter((m) => m.type === "event_forward");
++      expect(replay.length).toBeGreaterThan(0);
++      expect(replay.every((m) => m.sessionId === "new-session" && m.replay === true)).toBe(true);
++      expect(newFrames.filter((m) => m.type === "replay_complete")).toEqual([{ type: "replay_complete", sessionId: "new-session" }]);
++      expect(newFrames.some((m) => m.type === "plugin_pi_message" || m.type === "usage_recorded")).toBe(false);
+       // Generic teardown ran for the replacement, but the dev build + server shutdown did not.
+       expect(devBuild.calls).toBe(0);
+     });
+   }
+ 
++  it("older Pi: a same-runtime switch unregisters once and uses the normal startup", async () => {
++    vi.spyOn(console, "error").mockImplementation(() => {});
++    vi.spyOn(console, "log").mockImplementation(() => {});
++    const { default: bridge } = await import("../bridge.js");
++    const { pi, handlers } = recordingPi();
++    await bridge(pi as never);
++    const start = handlers.get("session_start")!;
++    const old = makeCtx("old-session");
++    await start({ reason: "startup" }, old);
++    Object.defineProperty(old, "model", { get() { throw new Error("expired model context"); } });
++    const incoming = makeCtx("new-session");
++    Object.defineProperty(incoming, "model", { value: undefined });
++    const frames = fakeConnections.instances[0].sent;
++    frames.length = 0;
++    await start({ reason: "resume" }, incoming);
++    expect(frames.filter((m) => ["session_unregister", "session_register", "replay_complete"].includes(String(m.type)))
++      .map((m) => [m.type, m.sessionId])).toEqual([
++        ["session_unregister", "old-session"],
++        ["session_register", "new-session"],
++        ["replay_complete", "new-session"],
++      ]);
++    expect(frames.find((m) => m.type === "session_register")?.model).toBeUndefined();
++  });
++
+   it("reload: the dev build + server shutdown still run on the re-init teardown", async () => {
+     vi.spyOn(console, "error").mockImplementation(() => {});
+     vi.spyOn(console, "log").mockImplementation(() => {});
+@@ -188,11 +235,7 @@ describe("E6: a distinct pi loaded after session_shutdown{new|resume|fork} re-in
+   });
+ });
+ 
+-// The dashboard extension registers the Claude subscription compat rewrite on
+-// EVERY pi it loads into — a subagent child included, even though initBridge
+-// returns early there — reading the value the parent mirrors process-globally.
+-// See change: seed-claude-compat-on-upgrade (test-plan #P3).
+-describe("P3: subagent child gets the compat rewrite from the extension", () => {
++describe("web-only: a subagent child never gets the Claude compat rewrite", () => {
+   let prevEnv: string | undefined;
+   beforeEach(() => {
+     prevEnv = process.env.PI_DASHBOARD_BRIDGE;
+@@ -221,13 +264,13 @@ describe("P3: subagent child gets the compat rewrite from the extension", () =>
+     return { pi, send };
+   }
+ 
+-  it("rewrites while the process-global switch is on, and follows later changes", async () => {
++  it("ignores a stale process-global compat switch", async () => {
+     const state: Record<string, unknown> = { generation: 1, pi: recordingPi().pi, claudeSubscriptionCompat: true };
+     g[BRIDGE_KEY] = state;
+     const child = childPi();
+     const { default: bridge } = await import("../bridge.js");
+     bridge(child.pi as never);
+-    expect((child.send() as { system: string }).system).toContain("the cli itself");
++    expect(child.send()).toBeUndefined();
+     state.claudeSubscriptionCompat = false;
+     expect(child.send()).toBeUndefined();
+   });
+diff --git a/packages/extension/src/__tests__/bridge-resume-disconnect.test.ts b/packages/extension/src/__tests__/bridge-resume-disconnect.test.ts
+index 7d3fb15a7f9697a8f9d00955d7481fb5c5dfaa50..9b8a2f48523013d7d5cd1e42ed093a7a856bedde 100644
+--- a/packages/extension/src/__tests__/bridge-resume-disconnect.test.ts
++++ b/packages/extension/src/__tests__/bridge-resume-disconnect.test.ts
+@@ -1,34 +1,11 @@
+-/**
+- * Regression suite for #393 — bridge permanently disconnects on in-TUI
+- * resume/switch/fork.
+- *
+- * Mechanism (spike-confirmed, design.md §Fix): the `session_start` handler
+- * calls `handleSessionChange(ctx)` (session-sync.ts) BEFORE
+- * `connection.connect()`. `handleSessionChange` reads `ctx.cwd` — a guarded
+- * getter on pi's ExtensionRunner that THROWS once the session is replaced
+- * (new/fork/resume/reload). The throw is swallowed by the bridge's `safe()`
+- * wrapper, so the remainder of the `session_start` body — including
+- * `connection.connect()` — is abandoned. The preceding `session_shutdown`
+- * already called `connection.disconnect()`, so the socket stays terminally
+- * closed: the exact #393 behaviour.
+- *
+- * Pattern: the repo's L1 model-mirror + fake-WS approach. The `session_start`
+- * ordering (handleSessionChange → connect(), under `safe()`) is mirrored here;
+- * the REAL `handleSessionChange` (session-sync.ts) and REAL `ConnectionManager`
+- * are exercised against a fake WebSocket. X1 injects the throwing `ctx.cwd`
+- * getter — it FAILS on the pre-fix code and PASSES after the `safeCwd` fix.
+- *
+- * Exemplars: connection.test.ts (fake WebSocket), bridge-shutdown-reset.test.ts
+- * (pure-model shutdown handler).
+- *
+- * See change: fix-bridge-resume-disconnect.
+- */
++/** Transport reconnect buffering and guarded cwd reads during session replacement. */
+ import { mkdtempSync, rmSync } from "node:fs";
+ import { tmpdir } from "node:os";
+ import { join } from "node:path";
+ import { afterEach, describe, expect, it, vi } from "vitest";
+ import { ConnectionManager } from "../connection.js";
+-import { handleSessionChange } from "../session-sync.js";
++import { safeCwd } from "../bridge-context.js";
++import { sendStateSync } from "../session-sync.js";
+ 
+ // ── Fake WebSocket: opens asynchronously via onopen, like a real socket ──
+ class FakeWebSocket {
+@@ -106,6 +83,7 @@ function makeCtx(sessionId: string, cwd: string | (() => never)) {
+   const ctx: Record<string, unknown> = {
+     sessionManager: {
+       getSessionId: () => sessionId,
++      getCwd: () => typeof cwd === "string" ? cwd : undefined,
+       getSessionFile: () => undefined,
+       getSessionDir: () => undefined,
+       getBranch: () => [],
+@@ -187,11 +165,9 @@ describe("bridge resume/switch/fork survives session replacement (#393)", () =>
+         await shutdownThenDisconnect(conn, "A");
+         expect(conn.isConnected).toBe(false);
+ 
+-        // session_start(reason) for B: handleSessionChange BEFORE connect().
+-        const ctxB = makeCtx("B", dir);
+-        const bc = makeBc(conn, "A", ctxB);
++        const bc = makeBc(conn, "B", makeCtx("B", dir));
+         const err = runSessionStartUnderSafe([
+-          () => handleSessionChange(bc, ctxB),
++          () => sendStateSync(bc),
+           () => conn.connect(),
+         ]);
+         expect(err).toBeUndefined(); // no throw on the happy path
+@@ -199,8 +175,7 @@ describe("bridge resume/switch/fork survives session replacement (#393)", () =>
+         await waitForConnected(conn);
+         expect(conn.isConnected).toBe(true);
+         const last = FakeWebSocket.instances.at(-1);
+-        // Registered for B with the real ctx.cwd (a valid string dir).
+-        expect(registerFrameFor(last, "B")?.cwd).toBe(dir);
++        expect(registeredFor(last, "B")).toBe(true);
+       } finally {
+         conn.disconnect();
+         rmSync(dir, { recursive: true, force: true });
+@@ -225,18 +200,14 @@ describe("bridge resume/switch/fork survives session replacement (#393)", () =>
+         throw new Error("ctx.cwd: session replaced");
+       };
+       const ctxB = makeCtx("B", throwingCwd);
+-      const bc = makeBc(conn, "A", ctxB);
+       const err = runSessionStartUnderSafe([
+-        () => handleSessionChange(bc, ctxB),
++        () => sendStateSync(makeBc(conn, "B", { sessionManager: ctxB.sessionManager, model: ctxB.model, cwd: safeCwd(ctxB) })),
+         () => conn.connect(),
+       ]);
+-      // After the fix, safeCwd swallows the getter throw, so handleSessionChange
+-      // runs to completion — no error abandons the body before connect().
++      // The guarded cwd read does not interrupt the connection start.
+       expect(err).toBeUndefined();
+ 
+       await waitForConnected(conn);
+-      // Pre-fix: handleSessionChange throws at `cwd: ctx.cwd`, safe() swallows
+-      // it, connect() is skipped, and the socket stays terminally closed.
+       expect(conn.isConnected).toBe(true);
+       const last = FakeWebSocket.instances.at(-1);
+       // Registered for B, and safeCwd fell back to process.cwd() on the throw.
+diff --git a/packages/extension/src/__tests__/command-path-mapping.test.ts b/packages/extension/src/__tests__/command-path-mapping.test.ts
+index fba596eabcff238714610ce9560570d1706f4499..3e03e3fd9424ff55451c89cf01ddad95d8935345 100644
+--- a/packages/extension/src/__tests__/command-path-mapping.test.ts
++++ b/packages/extension/src/__tests__/command-path-mapping.test.ts
+@@ -56,7 +56,7 @@ describe("every commands_list sender routes through the chokepoint (3.4, X6)", (
+   // Mapping at a single sender would let a reload, a flow rediscovery, or a
+   // client command refresh replace a good retained list with a path-less one.
+   const SENDERS = [
+-    "session-sync.ts", // register + spawn
++    "session-sync.ts", // reconnect register
+     "flow-event-wiring.ts", // flow rediscover / complete
+     "bridge-handlers/lifecycle.ts", // session_start (reload path)
+     "command-handler.ts", // request_commands RPC
+@@ -73,8 +73,4 @@ describe("every commands_list sender routes through the chokepoint (3.4, X6)", (
+     expect(unwrapped, `unwrapped getCommands() in ${file}`).toEqual([]);
+   });
+ 
+-  it("session-sync.ts wraps both of its senders", () => {
+-    const src = fs.readFileSync(path.join(import.meta.dirname, "..", "session-sync.ts"), "utf8");
+-    expect(src.match(/filterHiddenCommands\(/g)?.length).toBeGreaterThanOrEqual(2);
+-  });
+ });
+diff --git a/packages/extension/src/__tests__/session-register-carries-pid.test.ts b/packages/extension/src/__tests__/session-register-carries-pid.test.ts
+index 73f393992128c416fa2e07c956c3f40a4f299ca4..3a285553e2afcd987516a0334ad36cb18975718d 100644
+--- a/packages/extension/src/__tests__/session-register-carries-pid.test.ts
++++ b/packages/extension/src/__tests__/session-register-carries-pid.test.ts
+@@ -10,14 +10,8 @@
+  * session and broadcasts `session_removed` while a ~127 MB `pi` keeps running
+  * (#452 — measured 21 panes = 21 resident `pi` = 0 session records).
+  *
+- * Why a SOURCE-level guard: two of the three register sends live in
+- * `session-sync.ts` and are reachable from unit tests, but the third — the
+- * first register of a fresh session — is inline in the `session_start` handler
+- * inside `createExtension`, behind pi's ExtensionRunner. That third one is
+- * precisely the one that was missing `pid`, and it was missing it while both
+- * testable ones had it. A guard that can only see the reachable sends would
+- * have stayed green through the entire bug. This one enumerates the message
+- * literals directly, so a NEW register send is covered the day it is written.
++ * A source guard checks the register in both startup and reconnect, including
++ * a new message literal if another registration path is added.
+  *
+  * See change: fix-tmux-session-shutdown-leak (design D6, test-plan #T2).
+  */
+@@ -66,7 +60,7 @@ describe("session_register carries the session's pid (#452)", () => {
+   it("finds every session_register send (guard against a silently empty scan)", () => {
+     // A brace-matcher that quietly matched nothing would make this whole file
+     // vacuous — the failure mode the rest of this change exists to reject.
+-    expect(literals.length).toBeGreaterThanOrEqual(3);
++    expect(literals.length).toBeGreaterThanOrEqual(2);
+   });
+ 
+   it.each(FILES)("%s: every session_register includes pid", (file) => {
+@@ -90,7 +84,7 @@ describe("session_register carries the session's pid (#452)", () => {
+    * so this asserts at least one send per file rather than all of them.
+    */
+   /**
+-   * E58/E59: every register — first, reattach, switch and the provisional move
++   * E58/E59: every register — startup, reattach and the provisional move
+    * register in bridge.ts — names WHICH pid namespace `pid` lives in, through
+    * the one memoised builder, so a reattach carries the identical value.
+    * See change: scope-pids-to-namespace.
+@@ -105,9 +99,9 @@ describe("session_register carries the session's pid (#452)", () => {
+     }
+   });
+ 
+-  it("E58: the four bridge register sites are all covered", () => {
++  it("E58: the three bridge register sites are all covered", () => {
+     const n = [...FILES, "bridge.ts"].flatMap((f) => registerLiterals(readFileSync(join(SRC, f), "utf8"))).length;
+-    expect(n).toBeGreaterThanOrEqual(4);
++    expect(n).toBeGreaterThanOrEqual(3);
+   });
+ 
+   it("E59: processPidNamespace is built once — a reattach carries the identical value", async () => {
+diff --git a/packages/extension/src/__tests__/session-sync.test.ts b/packages/extension/src/__tests__/session-sync.test.ts
+index 8e066163caf064ce46f96f9590350deb53df5dc1..5b939732bca35bb273508c174e30753c0031a41f 100644
+--- a/packages/extension/src/__tests__/session-sync.test.ts
++++ b/packages/extension/src/__tests__/session-sync.test.ts
+@@ -1,8 +1,8 @@
+ /**
+- * Tests for session-sync: sendStateSync and handleSessionSwitch.
++ * Tests for session-sync: reconnect registration and replay.
+  */
+ import { describe, it, expect, vi } from "vitest";
+-import { sendStateSync, handleSessionChange, replaySessionEntries, isLive } from "../session-sync.js";
++import { sendStateSync, replaySessionEntries, isLive } from "../session-sync.js";
+ import type { BridgeContext } from "../bridge-context.js";
+ import { __resetSpawnToken, captureSpawnTokenAtActivation } from "../spawn-token.js";
+ 
+@@ -111,47 +111,6 @@ describe("sendStateSync", () => {
+   });
+ });
+ 
+-describe("handleSessionChange", () => {
+-  it("E21/E34: git info goes through the tracker's first evaluation, after register, with the status diff cache reset", () => {
+-    const order: string[] = [];
+-    const evaluateFirst = vi.fn((_bc: any, cwd: string) => order.push(`git:${cwd}`));
+-    const bc = createMockBridgeContext({ gitTracker: { evaluateFirst } as any, lastGitStatusJson: '{"stale":1}' } as any);
+-    const origSend = (bc as any).connection.send;
+-    (bc as any).connection.send = (m: any) => { order.push(m.type); origSend(m); };
+-    handleSessionChange(bc, {
+-      cwd: "/proj",
+-      sessionManager: { getSessionId: () => "sess-new", getSessionFile: () => "/f", getSessionDir: () => "/d", getBranch: () => [], getEntries: () => [] },
+-    } as any);
+-    expect(evaluateFirst).toHaveBeenCalledWith(bc, "/proj");
+-    expect(order.indexOf("git:/proj")).toBeGreaterThan(order.indexOf("session_register"));
+-    expect(order.indexOf("git:/proj")).toBeLessThan(order.indexOf("commands_list"));
+-    expect(bc.lastGitStatusJson).toBeUndefined();
+-  });
+-
+-  it("always tags registerReason: spawn even after reattach", () => {
+-    const bc = createMockBridgeContext({ hasRegisteredOnce: true } as any);
+-
+-    const ctx = {
+-      cwd: "/proj",
+-      sessionManager: {
+-        getSessionId: () => "sess-new",
+-        getSessionFile: () => "/path/new.json",
+-        getSessionDir: () => "/path",
+-        getBranch: () => [],
+-        getEntries: () => [],
+-      },
+-    };
+-
+-    handleSessionChange(bc, ctx as any);
+-
+-    const sent = (bc as any)._sent;
+-    const registerMsg = sent.find((m: any) => m.type === "session_register");
+-    expect(registerMsg).toBeDefined();
+-    expect(registerMsg.sessionId).toBe("sess-new");
+-    expect(registerMsg.registerReason).toBe("spawn");
+-  });
+-});
+-
+ // See change: spawn-correlation-token — bridge token inclusion contract.
+ describe("sendStateSync: spawnToken from env", () => {
+   const ENV_VAR = "PI_DASHBOARD_SPAWN_TOKEN";
+@@ -241,83 +200,16 @@ describe("sendStateSync: spawnToken from env", () => {
+     });
+   });
+ 
+-  it("handleSessionChange register omits spawnToken (in-process new/fork/resume)", () => {
+-    withEnvVar("tok_first", () => {
+-      const bc = createMockBridgeContext({ hasRegisteredOnce: true } as any);
+-      const ctx = {
+-        cwd: "/proj",
+-        sessionManager: {
+-          getSessionId: () => "sess-fork",
+-          getSessionFile: () => "/path/new.json",
+-          getSessionDir: () => "/path",
+-          getBranch: () => [],
+-          getEntries: () => [],
+-        },
+-      };
+-      handleSessionChange(bc, ctx as any);
+-      const sent = (bc as any)._sent;
+-      const registerMsg = sent.find((m: any) => m.type === "session_register" && m.sessionId === "sess-fork");
+-      expect(registerMsg).toBeDefined();
+-      expect(registerMsg.spawnToken).toBeUndefined();
+-      expect(registerMsg.registerReason).toBe("spawn");
+-    });
+-  });
+ });
+ 
+-describe("D3 re-mint on every re-register (wire-mcp-session-token)", () => {
+-  it("sendStateSync sends mcp/mint-token AFTER its session_register (the reconnect path)", () => {
++describe("web-only lifecycle sync", () => {
++  it("resyncs a reconnect without requesting plugin credentials", () => {
+     const bc = createMockBridgeContext();
++    bc.hasRegisteredOnce = true;
+     sendStateSync(bc);
+     const sent = (bc as any)._sent;
+-    const registerIdx = sent.findIndex((m: any) => m.type === "session_register");
+-    const mintIdx = sent.findIndex(
+-      (m: any) => m.type === "plugin_pi_message" && m.messageType === "mcp/mint-token",
+-    );
+-    expect(registerIdx).toBeGreaterThanOrEqual(0);
+-    expect(mintIdx).toBeGreaterThan(registerIdx);
+-    expect(sent[mintIdx]).toMatchObject({
+-      type: "plugin_pi_message",
+-      sessionId: "sess-123",
+-      pluginId: "mcp-server",
+-      messageType: "mcp/mint-token",
+-    });
+-  });
+-
+-  it("the REATTACH register (reconnect after dashboard restart) re-mints — the token registry died server-side", () => {
+-    const bc = createMockBridgeContext();
+-    sendStateSync(bc); // first register
+-    (bc as any)._sent.length = 0;
+-    bc.hasRegisteredOnce = true;
+-    sendStateSync(bc); // reconnect
+-    const sent = (bc as any)._sent;
+-    const register = sent.find((m: any) => m.type === "session_register");
+-    expect(register.registerReason).toBe("reattach");
+-    expect(
+-      sent.some((m: any) => m.type === "plugin_pi_message" && m.messageType === "mcp/mint-token"),
+-    ).toBe(true);
+-  });
+-
+-  it("handleSessionChange (new/fork/resume identity) re-mints for the NEW session id", () => {
+-    const bc = createMockBridgeContext();
+-    const ctx = {
+-      sessionManager: {
+-        getSessionId: () => "sess-456",
+-        getSessionFile: () => "/path/to/other.json",
+-        getSessionDir: () => "/path/to/other",
+-        getBranch: () => [{ role: "user", content: "hello" }],
+-      },
+-      cwd: "/tmp/x",
+-    };
+-    bc.cachedCtx = ctx as any;
+-    handleSessionChange(bc, ctx);
+-    const sent = (bc as any)._sent;
+-    const registerIdx = sent.findIndex((m: any) => m.type === "session_register");
+-    const mint = sent.find(
+-      (m: any) => m.type === "plugin_pi_message" && m.messageType === "mcp/mint-token",
+-    );
+-    expect(registerIdx).toBeGreaterThanOrEqual(0);
+-    expect(mint).toBeDefined();
+-    expect(mint.sessionId).toBe("sess-456");
++    expect(sent.find((m: any) => m.type === "session_register").registerReason).toBe("reattach");
++    expect(sent.some((m: any) => m.type === "plugin_pi_message")).toBe(false);
+   });
+ });
+ 
+@@ -429,15 +321,6 @@ describe("replaySessionEntries live tail (test-plan #E6)", () => {
+     expect(endsFor((bc as any)._sent)).toEqual(["A", "B"]);
+   });
+ 
+-  it("handleSessionChange replays with the tail closed (new/fork/resume has no turn in flight)", () => {
+-    // handleSessionChange replays from bc.cachedCtx; seed it with the branch.
+-    const bc2 = createMockBridgeContext({ cachedCtx: { sessionManager: { getBranch: () => branch } } } as any);
+-    handleSessionChange(
+-      bc2,
+-      { cwd: "/proj", sessionManager: { getSessionId: () => "s2", getSessionFile: () => "/f", getSessionDir: () => "/d", getBranch: () => branch, getEntries: () => branch } } as any,
+-    );
+-    expect(endsFor((bc2 as any)._sent)).toEqual(["A", "B"]);
+-  });
+ });
+ 
+ // test-plan #E14 — the bridge marks replayed events and carries the branch fingerprint.
+@@ -491,19 +374,4 @@ describe("replay marker + branch fingerprint (test-plan #E14)", () => {
+     expect(reg.liveTailOpen).toBeUndefined();
+   });
+ 
+-  it("session switch: marked replay, leafEntryId from the new session, liveTailOpen: false", () => {
+-    const bc = mk();
+-    handleSessionChange(
+-      bc,
+-      { cwd: "/proj", sessionManager: { getSessionId: () => "s2", getSessionFile: () => "/f", getSessionDir: () => "/d", getBranch: () => branch5, getEntries: () => branch5 } } as any,
+-    );
+-    const sent = (bc as any)._sent as any[];
+-    const reg = sent.find((m) => m.type === "session_register");
+-    expect(reg.liveTailOpen).toBe(false);
+-    expect(reg.leafEntryId).toBe("e5");
+-    const completeAt = sent.findIndex((m) => m.type === "replay_complete");
+-    const replayed = forwards(sent.slice(0, completeAt));
+-    expect(replayed.length).toBeGreaterThan(0);
+-    expect(replayed.every((m) => m.replay === true)).toBe(true);
+-  });
+ });
+diff --git a/packages/extension/src/__tests__/usage-drain.test.ts b/packages/extension/src/__tests__/usage-drain.test.ts
+index c9343ad548f501147e69beb3d0aff27fab7cc8f4..ce83813ce06ad5087779312eded1e468e255308c 100644
+--- a/packages/extension/src/__tests__/usage-drain.test.ts
++++ b/packages/extension/src/__tests__/usage-drain.test.ts
+@@ -1,7 +1,7 @@
+ /**
+  * Bridge usage drain: cursor, baseline + seed from one snapshot, allowlist,
+  * drain-point handlers and shutdown ordering. Real `UsageDrain`,
+- * `handleSessionChange` and `sendStateSync` against a fake session manager and
++ * `sendStateSync` against a fake session manager and
+  * a recording connection (harness: session-sync.test.ts,
+  * bridge-resume-disconnect.test.ts).
+  *
+@@ -13,7 +13,7 @@ import os from "node:os";
+ import path from "node:path";
+ import { fileURLToPath } from "node:url";
+ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+-import { handleSessionChange, sendStateSync } from "../session-sync.js";
++import { sendStateSync } from "../session-sync.js";
+ import {
+   UsageDrain,
+   drainUsageAndSend,
+@@ -122,11 +122,9 @@ describe("#E8 baseline + seed share one snapshot (init / reload)", () => {
+     const src = readBridgeSource("bridge-handlers/lifecycle.ts");
+     const start = src.indexOf('pi.on("session_start"');
+     const baseline = src.indexOf("usageDrain.baseline(ctx.sessionManager)", start);
+-    const change = src.indexOf("handleSessionChange(inst, ctx, usageSeed)", start);
+     const initRegister = src.indexOf('type: "session_register"', start);
+     const seedSpread = src.indexOf("...(usageSeed ? { usageSeed } : {})", start);
+     expect(baseline).toBeGreaterThan(start);
+-    expect(change).toBeGreaterThan(baseline);
+     expect(initRegister).toBeGreaterThan(baseline);
+     expect(seedSpread).toBeGreaterThan(initRegister);
+   });
+@@ -164,16 +162,14 @@ describe("#E11 / #E12 fork: drain outgoing, then baseline incoming", () => {
+     // Incoming runtime: session_start{reason:"fork"} — copied history.
+     const smB = makeSm("B", [...smA.entries]);
+     const seed = d.baseline(smB);
+-    handleSessionChange(bc, { sessionManager: smB, cwd: tmp }, seed);
++    expect(seed).toMatchObject({ cacheRead: 100 });
++    expect(seed?.cost).toBeCloseTo(0.001, 10);
+ 
+     const types = sent.map((m) => `${m.type}:${m.sessionId}`);
+     const aUsage = types.indexOf("usage_recorded:A");
+     const aUnreg = types.indexOf("session_unregister:A");
+     expect(aUsage).toBeGreaterThanOrEqual(0);
+     expect(aUsage).toBeLessThan(aUnreg);
+-    const bReg = sent.find((m) => m.type === "session_register" && m.sessionId === "B");
+-    expect(bReg.usageSeed).toMatchObject({ cacheRead: 100 });
+-    expect(bReg.usageSeed.cost).toBeCloseTo(0.001, 10);
+     expect(sent.filter((m) => m.type === "usage_recorded" && m.sessionId === "B")).toEqual([]);
+ 
+     // #E12 — usage right after the fork, drained at agent_settled.
+diff --git a/packages/extension/src/bridge-handlers/lifecycle.ts b/packages/extension/src/bridge-handlers/lifecycle.ts
+index 67dbfdcac6e9c898cc125c762ca81e028dda207f..6958c258c994854615a2a936b21a25fab8b4aea9 100644
+--- a/packages/extension/src/bridge-handlers/lifecycle.ts
++++ b/packages/extension/src/bridge-handlers/lifecycle.ts
+@@ -36,7 +36,7 @@ import { autoStartServer } from "../server-auto-start.js";
+ import { launchServer } from "../server-launcher.js";
+ import { loadServerPins, notePinEndpoint, serverPinsPath } from "../server-pin-store.js";
+ import { verifyDiscoveredCandidate } from "../server-proof-probe.js";
+-import { handleSessionChange as _handleSessionChange, branchFingerprint, consumeSpawnToken, filterByEnabledModels, isLive } from "../session-sync.js";
++import { branchFingerprint, consumeSpawnToken, filterByEnabledModels, isLive } from "../session-sync.js";
+ import { detectSessionSource } from "../source-detector.js";
+ import type { SteeringMode } from "../steer-buffer.js";
+ import { consumePendingReloadOnSessionStart, releaseBridgeOwnerOnShutdown, reloadCompletedFeedback } from "../terminal-reload.js";
+@@ -80,7 +80,7 @@ export function resolveAskUserTimeoutMs(
+ }
+ 
+ // Shared handler for session changes (new/fork/resume)
+-function handleSessionChange(inst: BridgeInstance, ctx: any, usageSeed?: ReturnType<UsageDrain["baseline"]>) {
++function unregisterOutgoingSession(inst: BridgeInstance) {
+   // Clear attachedChange on a real session switch (new/fork/resume): it is
+   // persisted globally + restored at activate, so without this the previous
+   // session's attached change would leak into the new session's prompt until
+@@ -115,27 +115,15 @@ function handleSessionChange(inst: BridgeInstance, ctx: any, usageSeed?: ReturnT
+     inst.bridgeFollowUp.reset();
+     inst.emitQueueUpdate();
+   }
+-  inst.renewGitTracker();
+-  const bc = inst.syncBc();
+-  _handleSessionChange(bc, ctx, usageSeed);
+-  inst.applyBc(bc);
+-  // A new session id needs its own `pi_version_update` (below-floor flag).
+-  // After applyBc, so syncBc() carries the NEW session id.
+-  // See change: update-pi-core-1-0-adopt-apis.
+-  inst.sendPiVersionIfChanged();
+-
+-  // Restart polling timers
+-  startGitPollTimer(inst, ctx);
++  // Older runtimes can switch sessions without reinstantiating the bridge.
++  // Unregister that live ID; session_start below owns the incoming registration.
++  inst.connection.send({ type: "session_unregister", sessionId: inst.sessionId });
+ }
+ 
+-// Single source of truth for the git + name/model poll loop. Both session
+-// start and session change call this so the two timers can never drift.
++// Start the git, name, and model poll loop for the incoming session.
+ // Caches ctx.cwd (the throwing getter) and clears any prior timer first.
+ function startGitPollTimer(inst: BridgeInstance, ctx: any) {
+   if (inst.gitPollTimer) clearInterval(inst.gitPollTimer);
+-  // safeCwd: startGitPollTimer runs inside handleSessionChange BEFORE
+-  // connection.connect(); an un-guarded ctx.cwd throw here skips connect()
+-  // (#393). See change: fix-bridge-resume-disconnect.
+   inst.cachedCwd = safeCwd(ctx);
+   const pollState = createGitPollState();
+   inst.gitPollTimer = setInterval(() => {
+@@ -205,14 +193,14 @@ export function registerSessionStart(inst: BridgeInstance): void {
+       console.error("[dashboard] usage baseline failed:", err);
+     }
+     const sessionChanged =
+-      (reason === "new" || reason === "fork" || reason === "resume") && !!inst.sessionId && inst.sessionId !== newSessionId;
++      (reason === "new" || reason === "fork" || reason === "resume") && inst.sessionReady && inst.sessionId !== newSessionId;
+     if (sessionChanged) {
+       // Clear any latched abort for the OUTGOING session id. Otherwise a
+       // latched old session that is resumed later would have its first
+       // legitimate turn aborted by the agent_start/message_start latch hooks.
+       // See change: unify-error-retry-lifecycle.
+       inst.abortLatch.clear(inst.sessionId);
+-      handleSessionChange(inst, ctx, usageSeed);
++      unregisterOutgoingSession(inst);
+     }
+ 
+     inst.cachedHasUI = ctx.hasUI;
+@@ -446,6 +434,7 @@ export function registerSessionStart(inst: BridgeInstance): void {
+       cwd: startCwd,
+       name: inst.lastSessionName || undefined,
+       source: detectSessionSource(inst.cachedHasUI, sessionFile),
++      ...(sessionChanged ? { registerReason: "spawn" as const } : {}),
+       model: initialModel,
+       thinkingLevel: initialThinkingLevel,
+       sessionFile,
+@@ -675,14 +664,10 @@ export function registerSessionStart(inst: BridgeInstance): void {
+       }
+     }).catch(() => { stopSpinner(); });
+ 
+-    // Send initial git info + the session's pi version. A session change already
+-    // ran the first evaluation (and renewed the tracker) in handleSessionChange;
+-    // doing it again would double the synchronous git work.
+-    if (!sessionChanged) {
+-      const gbc = inst.syncBc();
+-      inst.renewGitTracker().evaluateFirst(gbc, startCwd);
+-      inst.applyBc(gbc);
+-    }
++    // Initial git state belongs to the new registration, including same-runtime switches.
++    const gbc = inst.syncBc();
++    inst.renewGitTracker().evaluateFirst(gbc, startCwd);
++    inst.applyBc(gbc);
+     inst.sendCwdMissingIfChanged(startCwd);
+     inst.sendPiVersionIfChanged();
+ 
+@@ -888,6 +873,7 @@ export function registerSessionShutdown(inst: BridgeInstance): void {
+     // A shutdown is a session boundary: discard parked text, cancel the window.
+     // See change: coalesce-bridge-message-update-snapshots (D8).
+     inst.coalescer.clear();
++    inst.sessionReady = false;
+ 
+     // Best-effort: remove this session's pasted ask_user attachments.
+     // See change: add-ask-user-input-multiline-paste.
+diff --git a/packages/extension/src/bridge.ts b/packages/extension/src/bridge.ts
+index 1f181454cad10ae6533ad44b5aa5b3fca638cc91..fd639ade8fae4c2c32c1713f08fc3a893132f440 100644
+--- a/packages/extension/src/bridge.ts
++++ b/packages/extension/src/bridge.ts
+@@ -136,6 +136,19 @@ function initBridge(pi: ExtensionAPI) {
+     return;
+   }
+ 
++  // A fresh Pi runtime follows the outgoing runtime's unregister. Only a
++  // same-session reload may carry session state into this incarnation.
++  const replacesSession = prev.shutdownReason === "new" || prev.shutdownReason === "resume" || prev.shutdownReason === "fork";
++  prev.shutdownReason = undefined;
++  if (replacesSession) {
++    prev.sessionId = undefined;
++    prev.attachedChange = undefined;
++    prev.ctx = undefined;
++    prev.modelRegistry = undefined;
++    prev.hasUI = false;
++    prev.shouldStopAfterTurn = false;
++  }
++
+   // Bump generation so stale listeners from previous initBridge calls bail out
+   const generation = (prev.generation ?? 0) + 1;
+   prev.generation = generation;
+diff --git a/packages/extension/src/session-sync.ts b/packages/extension/src/session-sync.ts
+index 6efa660f531855d25c487bb50313a2a71866303e..5be4b5212e4966d7e81f8ac188518a2d790fc86b 100644
+--- a/packages/extension/src/session-sync.ts
++++ b/packages/extension/src/session-sync.ts
+@@ -1,5 +1,5 @@
+ /**
+- * Session sync: register, replay, and handle session changes.
++ * Session sync: register on reconnect and replay the current session.
+  * Extracted from bridge.ts for clarity.
+  */
+ 
+@@ -9,9 +9,8 @@ import { join } from "node:path";
+ import { matchesPattern, stripThinkingLevel } from "@blackbelt-technology/pi-dashboard-shared/enabled-models-match.js";
+ import { processPidNamespace } from "@blackbelt-technology/pi-dashboard-shared/pid-namespace.js";
+ import { replayEntriesAsEvents } from "@blackbelt-technology/pi-dashboard-shared/state-replay.js";
+-import type { UsageTotals } from "@blackbelt-technology/pi-dashboard-shared/usage-totals.js";
+ import type { BridgeContext } from "./bridge-context.js";
+-import { extractFirstMessage, filterHiddenCommands, getCurrentModelString, safeCwd } from "./bridge-context.js";
++import { extractFirstMessage, filterHiddenCommands, getCurrentModelString } from "./bridge-context.js";
+ import { bridgeExtensionIdentity } from "./extension-identity.js";
+ import { buildProviderCatalogue, toModelInfo } from "./provider-register.js";
+ import { detectSessionSource } from "./source-detector.js";
+@@ -191,24 +190,6 @@ export function sendStateSync(
+       bc.connection.send({ type: "providers_list", sessionId: bc.sessionId, providers: buildProviderCatalogue() });
+     } catch { /* ignore */ }
+   }
+-
+-  // D3: re-mint after EVERY re-register — this is the path a dashboard
+-  // restart actually takes (onReconnect → sendStateSync, registerReason
+-  // "reattach"): the server's in-memory token registry died with the old
+-  // process, so without this the registration keeps a stale credential
+-  // forever. Ordered after session_register on the SAME socket, so the
+-  // gateway's connection-key attribution is established; the reply
+-  // (mcp_token_minted) re-registers pi-dashboard with pi's MCP and the server-side re-mint
+-  // invalidates the stale row (D4). Idempotent with the session_start-driven
+-  // mint — last mint wins. See change: wire-mcp-session-token (D3/D6;
+-  // CodeRabbit round 1).
+-  bc.connection.send({
+-    type: "plugin_pi_message",
+-    sessionId: bc.sessionId,
+-    pluginId: "mcp-server",
+-    messageType: "mcp/mint-token",
+-    payload: {},
+-  });
+ }
+ 
+ /**
+@@ -248,114 +229,3 @@ export function replaySessionEntries(bc: BridgeContext, opts?: { liveTailOpen?:
+     }
+   } catch { /* ignore */ }
+ }
+-
+-/**
+- * Handle session change (new/fork/resume): unregister old, register new, replay, sync.
+- * Called from session_start when event.reason indicates a session switch.
+- */
+-export function handleSessionChange(
+-  bc: BridgeContext,
+-  ctx: any,
+-  /**
+-   * Full usage totals of the incoming session's baseline snapshot — the same
+-   * snapshot the bridge's usage drain cursor was set from (`UsageDrain.baseline`).
+-   * See change: count-non-message-usage.
+-   */
+-  usageSeed?: UsageTotals,
+-): void {
+-  bc.connection.send({ type: "session_unregister", sessionId: bc.sessionId });
+-
+-  bc.sessionId = ctx.sessionManager.getSessionId();
+-  bc.lastSessionFile = ctx.sessionManager.getSessionFile?.() ?? undefined;
+-  bc.lastSessionDir = ctx.sessionManager.getSessionDir?.() ?? undefined;
+-  const firstMessage = extractFirstMessage(ctx);
+-
+-  bc.lastFirstMessage = firstMessage;
+-  bc.lastGitBranch = undefined;
+-  bc.lastGitPrJson = undefined;
+-  bc.lastGitWorktreeJson = undefined;
+-  bc.lastGitStatusJson = undefined;
+-  bc.lastSessionName = bc.pi.getSessionName() ?? "";
+-  bc.lastModel = getCurrentModelString(bc);
+-  bc.lastThinkingLevel = (bc.pi as any).getThinkingLevel?.() ?? undefined;
+-
+-  // Include eventCount for consistency (session switch/fork changes sessionId,
+-  // so the server will wipe regardless, but include for completeness)
+-  const { eventCount, leafEntryId } = branchFingerprint(ctx.sessionManager);
+-
+-  // handleSessionChange always mints a fresh sessionId (new/fork/resume),
+-  // so registerReason is unconditionally "spawn" — even after the bridge
+-  // has previously reattached. See change: reattach-move-to-front.
+-  // dashboardSpawned from the capture-once boolean (token already scrubbed).
+-  // See change: fix-spawn-token-env-leak.
+-  const dashboardSpawned = bc.dashboardSpawned;
+-  // ctx.cwd is a guarded getter that throws once the session is replaced
+-  // (new/fork/resume). Reading it un-guarded here would abort session_start
+-  // before connection.connect() runs — the #393 permanent disconnect.
+-  // See change: fix-bridge-resume-disconnect.
+-  const cwd = safeCwd(ctx);
+-  bc.connection.send({
+-    type: "session_register",
+-    extensionIdentity: bridgeExtensionIdentity(),
+-    sessionId: bc.sessionId,
+-    cwd,
+-    name: bc.lastSessionName || undefined,
+-    source: detectSessionSource(bc.cachedHasUI, bc.lastSessionFile),
+-    model: bc.lastModel,
+-    thinkingLevel: bc.lastThinkingLevel,
+-    sessionFile: bc.lastSessionFile,
+-    sessionDir: bc.lastSessionDir,
+-    ...(dashboardSpawned ? { dashboardSpawned: true } : {}),
+-    firstMessage,
+-    eventCount,
+-    ...(leafEntryId !== undefined ? { leafEntryId } : {}),
+-    // The switch path never leaves the tail open (see replaySessionEntries below).
+-    liveTailOpen: false,
+-    pid: process.pid,
+-    // See change: scope-pids-to-namespace.
+-    pidNamespace: processPidNamespace(),
+-    registerReason: "spawn",
+-    // See change: prove-vault-bridge-tls (D7).
+-    ...(bc.connection.certValidation ? { certValidation: "enforced" as const } : {}),
+-    // See change: gate-session-worktree-button-on-git.
+-    isGitRepo: detectIsGitRepo(cwd),
+-    ...(usageSeed ? { usageSeed } : {}),
+-  });
+-
+-  // New / fork / resume: no turn in flight, and bc.cachedCtx is still the
+-  // OUTGOING session's ctx here — never leave the tail open.
+-  replaySessionEntries(bc);
+-  bc.connection.send({ type: "replay_complete", sessionId: bc.sessionId });
+-
+-  // Git info: the tracker's synchronous FIRST evaluation (cached facts + HEAD
+-  // branch, status omitted), then a fast-lane probe for status. A new sessionId
+-  // is a new PR generation (tuple resets to unknown, probed async) and the
+-  // status diff cache is reset so the resumed session's first status is never
+-  // diffed away against the previous session's. See changes:
+-  // redesign-composer-session-strip (D5), optimize-polling-hot-paths (D4).
+-  bc.gitTracker?.evaluateFirst(bc, cwd);
+-
+-  const commands = filterHiddenCommands(bc.pi.getCommands());
+-  bc.connection.send({ type: "commands_list", sessionId: bc.sessionId, commands });
+-
+-  if (bc.cachedModelRegistry) {
+-    try {
+-      const models = filterByEnabledModels(bc.cachedModelRegistry.getAvailable().map(toModelInfo));
+-      bc.connection.send({ type: "models_list", sessionId: bc.sessionId, models });
+-      // See change: replace-hardcoded-provider-lists.
+-      bc.connection.send({ type: "providers_list", sessionId: bc.sessionId, providers: buildProviderCatalogue() });
+-    } catch { /* ignore */ }
+-  }
+-
+-  // D3: a new/forked/resumed session identity needs its own credential.
+-  // Same contract as sendStateSync's re-mint: after this function's
+-  // session_register, same socket; server-side re-mint replaces the row.
+-  // See change: wire-mcp-session-token (D3/D4).
+-  bc.connection.send({
+-    type: "plugin_pi_message",
+-    sessionId: bc.sessionId,
+-    pluginId: "mcp-server",
+-    messageType: "mcp/mint-token",
+-    payload: {},
+-  });
+-}

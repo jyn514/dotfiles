@@ -39,16 +39,16 @@ CLI callers use the existing `localDialHost` helper; bridge URLs and UDS transpo
 
 ### Reconnect replay
 
-Replay retains only the latest consecutive assistant text snapshot, including
-unfinished responses. Thinking deltas, tool-call sub-events, and all intervening
-events remain boundaries. Original sequence numbers and the pre-compaction
-high-water mark stay unchanged. Only replay shrinks; stored events and live
-forwarding do not change.
+Dashboard v0.12.0 includes unfinished-response replay compaction (upstream
+#1163), so this downstream patch no longer changes runtime code. The upstream
+implementation retains the latest snapshot in each adjacent run of assistant
+text. Thinking deltas, tool-call sub-events, and other events break the run.
+Stored events, live forwarding, and the original sequence numbers are unchanged.
 
-The patch's `replay-streaming-catchup.test.ts` compares raw and compacted replay
-through the real client reducer, including mid-message reconnects, thinking,
-tool boundaries, and the next live tool event. Its subscribe-path regression
-also checks that delta replay completes without a history window or reset.
+The patch adds a case to `subscription-handler-compaction.test.ts`: a browser
+reconnecting partway through an unfinished response receives one snapshot at
+its original sequence number, with no history window or reset. Folding that
+snapshot into the browser's existing state matches replaying the full response.
 
 ### Fixed web-interface-only profile
 
@@ -57,7 +57,7 @@ agent-policy owner. It preserves explicit browser chat, session, question,
 abort, model, thinking, editor, terminal, and Git controls. The bridge does not
 register extra tools, alter prompts, manage providers or roles, deliver vault or
 MCP credentials, decide project trust, invoke automatic naming or continuation,
-provision OpenSpec, or install plugin bridges.
+provision projects or OpenSpec, install plugin bridges, or intercept `sudo` credentials.
 
 The server refuses the corresponding HTTP and WebSocket management commands
 before they can write files or start work. Effective configuration clamps the
@@ -66,6 +66,15 @@ Stored preferences are also reported with automatic naming and automatic
 worktree creation disabled. Authentication, pairing, session projection,
 explicit user controls, and the dotfiles PromptBus question projection remain
 active.
+
+### Session replacement
+
+Dashboard v0.12.0 includes upstream #1189: the outgoing bridge releases its
+claim on the Pi process at `/new`, `/resume`, and `/fork`, just as at `/reload`.
+The downstream lifecycle patch makes replacements use the incoming Pi context
+for registration. The outgoing context is already invalid on Pi 1.10. A reload
+of the same conversation still re-registers the same session ID. An in-process
+subagent does not take ownership from the root bridge.
 
 ### Upstream network-denial fix
 
