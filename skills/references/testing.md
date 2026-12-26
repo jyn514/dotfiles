@@ -38,6 +38,10 @@ Split meaningful business logic and likely bugs where they can be tested. Prefer
   When a test launches a production entrypoint, inspect inherited inputs that select files, sockets, services, or credentials.
   Explicitly replace or remove those inputs unless the test intentionally supplies an owned disposable resource.
   A private HOME does not redirect explicit destinations; preserve inherited inputs the test deliberately needs.
+- When testing copied or linked Rust worktrees, give each checkout its own `CARGO_TARGET_DIR`.
+  Cargo can reuse an executable from another checkout that shares the target directory, even when `--manifest-path` points to the intended copy.
+  A test using `env!("CARGO_MANIFEST_DIR")` can then read fixtures from the other checkout.
+  Share the dependency cache (`CARGO_HOME`) if useful, but rerun with a fresh target directory if the files a test reads don't match the selected checkout.
 - Register automated suites with the repository's top-level test command, either by default or through a documented opt-in mode. Verify that the command discovers and executes them; a focused invocation alone does not prove reachability. Report missing prerequisites and skips distinctly from passing checks.
 
 ### Select and verify case coverage
