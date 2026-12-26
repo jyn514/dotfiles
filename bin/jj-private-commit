@@ -143,7 +143,7 @@ bookmark untouched. Interactive selection runs before the description editor.")
     (jj-output "op" "integrate" result)
     (when-not (= result draft)
       ;; One undo should restore the pre-commit state, not the public staging graph.
-      (jj-output "op" "abandon" (str base ".." result "-")))))
+      (jj-output "--quiet" "op" "abandon" (str base ".." result "-")))))
 
 (defn commit-noninteractive [base private destination selection description]
   ;; Let jj combine -m paragraphs and clean up the editor's message without
