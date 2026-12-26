@@ -8,7 +8,7 @@ Commit a private description in place, like jj commit.
 For a public description, insert after the sole public head in @'s ancestry,
 excluding git.private-commits and their descendants. Use --into to choose a head.
 Public insertion keeps @ in place and leaves sibling branches and the base
-bookmark untouched.")
+bookmark untouched. Interactive selection runs before the description editor.")
 
 (defn fail [message]
   (binding [*out* *err*]
@@ -19,7 +19,11 @@ bookmark untouched.")
   ;; Only commit-style options pass through: squash's source/destination options
   ;; would let a later argument bypass public-history selection.
   (loop [[arg & more] args, selection [], description [], destination nil]
-    (let [result {:selection selection :description description :destination destination}]
+    (let [options (take-while #(not= "--" %) selection)
+          interactive? (some #(or (#{"-i" "--interactive" "--tool"} %)
+                                  (str/starts-with? % "--tool=")) options)
+          result {:selection selection :description description :destination destination
+                  :interactive? interactive?}]
       (cond
         (nil? arg) result
         (#{"-h" "--help"} arg) (do (println usage) (System/exit 0))
@@ -54,12 +58,10 @@ bookmark untouched.")
   (System/exit (:exit @(process/process (into ["jj"] args)
                                         {:in :inherit :out :inherit :err :inherit}))))
 
-(defn draft-operation [base description]
-  ;; Let jj combine -m paragraphs and clean up the editor's message. Describe
-  ;; off the operation log so cancellation does not rename the working change.
+(defn draft-operation [base args]
   (let [{:keys [exit err]} @(process/process
                             (into ["jj" "--color=never" "--at-op" base
-                                   "--no-integrate-operation" "describe"] description)
+                                   "--no-integrate-operation"] args)
                             {:in :inherit :out :inherit :err :string})
         receipt #"(?m)^Operation left uncommitted because --no-integrate-operation was requested: ([0-9a-f]+)\r?\n"
         unchanged #"(?m)^Nothing changed\.\r?\n"
@@ -74,44 +76,90 @@ bookmark untouched.")
       operation operation
       ;; jj does not create an operation if the description did not change.
       (re-find unchanged err) base
-      :else (fail "could not locate the draft description operation"))))
+      :else (fail "could not locate the draft operation"))))
 
-(defn insert-public [private destination commit-args]
+(defn live-operation []
+  (str/trim (jj-output "--at-op=@" "op" "log" "--no-graph" "-n" "1" "-T" "id")))
+
+(defn check-base [base preparing]
+  ;; Snapshot changes made while an editor was open before publishing a draft.
+  (jj-output "log" "--no-graph" "-r" "@" "-T" "''")
+  (when-not (= base (live-operation))
+    (fail (str "the repo changed while preparing the " preparing "; rerun jj c"))))
+
+(defn draft-value [operation revision template]
+  (jj-output "--at-op" operation "log" "--no-graph" "--color=never"
+             "-r" revision "-T" template))
+
+(defn private-draft? [private operation revision]
+  (not (str/blank? (draft-value operation (str revision " & (" private ")") "commit_id"))))
+
+(defn public-head [base private destination]
   (let [candidates (str "heads(::@- ~ (" private ")::)")
         selected (if destination (str "(" candidates ") & (" destination ")") candidates)
         ids (remove str/blank?
-                    (str/split-lines (jj-output "log" "--no-graph" "--color=never" "-r" selected
-                                                "-T" "commit_id ++ \"\\n\"")))]
+                    (str/split-lines (draft-value base selected "commit_id ++ \"\\n\"")))]
     (case (count ids)
       0 (fail "no eligible public destination; --into must select a public head in @'s ancestry")
-      1 (let [public-head (first ids)
-              ;; --insert-after alone reparents every child, including other branches.
-              working-children (str public-head "+ & ::@")]
-          (run-jj (into ["squash" "--insert-after" public-head
-                         "--insert-before" working-children "--keep-emptied"] commit-args)))
+      1 (first ids)
       (do
         (binding [*out* *err*]
           (println "jj-private-commit: multiple public heads; choose one with --into REVSET:")
-          (print (jj-output "log" "--no-graph" "--color=never" "-r" selected
-                            "-T" "commit_id.short() ++ \" \" ++ description.first_line() ++ \"\\n\""))
+          (print (draft-value base selected
+                              "commit_id.short() ++ \" \" ++ description.first_line() ++ \"\\n\""))
           (flush))
         (System/exit 2)))))
 
-(let [{:keys [selection description destination]} (parse-args *command-line-args*)
+(defn public-squash-args [head]
+  ;; --insert-after alone reparents every child, including other branches.
+  ["squash" "--insert-after" head "--insert-before" (str head "+ & ::@") "--keep-emptied"])
+
+(defn check-private-destination [destination]
+  (when destination (fail "--into only applies to public commits")))
+
+(defn draft-public-insertion [base draft private destination]
+  (when-not (str/blank? (draft-value draft "@- & empty()" "commit_id"))
+    (fail "no changes selected"))
+  (let [head (public-head base private destination)
+        original (draft-value base "@" "change_id")
+        original-message (draft-value base "@" "description")
+        message (draft-value draft "@-" "description")
+        ;; Move the selected parent to the public stack, then put the remainder
+        ;; back into the original change. The extra working change is draft-only.
+        inserted (draft-operation draft (into (public-squash-args head)
+                                              ["--from" original (str "--message=" message)]))
+        rejoined (draft-operation inserted ["squash" "--from" "@" "--into" original
+                                             (str "--message=" original-message)])]
+    (draft-operation rejoined ["edit" original])))
+
+(defn commit-interactive [base private destination selection description]
+  ;; Native commit runs the picker before its message editor. Keep both that
+  ;; result and any public rearrangement off the operation log until finished.
+  (let [draft (draft-operation base (into (into ["commit"] description) selection))
+        result (if (private-draft? private draft "@-")
+                 (do (check-private-destination destination) draft)
+                 (draft-public-insertion base draft private destination))]
+    (check-base base "commit")
+    (jj-output "op" "integrate" result)
+    (when-not (= result draft)
+      ;; One undo should restore the pre-commit state, not the public staging graph.
+      (jj-output "op" "abandon" (str base ".." result "-")))))
+
+(defn commit-noninteractive [base private destination selection description]
+  ;; Let jj combine -m paragraphs and clean up the editor's message without
+  ;; renaming the working change before choosing the commit destination.
+  (let [draft (draft-operation base (into ["describe"] description))
+        message (draft-value draft "@" "description")
+        commit-args (into [(str "--message=" message)] selection)]
+    (check-base base "description")
+    (if (private-draft? private draft "@")
+      (do (check-private-destination destination) (run-jj (into ["commit"] commit-args)))
+      (run-jj (into (public-squash-args (public-head base private destination)) commit-args)))))
+
+(let [{:keys [selection description destination interactive?]} (parse-args *command-line-args*)
       private (str/trim (jj-output "config" "get" "git.private-commits"))
-      base (str/trim (jj-output "op" "log" "--no-graph" "-n" "1" "-T" "id"))
-      draft (draft-operation base description)
-      private-draft? (not (str/blank? (jj-output "--at-op" draft "log" "--no-graph"
-                                                "-r" (str "@ & (" private ")") "-T" "commit_id")))
-      message (jj-output "--at-op" draft "log" "--no-graph" "--color=never"
-                         "-r" "@" "-T" "description")
-      commit-args (into [(str "--message=" message)] selection)]
-  ;; Do not apply a description drafted for a different working change.
-  (when-not (= base (str/trim (jj-output "--at-op=@" "op" "log" "--no-graph"
-                                        "-n" "1" "-T" "id")))
-    (fail "the repo changed while preparing the description; rerun jj c"))
-  (if private-draft?
-    (if destination
-      (fail "--into only applies to public commits")
-      (run-jj (into ["commit"] commit-args)))
-    (insert-public private destination commit-args)))
+      _ (jj-output "log" "--no-graph" "-r" "@" "-T" "''")
+      base (live-operation)]
+  (if interactive?
+    (commit-interactive base private destination selection description)
+    (commit-noninteractive base private destination selection description)))

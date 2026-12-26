@@ -283,6 +283,101 @@ class PrivateCommitTests(unittest.TestCase):
         self.assertTrue(marker.exists())
         self.assert_public_commit()
 
+    def partial_diff_editor(self, *, fail=False):
+        events = self.directory / "editor-events"
+        editor = self.directory / "select-first-hunk"
+        editor.write_text(
+            "#!/bin/sh\nset -e\n"
+            f"printf 'selection\\n' >> '{events}'\n"
+            + ("exit 1\n" if fail else
+               "printf 'selected change\\nunchanged one\\nunchanged two\\noriginal last\\n' > \"$2/changes\"\n")
+        )
+        editor.chmod(0o755)
+        with self.config.open("a") as config:
+            config.write(f'\n[merge-tools.partial]\nprogram = {json.dumps(str(editor))}\n'
+                         'edit-args = ["$left", "$right"]\n'
+                         '[ui]\ndiff-editor = "partial"\n')
+        return events
+
+    def prepare_partial_changes(self):
+        self.write("changes", "original first\nunchanged one\nunchanged two\noriginal last\n")
+        self.jj("commit", "-m", "tracked file")
+        self.base = self.rev("@-")
+        self.jj("bookmark", "set", "dev", "-r", self.base)
+        private = self.private_stack()
+        self.write("changes", "selected change\nunchanged one\nunchanged two\nremaining change\n")
+        return private
+
+    def ordered_description_editor(self, events, description):
+        editor = self.directory / "ordered-description-editor"
+        editor.write_text(
+            f"#!/bin/sh\nprintf 'description\\n' >> '{events}'\n"
+            f"printf '%s\\n' '{description}' > \"$1\"\n"
+        )
+        editor.chmod(0o755)
+        self.env["JJ_EDITOR"] = str(editor)
+
+    def assert_partial_selection(self, committed):
+        self.assertEqual(self.jj("file", "show", "-r", committed, "changes").stdout,
+                         "selected change\nunchanged one\nunchanged two\noriginal last\n")
+        self.assertEqual(self.jj("file", "show", "changes").stdout,
+                         "selected change\nunchanged one\nunchanged two\nremaining change\n")
+        diff = self.jj("diff", "--git", "changes").stdout
+        self.assertIn("-original last", diff)
+        self.assertIn("+remaining change", diff)
+        self.assertNotIn("+selected change", diff)
+
+    def test_interactive_selection_precedes_description_and_public_insertion(self):
+        private = self.prepare_partial_changes()
+        working = self.rev("@", "change_id")
+        events = self.partial_diff_editor()
+        self.ordered_description_editor(events, "public change")
+        before = self.rev("@")
+
+        self.jj("c", "-i")
+
+        public = self.rev('description(exact:"public change\\n")')
+        self.assertTrue(public)
+        self.assertEqual(self.rev(f"{public}-"), self.base)
+        self.assertEqual(self.rev(f"{private}-"), public)
+        self.assertEqual(self.rev("@", "change_id"), working)
+        self.assertEqual(self.rev("@-", "change_id"), private)
+        self.assert_partial_selection(public)
+        self.assertEqual(events.read_text().splitlines(), ["selection", "description"])
+        self.jj("undo")
+        self.assertEqual(self.rev("@"), before)
+        self.assertEqual(self.rev('description(exact:"public change\\n")'), "")
+
+    def test_tool_implies_selection_before_editor_and_private_commit(self):
+        private = self.prepare_partial_changes()
+        private_parent = self.rev(private)
+        working = self.rev("@", "change_id")
+        events = self.partial_diff_editor()
+        self.ordered_description_editor(events, "secret: new settings")
+
+        self.jj("c", "--tool", "partial", "--editor", "-m", "public draft")
+
+        self.assert_private_commit(private_parent, working)
+        self.assert_partial_selection("@-")
+        self.assertEqual(events.read_text().splitlines(), ["selection", "description"])
+
+    def test_cancelled_selection_does_not_open_description_or_change_live_history(self):
+        self.prepare_partial_changes()
+        events = self.partial_diff_editor(fail=True)
+        self.ordered_description_editor(events, "public change")
+        operation = self.operation()
+        working = self.rev("@")
+        before = self.jj("diff", "--git").stdout
+
+        result = self.jj("c", "-i", check=False)
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.operation(), operation)
+        self.assertEqual(self.rev("@"), working)
+        self.assertEqual(self.jj("diff", "--git").stdout, before)
+        self.assertEqual(events.read_text().splitlines(), ["selection"])
+        self.assertEqual(self.rev('description(exact:"public change\\n")'), "")
+
     def description_editor(self, description="public change"):
         marker = self.directory / "description-editor-ran"
         editor = self.directory / "describe"
