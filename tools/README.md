@@ -259,6 +259,9 @@ Homebrew installs `gdu-go`; macOS local setup provides the `gdu` alias.
 
 - [`archive-webpage`](archive-webpage/) implements `archive-webpage DIRECTORY URL [TITLE]`, saving a rendered page and JSON metadata through PhantomJS.
 - [`bsky-read`](bsky-read/) reads public Bluesky posts, searches `jyn.dev`'s likes, and exports JSON lines or opens a media gallery.
+- [`bsky-view-list URL`](../bin/bsky-view-list) opens recent posts from a public Bluesky list or blocklist without signing in.
+  Pass the list's `https://bsky.app/profile/…/lists/…` link.
+  You can also open the [local viewer](bsky-list-viewer/index.html) directly and paste a list link into it.
 
 ### Agent session exports and imports
 

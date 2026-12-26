@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Bluesky List Viewer</title>
+  <link rel="stylesheet" href="viewer.css">
+  <script defer src="viewer.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Bluesky List Viewer</h1>
+      <p>Browse recent posts from a public list without subscribing or signing in.</p>
+    </header>
+    <form id="selection">
+      <label for="list-url">Bluesky list link</label>
+      <div class="controls">
+        <input id="list-url" type="url" required spellcheck="false" autocomplete="off"
+          value="https://bsky.app/profile/antiantiai.bsky.social/lists/3lzefe5k2432n">
+        <button id="load" type="submit">Show posts</button>
+      </div>
+    </form>
+    <noscript>This viewer needs JavaScript to fetch posts from Bluesky.</noscript>
+    <section aria-labelledby="list-title">
+      <h2 id="list-title" hidden><a id="source" target="_blank" rel="noopener noreferrer"></a></h2>
+      <div id="posts"></div>
+      <p id="status" role="status"></p>
+      <button id="more" hidden type="button">Load older posts</button>
+    </section>
+  </main>
+  <template id="post">
+    <article>
+      <p class="repost" hidden></p>
+      <p class="byline"><strong></strong> <span></span></p>
+      <p class="body"></p>
+      <p class="post-link"><a target="_blank" rel="noopener noreferrer"></a></p>
+    </article>
+  </template>
+</body>
+</html>

@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""Open a public Bluesky list in the local viewer."""
+
+import argparse
+import os
+from pathlib import Path
+import sys
+from urllib.parse import urlencode
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Open recent posts from a public Bluesky list in the local viewer."
+    )
+    parser.add_argument("url", metavar="URL", help="a https://bsky.app/profile/…/lists/… link")
+    args = parser.parse_args()
+    if not args.url.strip():
+        parser.error("URL must not be empty")
+
+    viewer = Path(__file__).resolve().parents[1] / "tools/bsky-list-viewer/index.html"
+    if not viewer.is_file():
+        parser.exit(1, f"bsky-view-list: cannot find {viewer}\n")
+    target = viewer.as_uri() + "#" + urlencode({"list": args.url})
+    opener = "/usr/bin/open" if sys.platform == "darwin" else "xdg-open"
+    try:
+        os.execvp(opener, [opener, target])
+    except OSError as error:
+        parser.exit(1, f"bsky-view-list: could not run {opener}: {error.strerror}\n")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,27 @@
+:root {
+  color-scheme: light dark;
+  font: 100%/1.5 system-ui, sans-serif;
+  --line: light-dark(#c9d3e1, #3c4656);
+  --muted: light-dark(#505d70, #b5c2d5);
+  --accent: light-dark(#164f9e, #a4cdff);
+  background: Canvas;
+  color: CanvasText;
+}
+body { margin: 0; }
+main { max-width: 44rem; margin-inline: auto; padding: 2rem 1rem 4rem; overflow-wrap: anywhere; }
+h1 { margin: 0; font-size: clamp(1.7rem, 5vw, 2.4rem); line-height: 1.15; }
+header p { color: var(--muted); margin: .5rem 0 1.5rem; }
+h2 { font-size: 1.25rem; margin: 1.75rem 0 .4rem; }
+a { color: var(--accent); text-underline-offset: .15em; }
+label { display: block; font-weight: 650; margin-bottom: .35rem; }
+.controls { display: flex; flex-wrap: wrap; gap: .5rem; }
+input, button { font: inherit; border: 1px solid var(--line); border-radius: .45rem; padding: .5rem .7rem; }
+input { flex: 1 1 17rem; min-width: 0; }
+button { color: var(--accent); background: Canvas; font-weight: 650; cursor: pointer; }
+button[aria-disabled="true"] { opacity: .7; cursor: wait; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+article { border-top: 1px solid var(--line); padding-block: .85rem; }
+article p { margin: 0; }
+.byline span, .repost, .post-link, #status { color: var(--muted); font-size: .9rem; }
+.body { margin-block: .45rem; white-space: pre-wrap; }
+#status:empty { margin: 0; }
