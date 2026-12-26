@@ -29,6 +29,12 @@ Trace an interleaving of competing writers or delayed results, including reentra
 Apply ownership, publication, and lifecycle contracts at every mutation entry point so an old result cannot overwrite a newer owner's state.
 Completion without deadlock does not establish correctness.
 
+A wrapper can run every command in order and still have a time-of-check to time-of-use (TOCTOU) race: another process can change the state between the check and its use.
+For example, a jj wrapper checks that the live operation is unchanged, then publishes a draft with `jj op integrate`.
+A competing snapshot before the check makes the wrapper reject the draft; the same snapshot after the check can leave the checkout stale even though publication reports success.
+When the check and publication are separate, force a competing write between them in a disposable test.
+Inspect what published, whether the competing edit remains usable in the checkout, and whether the exit status tells the caller enough to retry safely.
+
 ## Runtime progress
 
 Trace waits and their enabling transitions, including held locks, admission slots, bounded queues, and reentrant callbacks.
