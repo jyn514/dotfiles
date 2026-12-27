@@ -15,6 +15,13 @@ import { createIpv4Fetch } from "./transport/ipv4.mjs";
 
 interface RequestInfo { origin: string; path: string; method: string; upgrade?: string }
 interface WebSocketObservation { start: number; sessionId?: string }
+interface OpenWebSocketObservation extends WebSocketObservation {
+  connectionId: string;
+  openedAt: string;
+  handshakeStatus?: number;
+  requestId?: string;
+  cfRay?: string;
+}
 
 function isOpenAIResponsesEndpoint(url: URL) {
   return (url.origin === "https://api.openai.com" || url.origin === "wss://api.openai.com")
@@ -192,12 +199,12 @@ function errorCodes(error: unknown) {
 
 /** Observe Node/Undici without changing dispatch, retries, or body consumption. */
 export function observeTransport(write: (record: object) => void, session: () => string | undefined = () => undefined,
-    { traceCodexHttp = true } = {}) {
+    { traceCodexHttp = true, traceSuccessfulWebSockets = false } = {}) {
   const traces = new WeakMap<object, Trace>();
   const sockets = new WeakMap<object, { id: string; requests: number }>();
   // Undici exposes the request on handshake failures and the WebSocket itself on open/close.
   const upgradeRequests = new WeakMap<object, WebSocketObservation>();
-  const openWebSockets = new WeakMap<object, WebSocketObservation & { connectionId: string }>();
+  const openWebSockets = new WeakMap<object, OpenWebSocketObservation>();
   const active = new Set<Trace>();
   const socketListeners = new Set<() => void>();
   let loopTimer: ReturnType<typeof setInterval> | undefined;
@@ -279,17 +286,22 @@ export function observeTransport(write: (record: object) => void, session: () =>
   }
   subscribe("undici:websocket:open", ({ websocket, handshakeResponse }) => {
     if (!websocket || !isOpenAIResponsesEndpoint(new URL(websocket.url))) return;
-    const observation = { start: performance.now(), sessionId: session(), connectionId: randomUUID() };
+    const ids = openAIResponseIds(handshakeResponse?.headers);
+    const observation: OpenWebSocketObservation = { start: performance.now(), sessionId: session(),
+      connectionId: randomUUID(), openedAt: new Date().toISOString(), handshakeStatus: handshakeResponse?.status, ...ids };
     openWebSockets.set(websocket, observation);
-    emit({ type: "websocket_handshake", timestamp: new Date().toISOString(), pid: process.pid,
-      sessionId: observation.sessionId, connectionId: observation.connectionId, outcome: "opened",
-      status: handshakeResponse?.status, ...openAIResponseIds(handshakeResponse?.headers) });
+    if (traceSuccessfulWebSockets) emit({ type: "websocket_handshake", timestamp: observation.openedAt,
+      pid: process.pid, sessionId: observation.sessionId, connectionId: observation.connectionId, outcome: "opened",
+      status: observation.handshakeStatus, ...ids });
   });
   subscribe("undici:websocket:close", ({ websocket, code }) => {
     const observation = openWebSockets.get(websocket);
     if (!observation) return;
     openWebSockets.delete(websocket);
-    emitWebSocket("websocket_close", observation, { connectionId: observation.connectionId, code });
+    // Undici uses 1005 for a close frame without a status and 1006 when no close frame arrives.
+    if (!traceSuccessfulWebSockets && (code === 1000 || code === 1005)) return;
+    const { connectionId, openedAt, handshakeStatus, requestId, cfRay } = observation;
+    emitWebSocket("websocket_close", observation, { connectionId, openedAt, handshakeStatus, requestId, cfRay, code });
   });
   subscribe("undici:request:create", ({ request }: { request: RequestInfo }) => {
     if (!traceCodexHttp && request.upgrade !== "websocket") return;
@@ -468,7 +480,7 @@ export default function transportDiagnostics(pi: ExtensionAPI) {
       process.stderr.write(`Pi transport diagnostics: cannot write ${file}\n`);
     });
   };
-  const stop = observeTransport(write, () => sessionId, { traceCodexHttp });
+  const stop = observeTransport(write, () => sessionId, { traceCodexHttp, traceSuccessfulWebSockets: traceCodexHttp });
   let original: Provider | undefined;
   pi.on("session_start", (_event, ctx) => {
     sessionId = ctx.sessionManager.getSessionId();

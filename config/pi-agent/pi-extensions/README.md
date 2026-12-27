@@ -92,8 +92,8 @@ directory, branch, session title, and extension statuses. In narrow panes, the
 footer shortens the location and title first to leave room for statuses.
 Run `/reload` to activate it.
 
-Pi traces public OpenAI live-steering WebSockets by default and writes private logs to `~/.pi/agent/logs/transport-<pid>.jsonl`.
-Start `PI_TRANSPORT_DIAGNOSTICS=1 pi` on the host to also trace Codex Responses HTTP attempts and enable `/transport-probe`.
+Pi logs public OpenAI live-steering WebSocket failures by default in `~/.pi/agent/logs/transport-<pid>.jsonl`.
+Start `PI_TRANSPORT_DIAGNOSTICS=1 pi` on the host to also log successful WebSocket upgrades and routine closes, trace Codex Responses HTTP attempts, and enable `/transport-probe`.
 Start `PI_TRANSPORT_DIAGNOSTICS=0 pi` to turn tracing off without deleting existing logs.
 The explicit `PI_HTTP_FAMILY=4` experiment below always enables tracing.
 HTTP attempt records include the Pi session ID, destination origin/path, elapsed time, response status and header
@@ -149,10 +149,11 @@ A peer address identifies the connected endpoint, not why it closed.
 For live-steering warnings, look for `websocket_handshake` records from the same session and time.
 `http_response` records an HTTP response to an upgrade request, such as a `403` or `429`.
 `request_error` records a failure before a final response was observed, with error codes when Node supplies them.
-`opened` confirms a successful WebSocket upgrade.
-Where available, records include the status, `x-request-id`, and `cf-ray`, but no other WebSocket headers, frames, or free-form errors.
-A `websocket_close` record shares the successful upgrade's `connectionId` and reports the close code and milliseconds since open.
+A `websocket_close` record includes the close code, time of the upgrade, milliseconds since open, and the upgrade status and request IDs when available.
+By default, Pi omits successful upgrades and routine closes (codes `1000` and `1005`).
+Full tracing also records successful upgrades as `opened`; match those records to closes by `connectionId` to measure failure rates.
 The runtime does not link failed HTTP attempts to individual WebSocket close events, so compare those by timestamp rather than assuming a one-to-one match.
+WebSocket records include `x-request-id` and `cf-ray` when available, but no other headers, frames, or free-form errors.
 A close code alone does not identify who ended the connection.
 
 Files are not automatically rotated; remove old logs when no longer needed.

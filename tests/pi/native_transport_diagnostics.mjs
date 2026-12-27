@@ -206,13 +206,13 @@ test("websocket synthetic handshake responses and errors retain only safe diagno
   } finally { stop(); }
 });
 
-test("websocket synthetic open and close correlate only tracked connections", () => {
+test("full WebSocket tracing correlates successful opens and routine closes", () => {
   const records = [];
-  const stop = observeTransport(record => records.push(record), () => "ws-session");
+  const stop = observeTransport(record => records.push(record), () => "ws-session", { traceSuccessfulWebSockets: true });
   const open = websocket => channel("undici:websocket:open").publish({ websocket,
     handshakeResponse: { status: 101, headers: { "x-request-id": "req-open",
       "cf-ray": "ray-open", "set-cookie": "private-cookie" } } });
-  const close = websocket => channel("undici:websocket:close").publish({ websocket, code: 1001, reason: "private-reason" });
+  const close = websocket => channel("undici:websocket:close").publish({ websocket, code: 1005, reason: "private-reason" });
   try {
     const unrelated = { url: "wss://example.com/v1/responses?private-query" };
     const unknown = { url: "wss://api.openai.com/v1/responses" };
@@ -231,7 +231,7 @@ test("websocket synthetic open and close correlate only tracked connections", ()
     assert.ok(opened.connectionId.length > 0);
     assert.equal(closed.type, "websocket_close");
     assert.equal(closed.connectionId, opened.connectionId);
-    assert.equal(closed.code, 1001);
+    assert.equal(closed.code, 1005);
     assert.equal(typeof closed.elapsedMs, "number");
     assert.ok(closed.elapsedMs >= 0);
     assert.ok(records.every(record => record.sessionId === "ws-session"));
@@ -261,11 +261,29 @@ test("default configuration writes WebSocket failures but leaves Codex HTTP trac
     const request = { origin: "https://api.openai.com", path: "/v1/responses", method: "GET", upgrade: "websocket" };
     channel("undici:request:create").publish({ request });
     channel("undici:request:headers").publish({ request, response: { statusCode: 429, headers: [] } });
+    const socketLifecycle = (code, ray) => {
+      const websocket = { url: "wss://api.openai.com/v1/responses" };
+      channel("undici:websocket:open").publish({ websocket, handshakeResponse: { status: 101,
+        headers: { "x-request-id": "open-id", "cf-ray": ray, "set-cookie": "private-cookie" } } });
+      channel("undici:websocket:close").publish({ websocket, code, reason: "private-reason" });
+    };
+    socketLifecycle(1000, "routine-1000");
+    socketLifecycle(1005, "routine-1005");
+    socketLifecycle(1006, "failed-ray");
     await hooks.get("session_shutdown")();
     const log = await readFile(join(home, `.pi/agent/logs/transport-${process.pid}.jsonl`), "utf8");
     const records = log.trim().split("\n").map(line => JSON.parse(line));
-    assert.deepEqual(records.map(({ type, status, sessionId }) => ({ type, status, sessionId })),
-      [{ type: "websocket_handshake", status: 429, sessionId: "default-session" }]);
+    assert.deepEqual(records.map(record => [record.type, record.sessionId]),
+      [["websocket_handshake", "default-session"], ["websocket_close", "default-session"]]);
+    const [rejected, disconnected] = records;
+    assert.equal(rejected.status, 429);
+    assert.equal(disconnected.code, 1006);
+    assert.equal(disconnected.handshakeStatus, 101);
+    assert.equal(disconnected.requestId, "open-id");
+    assert.equal(disconnected.cfRay, "failed-ray");
+    assert.ok(Date.parse(disconnected.openedAt) <= Date.parse(disconnected.timestamp));
+    assert.ok(disconnected.elapsedMs >= 0);
+    assert.doesNotMatch(log, /private|routine-/);
   } finally {
     await hooks.get("session_shutdown")?.();
     if (previousHome === undefined) delete process.env.HOME;
