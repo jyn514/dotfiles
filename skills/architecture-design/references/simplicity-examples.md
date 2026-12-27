@@ -104,6 +104,19 @@ Remove duplicated enforcement, not safety requirements.
 Use a dependency trace or test to establish that narrower inputs suffice, and match the claim to them.
 File independence does not generalize to decisions spanning several files.
 
+## One changed file can affect several results
+
+An editor should warn before saving a translation edit that breaks a lookup.
+Say the app asks for `checkout.pay` in Canadian French (`fr-CA`).
+The Canadian French file has no entry for that key, so the app gets “Payer” from the French file (`fr`).
+Rename the key in `fr` to `checkout.pay_now` and the same Canadian French lookup fails, even though its file is unchanged.
+
+If the existing validator can work from parsed translations, run it twice: with the current translations and with the French edit applied in memory.
+Compare the results to see what the edit breaks without rebuilding the bundle.
+If that’s fast enough to run on save, stop there.
+If validation is still too slow, try checking just the affected lookups and compare its warnings with the full validator’s.
+In this case, the targeted check must include the Canadian French lookup, not just lookups in the edited locale.
+
 ## Preserve the distinction, not its machinery
 
 **Problem:** Ninja distinguishes dependency-metadata inputs from manifest inputs.

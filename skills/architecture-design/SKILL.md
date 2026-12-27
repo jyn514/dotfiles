@@ -55,7 +55,8 @@ For example, an existing save-and-exit operation and verifiable saved record may
 They cannot acknowledge a specific save while the session continues running.
 If you're designing an acknowledgment step or a special retry rule for a warning,
 read [An added guarantee creates the machinery](references/simplicity-examples.md#an-added-guarantee-creates-the-machinery).
-For other proposals involving a new protocol, additional state, or a check over more data, read the [contrasting examples](references/simplicity-examples.md).
+Before adding state or narrowing a check, identify which inputs can change the required result.
+Compare [a file-local decision](references/simplicity-examples.md#the-existing-primitive-changes-the-unit-of-work) with [a change that affects other files](references/simplicity-examples.md#one-changed-file-can-affect-several-results).
 
 ## Develop the design alongside evidence
 
