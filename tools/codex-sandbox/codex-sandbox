@@ -2066,17 +2066,13 @@ def execute(state: State) -> int:
                 command_session(state).check_restart_binding(selection)
             except SessionError as error:
                 raise LauncherError(str(error)) from error
-        launcher_notice(
-            "Reusing accepted sandbox image and proxies; repository image changes "
-            "apply after all attached sessions exit.")
+        launcher_notice("reusing cached images; restart the sandbox to pick up changes")
     else:
         if reused_images is None:
             phase("repository policy", lambda: load_repository_policy(state))
-            launcher_notice(
-                "Checking sandbox images and preparing services from current repository policy; "
-                "cached resources are reused when valid; builds run only when needed.")
+            launcher_notice("rebuilding sandbox environment")
         else:
-            launcher_notice("Reusing the previous agent image and starting the prepared proxies.")
+            launcher_notice("skipping rebuild due to --reuse-agent-image")
         manifest = command_session(state).policy
         phase("policy binding", lambda: bind_repository_policy(state))
     phase("relay recovery", lambda: recover_relays(OUTER_RUNTIME, state.home)
