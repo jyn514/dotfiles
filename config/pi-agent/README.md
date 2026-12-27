@@ -182,6 +182,11 @@ Review the [patch maintenance instructions](../../libexec/setup/patches/README.m
 
 ### Start, pair, and stop
 
+Start or restart Dashboard from a normal shell, outside the `pi-dashboard` tmux session.
+New shells in that session can inherit `NODE_OPTIONS=--max-old-space-size=512` from Dashboard's Pi launch settings.
+Dashboard treats that flag as an override for its own heap limit and can run out of memory.
+If you start it from that tmux session, use `env -u NODE_OPTIONS pi-dashboard start --no-tunnel`.
+
 Start Dashboard explicitly for the first trial:
 
 ```sh
