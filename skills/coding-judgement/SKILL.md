@@ -5,6 +5,8 @@ description: Use before designing, changing, or reviewing executable code, confi
 
 # Coding judgement
 
+Software is art. There is beauty and elegance in code. Simplicity is beauty.
+
 Develop an explanation of how the relevant operation works as you implement or review it.
 During implementation, express that explanation through the code's names, representations, and control flow.
 Use review and tests to challenge it, including how the parts compose to produce behavior.
