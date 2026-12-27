@@ -1,0 +1,312 @@
+--- a/packages/extension/src/event-forwarder.ts
++++ b/packages/extension/src/event-forwarder.ts
+@@ -37,6 +37,28 @@
+       data: serializable,
+     },
+   };
++}
++
++/** Forward the assistant reply (automation capture) and usage, not Pi's boundary context. */
++export function mapTurnEndToProtocol(
++  sessionId: string,
++  event: Record<string, unknown>,
++  contextUsage: unknown,
++): EventForwardMessage {
++  const message = event.message as { role?: unknown; content?: unknown; usage?: unknown } | undefined;
++  const content = message?.content;
++  return mapEventToProtocol(sessionId, {
++    type: "turn_end",
++    turnIndex: event.turnIndex,
++    message: message && {
++      role: message.role,
++      content: Array.isArray(content)
++        ? content.filter((block) => block?.type === "text").map(({ text }) => ({ type: "text", text }))
++        : typeof content === "string" ? content : undefined,
++      usage: message.usage,
++    },
++    contextUsage,
++  });
+ }
+ 
+ /**
+--- a/packages/extension/src/bridge-handlers/forwarders.ts
++++ b/packages/extension/src/bridge-handlers/forwarders.ts
+@@ -9,7 +9,7 @@
+ import os from "node:os";
+ import { isUnderArtifactRoot, resolveArtifactRoots } from "../artifact-roots.js";
+ import { feedPollingEvent, scheduleModelRecheckOnSelect } from "../bridge-polling.js";
+-import { mapEventToProtocol, redactCompactionEntry } from "../event-forwarder.js";
++import { mapEventToProtocol, mapTurnEndToProtocol, redactCompactionEntry } from "../event-forwarder.js";
+ import { flushesParkedText } from "../message-update-coalescer.js";
+ import { inlineToolResultImages } from "../tool-result-image-inliner.js";
+ import type { BridgeInstance } from "./instance.js";
+@@ -193,15 +193,10 @@
+         }
+       }
+ 
+-      // For turn_end, enrich with contextUsage (pi-only API) so server can extract stats
++      // The boundary context is for local handlers, not for the dashboard.
+       if (eventType === "turn_end") {
+-        const contextUsage = ctx.getContextUsage?.();
+-        if (contextUsage) {
+-          const enriched = { ...event, contextUsage };
+-          const msg = mapEventToProtocol(inst.sessionId, enriched);
+-          inst.connection.send(msg);
+-          return;
+-        }
++        inst.connection.send(mapTurnEndToProtocol(inst.sessionId, event, ctx.getContextUsage?.()));
++        return;
+       }
+ 
+       // For message_start: stamp a nonce on the event so the client reducer
+--- a/packages/extension/src/connection.ts
++++ b/packages/extension/src/connection.ts
+@@ -9,6 +9,7 @@
+ import { certValidationFor } from "./bridge-tls-checks.js";
+ import { bridgeDialUrl } from "./connect-target.js";
+ import { isLoopbackEndpoint as defaultLoopbackClassifier } from "./endpoint-resolution.js";
++import { isTextSubEvent } from "./message-update-coalescer.js";
+ import { isRemoteEndpoint } from "./remote-registration-gate.js";
+ 
+ /** One migration decision, accepted or refused. The bridge's ONLY record
+@@ -145,6 +146,8 @@
+    */
+   onIdentityFailure?: (report: IdentityFailureReport) => void;
+   maxBufferSize?: number;
++  /** Outbound serialized string budget per queue, counting two bytes per UTF-16 code unit. */
++  maxBufferBytes?: number;
+   /**
+    * Bound on the SERIALIZED INBOUND queue. Distinct from `maxBufferSize`, which
+    * bounds the OUTGOING send ring. On overflow the newest inbound message is
+@@ -269,11 +272,13 @@
+ ]);
+ /** Cap on buffered control frames; the oldest is evicted (and counted) beyond it. */
+ const MAX_CONTROL_FRAMES = 256;
++const DEFAULT_BUFFER_BYTES = 8 * 1024 * 1024;
+ 
+ /** A serialized outbound frame; `type` is read once at send time, never re-parsed. */
+ interface BufferedFrame {
+   data: string;
+   type: string;
++  textSnapshotKey?: string;
+   /** Monotonic send order, so the two queues merge back into wire order on flush. */
+   seq: number;
+ }
+@@ -282,15 +287,18 @@
+   private url: string;
+   private WS: any;
+   private ws: any | null = null;
+-  /** Pinned control frames (<= MAX_CONTROL_FRAMES) and everything else (<= maxBufferSize), each FIFO. */
++  /** Separate count and byte budgets keep ordinary traffic from evicting registration. */
+   private controlQueue: BufferedFrame[] = [];
++  private controlBytes = 0;
+   private otherQueue: Array<BufferedFrame | undefined> = [];
++  private otherBytes = 0;
+   /** Index of the oldest live `otherQueue` entry (a head index, not `shift()`, so eviction never moves the queue). */
+   private otherHead = 0;
+   private bufferSeq = 0;
+   /** Evictions per frame type since the last flush (reported in the overflow warning). */
+   private droppedByType = new Map<string, number>();
+   private maxBufferSize: number;
++  private maxBufferBytes: number;
+   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+   private backoff = 0;
+   private intentionalClose = false;
+@@ -529,6 +537,7 @@
+     // every message and a NaN/Infinity bound would disable the limit entirely
+     // (`length >= NaN` is always false), both silently.
+     this.maxBufferSize = ConnectionManager.intOption(options.maxBufferSize, 10000, "maxBufferSize", 1);
++    this.maxBufferBytes = ConnectionManager.intOption(options.maxBufferBytes, DEFAULT_BUFFER_BYTES, "maxBufferBytes", 1);
+     this.maxInboundQueue = ConnectionManager.intOption(options.maxInboundQueue, 1000, "maxInboundQueue", 1);
+     // `watchdogTimeout` accepts 0 — that documented value disables the watchdog.
+     this.watchdogTimeout = ConnectionManager.intOption(
+@@ -619,7 +628,7 @@
+   }
+ 
+   send(message: unknown): void {
+-    for (const frame of this.outbound(message)) this.sendOne(JSON.stringify(frame), ConnectionManager.frameType(frame));
++    for (const frame of this.outbound(message)) this.sendOne(JSON.stringify(frame), frame);
+   }
+ 
+   /** Frame `type`, or `"unknown"` when absent / not a string (such frames are never pinned). */
+@@ -640,17 +649,25 @@
+     }
+   }
+ 
+-  private sendOne(data: string, type: string): void {
++  private sendOne(data: string, message: unknown): void {
+     if (this.ws?.readyState === 1) {
+       try {
+         this.ws.send(data);
++        return;
+       } catch {
+         // Connection died between readyState check and send — buffer instead
+-        this.bufferMessage(data, type);
+-      }
+-    } else {
+-      this.bufferMessage(data, type);
+-    }
++      }
++    }
++    const type = ConnectionManager.frameType(message);
++    const frame = type === "event_forward" ? message as {
++      sessionId?: unknown;
++      event?: { eventType?: unknown; data?: { message?: { role?: unknown; timestamp?: unknown } } };
++    } : undefined;
++    const snapshot = frame?.event?.data?.message;
++    const textSnapshotKey = typeof frame?.sessionId === "string" && frame.event?.eventType === "message_update"
++      && snapshot?.role === "assistant" && typeof snapshot.timestamp === "number" && isTextSubEvent(frame.event.data)
++      ? `${frame.sessionId}\0${snapshot.timestamp}` : undefined;
++    this.bufferMessage(data, type, textSnapshotKey);
+   }
+ 
+   /**
+@@ -769,21 +786,38 @@
+     this.draining = false;
+   }
+ 
+-  /**
+-   * Buffer a frame while the WS is not OPEN. Two FIFO queues: pinned control
+-   * frames (capped at MAX_CONTROL_FRAMES) and everything else (capped at
+-   * `maxBufferSize`). Overflow evicts only the oldest frame of the overflowing
+-   * queue, in O(1) and without parsing — `type` was read once at send time.
+-   */
+-  private bufferMessage(data: string, type: string): void {
+-    const frame: BufferedFrame = { data, type, seq: this.bufferSeq++ };
++  /** Buffer per lane, with amortized O(1) eviction and no re-parsing. */
++  private bufferMessage(data: string, type: string, textSnapshotKey?: string): void {
++    const frame: BufferedFrame = { data, type, textSnapshotKey, seq: this.bufferSeq++ };
++    const bytes = 2 * data.length;
++    if (bytes > this.maxBufferBytes) {
++      // One oversized event must not evict an entire queue before being refused.
++      this.recordEviction(frame);
++      return;
++    }
+     if (PINNED_FRAME_TYPES.has(type)) {
+       this.controlQueue.push(frame);
+-      if (this.controlQueue.length > MAX_CONTROL_FRAMES) this.recordEviction(this.controlQueue.shift());
++      this.controlBytes += bytes;
++      while (this.controlQueue.length > MAX_CONTROL_FRAMES || this.controlBytes > this.maxBufferBytes) {
++        const evicted = this.controlQueue.shift()!;
++        this.controlBytes -= 2 * evicted.data.length;
++        this.recordEviction(evicted);
++      }
+     } else {
++      const previous = this.otherQueue.at(-1);
++      // A newer text snapshot replaces its immediate predecessor. Never cross
++      // a tool start (the client commits the text there), a thinking delta, or
++      // any lifecycle event. Thinking deltas are not snapshots.
++      if (textSnapshotKey !== undefined && previous?.textSnapshotKey === textSnapshotKey
++        && previous.seq === frame.seq - 1) {
++        this.otherBytes -= 2 * previous.data.length;
++        this.otherQueue.pop();
++      }
+       this.otherQueue.push(frame);
+-      if (this.otherQueue.length - this.otherHead > this.maxBufferSize) {
+-        const evicted = this.otherQueue[this.otherHead];
++      this.otherBytes += bytes;
++      while (this.otherQueue.length - this.otherHead > this.maxBufferSize || this.otherBytes > this.maxBufferBytes) {
++        const evicted = this.otherQueue[this.otherHead]!;
++        this.otherBytes -= 2 * evicted.data.length;
+         this.otherQueue[this.otherHead++] = undefined; // release the evicted frame now
+         // Compact once per `maxBufferSize` evictions: amortised O(1), array stays <= 2 * maxBufferSize.
+         if (this.otherHead >= this.maxBufferSize) {
+@@ -815,6 +849,8 @@
+     const other = this.otherQueue.slice(this.otherHead) as BufferedFrame[];
+     this.controlQueue = [];
+     this.otherQueue = [];
++    this.controlBytes = 0;
++    this.otherBytes = 0;
+     this.otherHead = 0;
+     this.droppedByType.clear();
+     const out: string[] = [];
+--- a/packages/extension/src/__tests__/event-forwarder.test.ts
++++ b/packages/extension/src/__tests__/event-forwarder.test.ts
+@@ -1,5 +1,44 @@
+ import { describe, it, expect } from "vitest";
++import { extractTurnStats } from "@blackbelt-technology/pi-dashboard-shared/stats-extractor.js";
++import { registerEnrichedForwarders } from "../bridge-handlers/forwarders.js";
+ import { mapEventToProtocol, redactBeforeSettleContext, redactCompactionEntry } from "../event-forwarder.js";
++
++it.each([undefined, { tokens: 42, contextWindow: 100 }])("sends a compact turn_end even with context usage %j", async (contextUsage) => {
++  type Handler = (event: unknown, ctx: unknown) => Promise<void>;
++  const handlers = new Map<string, Handler>();
++  const wire: string[] = [];
++  registerEnrichedForwarders({
++    pi: { on: (type: string, handler: Handler) => handlers.set(type, handler) },
++    safe: (handler: Handler) => handler,
++    isActive: () => true,
++    sessionReady: true,
++    sessionId: "s1",
++    coalescer: { flush() {} },
++    polling: {},
++    shared: {},
++    connection: { send: (msg: unknown) => wire.push(JSON.stringify(msg)) },
++  } as unknown as Parameters<typeof registerEnrichedForwarders>[0]);
++  const body = "prior tool result".repeat(128 * 1024);
++  const event = {
++    type: "turn_end",
++    turnIndex: 2,
++    message: {
++      role: "assistant",
++      content: [{ type: "thinking", thinking: body }, { type: "text", text: "final reply" }],
++      usage: { input: 20, output: 4, cacheRead: 10, cost: { total: 0.01 } },
++    },
++    toolResults: [body],
++    context: { contextEntries: [body], contextMessages: [body], llmMessages: [body] },
++  };
++  await handlers.get("turn_end")!(event, { getContextUsage: () => contextUsage });
++  expect(wire).toHaveLength(1);
++  expect(wire[0].length).toBeLessThan(1024);
++  const forwarded = JSON.parse(wire[0]).event;
++  expect(forwarded.eventType).toBe("turn_end");
++  expect(forwarded.data.message).toMatchObject({ role: "assistant", content: [{ type: "text", text: "final reply" }] });
++  expect(extractTurnStats(forwarded.data, forwarded.data.contextUsage)).toEqual(extractTurnStats(event, contextUsage));
++  expect(event.context.llmMessages[0]).toBe(body);
++});
+ 
+ describe("mapEventToProtocol", () => {
+   const sessionId = "test-session-1";
+--- a/packages/extension/src/__tests__/connection-dropped-frames.test.ts
++++ b/packages/extension/src/__tests__/connection-dropped-frames.test.ts
+@@ -122,6 +122,40 @@
+     expect(wire[3].event.i).toBe(9);
+   });
+ 
++  it("caps queued strings by bytes independently of frame count and protects registration", () => {
++    const { cm, ws } = mk({ maxBufferBytes: 500 });
++    cm.send({ type: "session_register", sessionId: "s1" });
++    const payload = "界".repeat(130);
++    cm.send({ type: "event_forward", n: 1, payload });
++    cm.send({ type: "event_forward", n: 2, payload });
++    cm.send({ type: "event_forward", n: 3, payload: payload.repeat(4) });
++    cm.send({ type: "models_list", payload: payload.repeat(4) });
++    expect(flush(ws).map((f) => [f.type, f.n])).toEqual([["session_register", undefined], ["event_forward", 2]]);
++    expect(cm.getDroppedBufferedCount()).toBe(3);
++  });
++
++  it("replaces adjacent text snapshots without crossing tools or merging thinking deltas", () => {
++    const { cm, ws } = mk();
++    const stream = (n: number, type: string, timestamp: number) => cm.send({
++      type: "event_forward", sessionId: "s1", n,
++      event: { eventType: "message_update", data: {
++        message: { role: "assistant", timestamp, content: [{ type: "text", text: `snapshot ${n}` }] },
++        assistantMessageEvent: { type },
++      } },
++    });
++    stream(1, "text_delta", 10);
++    stream(2, "text_delta", 10);
++    cm.send({ type: "event_forward", n: 3, event: { eventType: "tool_execution_start" } });
++    stream(4, "text_delta", 10);
++    stream(5, "thinking_delta", 10);
++    stream(6, "thinking_delta", 10);
++    stream(7, "text_delta", 10);
++    stream(8, "text_delta", 20);
++    stream(9, "text_delta", 20);
++    expect(flush(ws).map((f) => f.n)).toEqual([2, 3, 4, 5, 6, 7, 9]);
++    expect(cm.getDroppedBufferedCount()).toBe(0);
++  });
++
+   it("never evicts session_unregister before a session switch register", () => {
+     const { cm, ws } = mk({ maxBufferSize: 3 });
+     cm.send({ type: "session_unregister", sessionId: "old" });

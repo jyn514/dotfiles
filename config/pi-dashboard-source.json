@@ -8,6 +8,7 @@
     "libexec/setup/patches/pi-dashboard-transient-info.patch",
     "libexec/setup/patches/pi-dashboard-web-only.patch",
     "libexec/setup/patches/pi-dashboard-session-replacement.patch",
-    "libexec/setup/patches/pi-dashboard-replay-compaction.patch"
+    "libexec/setup/patches/pi-dashboard-replay-compaction.patch",
+    "libexec/setup/patches/pi-dashboard-bridge-memory.patch"
   ]
 }
