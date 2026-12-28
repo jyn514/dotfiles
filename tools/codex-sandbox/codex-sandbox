@@ -1609,6 +1609,7 @@ def build_agent_command(
         "--env", f"SANDBOX_WORK={scratch}",
         "--env", f"SANDBOX_KEEP={project_work}",
         "--env", f"CARGO_TARGET_DIR={scratch / 'cargo-target'}",
+        "--env", f"CARGO_BUILD_BUILD_DIR={scratch / 'cargo-build'}/{{workspace-path-hash}}",
         "--env", f"MYPY_CACHE_DIR={scratch / 'cache/mypy'}",
         "--env", f"PYTHONPYCACHEPREFIX={scratch / 'cache/python-bytecode'}",
         "--env", f"RUFF_CACHE_DIR={scratch / 'cache/ruff'}",

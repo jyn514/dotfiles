@@ -159,7 +159,7 @@ class AgentCommandTest(unittest.TestCase):
                     state, ["image", "pi"], timing=False,
                     resource_paths=resource_paths,
                     guest_working_directory=Path("/home/codex/src/repository"),
-                    pi_extensions=extensions,
+                    pi_extensions=extensions, agent_identity="model",
                 )
 
             self.assertIn("PI_MODEL_FILE=/home/codex/.pi/agent/runtime-model.json", command)
@@ -178,7 +178,8 @@ class AgentCommandTest(unittest.TestCase):
                 selected = build(
                     state, ["image", "pi"], timing=False,
                     resource_paths=resource_paths,
-                    guest_working_directory=Path("/home/codex/src/repository"), pi_extensions=extensions,
+                    guest_working_directory=Path("/home/codex/src/repository"),
+                    pi_extensions=extensions, agent_identity="model",
                 )
             self.assertEqual("fixture-runtime", selected[selected.index("--entrypoint") + 1])
             project_work = Path('/work/repository-482193')
@@ -186,6 +187,10 @@ class AgentCommandTest(unittest.TestCase):
             self.assertIn(f"SANDBOX_KEEP={project_work}", command)
             self.assertIn(f"SANDBOX_WORK={scratch}", command)
             self.assertIn(f"CARGO_TARGET_DIR={scratch}/cargo-target", command)
+            self.assertIn(
+                f"CARGO_BUILD_BUILD_DIR={scratch}/cargo-build/{{workspace-path-hash}}",
+                command,
+            )
             self.assertIn(f"MYPY_CACHE_DIR={scratch}/cache/mypy", command)
             self.assertIn(f"PYTHONPYCACHEPREFIX={scratch}/cache/python-bytecode", command)
             self.assertIn(f"RUFF_CACHE_DIR={scratch}/cache/ruff", command)

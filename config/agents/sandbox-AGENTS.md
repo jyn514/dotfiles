@@ -35,7 +35,8 @@
 - Use `$SANDBOX_WORK` for guest-only caches, build trees, extracted data, and other temporary files.
   The launcher removes this directory after the last agent or trusted proxy using the volume exits.
   Use `$SANDBOX_KEEP` for linked JJ workspaces and files that need to survive across sessions in the same VM.
-  Cargo uses `$SANDBOX_WORK/cargo-target` automatically.
+  Cargo separates intermediate build artifacts by workspace under `$SANDBOX_WORK/cargo-build`.
+  Final executables still share `$SANDBOX_WORK/cargo-target`; set a separate `CARGO_TARGET_DIR` per checkout when invoking both directly.
   Python bytecode, mypy, and Ruff use `$SANDBOX_WORK/cache` automatically.
 - User-wide tool caches under `/home/codex/.cache` persist across workspaces and sandbox sessions in the same VM.
   Treat them as disposable cache data, not as storage for configuration, credentials, or required artifacts.

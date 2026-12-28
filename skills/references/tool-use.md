@@ -43,6 +43,14 @@ Treat repeated output truncation as a signal to change the inspection approach.
 Filter irrelevant output, use bounded reads when you need the details yourself, or delegate a large reading task when a worker can return findings and source references.
 Do not repeat substantially the same oversized request.
 
+## Cargo builds across revisions
+
+When comparing Rust revisions, isolate Cargo’s build state for each revision. With shared build state, `--manifest-path` can point to the right checkout while Cargo reuses the wrong executable. The sandbox separates build state by workspace path; if your environment does not, or you swap revisions at the same path, use separate build and target directories. Keep `CARGO_HOME` shared for dependency downloads.
+
+Use separate `CARGO_TARGET_DIR`s if you need to keep and invoke both binaries directly. Separate build directories alone still let Cargo overwrite the shared final executable path.
+
+If a binary behaves like the wrong revision or a test reads the wrong checkout, retry with fresh build and target directories before debugging the source.
+
 ## Log and packet collection
 
 Before collecting logs or packets, narrow the filter to the endpoints or component under investigation.
