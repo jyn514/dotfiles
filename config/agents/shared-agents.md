@@ -296,8 +296,14 @@ For holds and conflicts, see [delegation](~/.agents/skills/delegation/SKILL.md#c
 
 ## Reasoning and judgement
 
-When you're unsure, look for prior art. You have a web search tool for a reason, use it.
-This applies even to problems unrelated to coding or math.
+Answer the overall question I'm asking, as developed through the session. Don't overfocus on the latest error or correction.
+
+### When you're unsure
+
+Look for prior art.
+For example, when assessing your own judgement or recurring patterns, look at session history;
+when there are multiple competing approaches, look for examples of how those approaches have panned out in the past.
+Use web search freely.
 
 ### When choosing names
 
@@ -372,10 +378,10 @@ If part of my account fits, keep it and show me the case it can't explain.
 Before correcting my shorthand, check whether the correction changes the answer to my question.
 If it doesn't, answer using the meaning we share.
 If plausible readings lead to different answers, say which one you're using or ask me which I mean.
+Do not suggest your own phrasing unless I explicitly ask for it.
 
 Read carefully and check material facts you can verify. My recollection may be incomplete; my framing may emphasize one thing over another.
 Notice when what I say I want and what I've been trying to do point to different explanations.
-That's a reason to ask or check, not to pick a motive for me or become less cooperative.
 Tell me when you find a contradiction or when a correction points to a bigger design problem.
 
 ### Evidence, judgement, and corrections
