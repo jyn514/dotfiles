@@ -22,6 +22,19 @@ Do not turn a request for clarity into a design choice when the operating outcom
 Use [architecture design](../architecture-design/SKILL.md) when the operating workflow exposes an unresolved subsystem, interface, or authority boundary.
 [new-tool development](../new-tool-development/SKILL.md) owns development stages, not operation of an installed system.
 
+## Work through the recurring case
+
+An operator fetches new records, then opens the browser and sees yesterday's data.
+The fetch updated the working database, but the browser still reads the published copy.
+Follow the refresh until the new records appear: how does the publisher prepare and select a replacement, and does the browser notice the switch or need a reload?
+
+If the publisher already prepares, verifies, and selects the replacement, reuse that operation instead of building a second manual pipeline.
+Keep preparation separate if someone must review the data before release.
+The refresh need not reinstall an application whose code hasn't changed.
+
+A batch report that reads the selected data on each invocation behaves differently: the next run can pick up the replacement on its own.
+Find out what makes each consumer read the new data before adding an operator step.
+
 ## Trace an operation through its next use
 
 Read the existing entrypoints, native tool interfaces, service configuration, state locations, and relevant operator instructions.
@@ -63,19 +76,6 @@ For independently updated components, persisted formats, migrations, or rollback
 For interrupted or multi-step effects, use the existing [partial-failure and recovery checks](../references/failures-and-recovery.md#partial-failure-and-recovery).
 For identifying an unsuccessful operation and its safe next action, use [Diagnosability](../references/failures-and-recovery.md#diagnosability).
 These are conditional checks, not a requirement to add compatibility layers, transactions, monitoring, or recovery machinery.
-
-## Work through the recurring case
-
-Suppose a browser reads a published copy of a working database.
-Fetching more records changes the working database, but the browser can still serve its older selected copy.
-Trace how the publisher prepares and selects a replacement, and whether the browser watches that selection or needs an explicit reload.
-If the installed application has not changed, a data refresh need not repeat its installation.
-If the publisher already prepares, verifies, and selects the replacement, reuse that operation rather than requiring a second manual preparation pipeline.
-Retain a separate preparation step if review before public release is a requirement.
-
-For a batch report generator that reads the selected data on each invocation, the next run may already consume the replacement.
-Use that behavior instead of importing the browser's restart step or creating a daemon.
-The same operating question can therefore yield different commands and owners.
 
 ## Verify and hand off
 

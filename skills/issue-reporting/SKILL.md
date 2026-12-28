@@ -95,13 +95,18 @@ When reliable verification requires a larger harness, treat the maintainer-facin
 After confirming the failure, perform another reduction pass: name the exact broken invariant or observable operation and remove servers, credentials, configuration, process setup, and unrelated product layers one at a time.
 Keep the original application only when a smaller case cannot establish the same defect or its reported consequence.
 
-A mechanism-level case is sufficient when it demonstrates the broken invariant and a behavioral check separately confirms that the invariant causes the visible failure.
-Put the small case in the main report; summarize the behavioral result and include the larger harness only when maintainers need it for integration verification.
+Suppose uploading a CSV file creates two contacts where you expected one.
+You trace the upload: the CSV parser splits a quoted Notes field at a line break, and the importer creates a contact from each record it gets back.
+Feed the same file directly to that parser and it returns two records without the web app.
+Put the parser invocation and input in the report, and summarize the upload result to show the impact.
+If the parser returns one record and the extra contact appears only after upload, keep the smallest upload case that still fails.
+
+Use a smaller reproducer for the main report only when it shows the same defect and a separate behavioral check connects that defect to the visible failure.
+Include the larger setup only if the maintainer needs it to verify the integration.
+
 For source needed to reproduce the report, prefer inline fenced code inside `<details>` over separate source attachments.
 Keep the invocation outside the collapsed block, and name the file the reader should save.
 Use attachments for artifacts that cannot usefully be represented as text, or when the reporting form requires them.
-Do not embed a complete investigation harness merely because it is executable.
-For example, if a full runtime and WebSocket harness confirms that session replacement loses registration, but a short ownership-helper comparison directly shows why one replacement reason is rejected, use the short comparison as the main reproduction and retain the full run as supporting evidence.
 
 Remove unrelated setup and update prerequisites accordingly.
 After simplifying the reproducer, revisit the whole report and remove setup, caveats, and verification details that mattered only to the discarded configuration.

@@ -59,17 +59,15 @@ rarely justifies a PBT dependency. If that is all you can find, consider whether
 rearrangement would expose a stronger property. Rule out that option before reporting
 that the code is a poor PBT candidate.
 
-## The two ways a property test asserts nothing
+## Check what a passing test tells you
 
-- **Tautology.** `assert add(a, b) == a + b` restates the implementation; no bug they
-  share can fail it. Pick a property that constrains the function without recomputing
-  it. Note the exception: `f(x) == f(x)` is a genuine determinism property when `f`
-  is not obviously pure — serializers over dicts or sets, hashing, anything reading
-  the clock.
-- **Vacuity.** `assume()` that filters out nearly every input passes without
-  exercising the required input classes. Hypothesis rejects exhausted generation
-  through health checks, but passing counts alone still do not establish useful
-  coverage. Push constraints into the strategy to produce valid inputs directly.
+- **The expected answer can share the bug.** To test a hand-written integer adder, compare it with built-in addition for inputs where both should have the same semantics.
+  If the test instead copies the adder's carry logic, both sides can drop the same carry and agree on the wrong answer.
+  A useful oracle gets its expected result independently of the code under test.
+  Comparing two calls to the same function can still test determinism when the calls might differ, as with a serializer whose output order varies or a function that reads the clock.
+- **The inputs can miss the behavior.** An `assume()` filter can leave required input classes untested even when the run passes.
+  For example, a test of duplicate handling learns nothing about duplicates if it only lets lists of distinct values through.
+  Generate inputs that satisfy the contract and check that the required cases actually run.
 
 ## Where to look next
 

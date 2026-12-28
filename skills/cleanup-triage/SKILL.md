@@ -20,20 +20,22 @@ Discover and follow the target repository's guidance for issue tracking, code st
 
 ## 2. Inspect by cleanup category
 
-Look for actionable findings across these categories:
+A long file is a place to look, not a reason to split it.
+If parsing and validation always change together and are easy to test together, splitting them may just spread the next edit across two files.
+If testing a validation rule means starting a service because validation and network calls are intertwined, that test setup is a concrete maintenance cost to investigate.
+
+Use these categories to find leads, then check what difficulty each one causes:
 
 - **Safety gates:** generated-file ownership, lint/check gaps, public API metadata, compatibility paths, issue/test metadata.
 - **Boundary/context cleanup:** implicit context, process-wide mutable state, hidden lifecycle state, concurrency hand-offs, filesystem policy, and resource loading.
-- **Large module splits:** files mixing several independently changing responsibilities such as parsing, validation, effects, presentation, diagnostics, compatibility, and API exposure.
+- **Mixed responsibilities:** files mixing several independently changing responsibilities such as parsing, validation, effects, presentation, diagnostics, compatibility, and API exposure.
 - **Test maintainability:** very large test files, repeated global patching or mock setup, access to private implementation details, brittle string assertions, and missing execution-requirement metadata.
 - **Generated/tooling hygiene:** generated artifacts, scripts layout, local build artifacts under source-shaped trees, editor/tooling asset ownership.
 - **Extraction prep:** standalone-library candidates, integration hooks, dependency direction, and independently testable entrypoints.
 
 Prefer concrete evidence: paths, line counts, repeated patterns, docs/specs, or revealing commands.
 
-A large module can be a useful lead without being a cleanup issue by itself.
-Suppose its parsing, validation, and presentation change together, and inspection reveals no maintenance difficulty: size alone does not establish a useful split.
-If those responsibilities change independently and their coupling makes a concrete change or test difficult, the files and observed difficulty can support an actionable issue with a direction and acceptance criteria.
+Use the affected files and observed difficulty to support the proposed direction and acceptance criteria.
 Once further leads only repeat an existing issue or lack concrete evidence, more mining adds weak tickets rather than a better cleanup plan.
 
 ## 3. Break work into implementable issues
