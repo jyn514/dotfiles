@@ -18,13 +18,15 @@ function headingLabel(tokens: Token[]): string {
   }).join("");
 }
 
-function findAnchor(headings: Tokens.Heading[], fragment: string) {
-  let requested: string;
+function decodeFragment(fragment: string) {
   try {
-    requested = decodeURIComponent(fragment.slice(1));
+    return decodeURIComponent(fragment.slice(1));
   } catch {
     throw new Error(`Markdown heading anchor ${JSON.stringify(fragment)} has invalid percent encoding`);
   }
+}
+
+function findHeadingAnchor(headings: Tokens.Heading[], requested: string) {
   const used = new Set<string>();
   const nextSuffix = new Map<string, number>();
   for (const heading of headings) {
@@ -38,19 +40,68 @@ function findAnchor(headings: Tokens.Heading[], fragment: string) {
     nextSuffix.set(base, suffix);
     if (anchor === requested) return heading;
   }
-  throw new Error(`Markdown heading anchor ${JSON.stringify(fragment)} not found`);
 }
 
 function findHeading(headings: Tokens.Heading[], heading: string) {
-  if (heading.startsWith("#")) return findAnchor(headings, heading);
   const matches = headings.filter(token => token.text === heading);
   if (!matches.length) throw new Error(`Markdown heading ${JSON.stringify(heading)} not found`);
   if (matches.length > 1) throw new Error(`Markdown heading ${JSON.stringify(heading)} is ambiguous; use its #anchor or a line read instead`);
   return matches[0];
 }
 
-function findSection(text: string, heading: string, MarkdownParser: typeof Marked) {
+// Recognize empty <a id="…"></a> elements on their own Markdown line, not arbitrary HTML IDs.
+const anchorLine = / {0,3}<a[ \t]+id[ \t]*=[ \t]*(?:"([^"\s<>&]+)"|'([^'\s<>&]+)')[ \t]*>[ \t]*<\/a>[ \t]*(?:\n|$)/i;
+const anchorAtStart = new RegExp(`^${anchorLine.source}`, anchorLine.flags);
+const anchorAfterNewline = new RegExp(`\n${anchorLine.source}`, anchorLine.flags);
+
+type StandaloneAnchor = { id: string; start: number; end: number };
+
+function findStandaloneSection(
+  text: string, fragment: string, requested: string, anchors: StandaloneAnchor[],
+  headings: Tokens.Heading[], offsets: WeakMap<Tokens.Heading, number>,
+) {
+  const index = anchors.findIndex(anchor => anchor.id === requested);
+  if (index === -1) throw new Error(`Markdown heading anchor ${JSON.stringify(fragment)} not found`);
+  if (anchors.slice(index + 1).some(anchor => anchor.id === requested)) {
+    throw new Error(`Markdown anchor ${JSON.stringify(fragment)} is ambiguous; use a line read instead`);
+  }
+
+  // Each ID in a run of empty anchors introduces the same content.
+  let last = index;
+  while (anchors[last + 1] && !text.slice(anchors[last].end, anchors[last + 1].start).trim()) last++;
+  const afterAnchors = anchors[last].end;
+  const start = afterAnchors + (text.slice(afterAnchors).match(/^(?:[ \t]*\n)*/)?.[0].length ?? 0);
+  const nextAnchor = anchors[last + 1]?.start ?? text.length;
+  if (!text.slice(start, nextAnchor).trim()) {
+    throw new Error(`Markdown anchor ${JSON.stringify(fragment)} has no content after it`);
+  }
+
+  // If the content starts with a heading, use it; otherwise use the enclosing heading.
+  const depth = headings.findLast(token => offsets.get(token)! <= start)?.depth ?? 0;
+  const nextHeading = headings.find(token => offsets.get(token)! > start && token.depth <= depth);
+  return { start, end: Math.min(nextAnchor, nextHeading ? offsets.get(nextHeading)! : text.length) };
+}
+
+function parseSections(text: string, MarkdownParser: typeof Marked, withStandaloneAnchors = false) {
   const parser = new MarkdownParser();
+  const anchorPositions = new WeakMap<Token, StandaloneAnchor>();
+  if (withStandaloneAnchors) parser.use({ extensions: [{
+    name: "standaloneAnchor",
+    level: "block",
+    start(src) {
+      // Allow an anchor to begin a block even without a blank line after prose.
+      const index = src.search(anchorAfterNewline);
+      if (index !== -1) return index + 1;
+    },
+    tokenizer(src) {
+      const match = anchorAtStart.exec(src);
+      if (!match) return;
+      const token = { type: "standaloneAnchor", raw: match[0] };
+      const start = text.length - src.length;
+      anchorPositions.set(token, { id: match[1] ?? match[2], start, end: start + token.raw.length });
+      return token;
+    },
+  }] });
   const offsets = new WeakMap<Tokens.Heading, number>();
   // Marked tokens don't carry positions, and concatenating their raw strings can
   // omit source (for example duplicate link definitions). Record positions as
@@ -67,9 +118,30 @@ function findSection(text: string, heading: string, MarkdownParser: typeof Marke
       return token;
     }
   }();
-  const headings = parser.lexer(text, { ...parser.defaults, tokenizer })
-    .filter((token): token is Tokens.Heading => token.type === "heading");
-  const match = findHeading(headings, heading);
+  const tokens = parser.lexer(text, { ...parser.defaults, tokenizer });
+  return {
+    headings: tokens.filter((token): token is Tokens.Heading => token.type === "heading"),
+    anchors: withStandaloneAnchors ? tokens.flatMap(token => anchorPositions.get(token) ?? []) : [],
+    offsets,
+  };
+}
+
+function findSection(text: string, heading: string, MarkdownParser: typeof Marked) {
+  const { headings, offsets } = parseSections(text, MarkdownParser);
+  let match: Tokens.Heading;
+  if (heading.startsWith("#")) {
+    const requested = decodeFragment(heading);
+    const headingMatch = findHeadingAnchor(headings, requested);
+    if (!headingMatch) {
+      // Treat anchor-only lines as blocks only for explicit IDs. Ordinary heading
+      // lookups retain Marked's interpretation and generated fragments.
+      const explicit = parseSections(text, MarkdownParser, true);
+      return findStandaloneSection(text, heading, requested, explicit.anchors, explicit.headings, explicit.offsets);
+    }
+    match = headingMatch;
+  } else {
+    match = findHeading(headings, heading);
+  }
   const next = headings.slice(headings.indexOf(match) + 1).find(token => token.depth <= match.depth);
   const start = offsets.get(match)!;
   return { start, end: next ? offsets.get(next)! : text.length };

@@ -64,6 +64,41 @@ test("anchor numbering spans heading levels and skips anchors already in use", a
   });
 });
 
+test("standalone IDs before a heading follow it and stop at the next ID group", async () => {
+  const section = "## Dated section\nDetails\n### Child\nMore";
+  const markdown = `# Guide\n\n<a id="current-staged-stack"></a>\n\n<a id='Current-Café'></a>\n${section}\n\n<a id="next"></a>\n\n### Anchored child\nOutside\n## Sibling\nOutside`;
+  await withRead(markdown, async read => {
+    for (const heading of ["#current-staged-stack", "#Current-Caf%C3%A9"]) {
+      expect((await read({ heading })).structuredContent).toBe(`${section}\n`);
+      expect((await read({ heading, offset: 7, limit: 1 })).structuredContent).toBe("Details");
+      await expect(read({ heading, offset: 11 })).rejects.toThrow("within heading");
+    }
+    expect((await read({ heading: "#next" })).structuredContent).toBe("### Anchored child\nOutside");
+    expect((await read({ heading: "#dated-section" })).structuredContent).toContain("### Anchored child");
+  });
+});
+
+test("standalone IDs before prose stop at the next ID or the enclosing heading's sibling", async () => {
+  const markdown = ["# Guide", "## Routes", "", '<a id="first"></a>', "", "First route",
+    '<a id="second"></a>', "", "Second route", "### Details", "More", "## Sibling", "Outside"].join("\n");
+  await withRead(markdown, async read => {
+    expect((await read({ heading: "#first" })).structuredContent).toBe("First route");
+    expect((await read({ heading: "#second" })).structuredContent).toBe("Second route\n### Details\nMore");
+  });
+});
+
+test("standalone IDs ignore lookalikes and preserve generated heading anchors", async () => {
+  const markdown = ["# Existing", "Heading body", "", "```html", '<a id="fenced"></a>', "```", "",
+    '> <a id="quoted"></a>', "", '    <a id="indented"></a>', "", '<!-- <a id="comment"></a> -->', "",
+    'Inline <a id="inline"></a> text', "", '<a id="existing"></a>', "", "Other body"].join("\n");
+  await withRead(markdown, async read => {
+    for (const id of ["fenced", "quoted", "indented", "comment", "inline"]) {
+      await expect(read({ heading: `#${id}` })).rejects.toThrow("not found");
+    }
+    expect((await read({ heading: "#existing" })).structuredContent).toBe(markdown);
+  });
+});
+
 test("a byte-limited preview can skip an oversized line and continue inside the section", async () => {
   const longLine = "é".repeat(30_000);
   await withRead(`# Target\n${longLine}\nRest\n# Sibling`, async read => {

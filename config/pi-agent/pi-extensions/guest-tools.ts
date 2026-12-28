@@ -71,10 +71,10 @@ export default function guestTools(pi: ExtensionAPI) {
   const read = createReadToolDefinition(cwd);
   registerRoutedTool(pi, {
     ...read,
-    description: `${read.description} For Markdown, pass heading to read that section and its subsections. With heading, the file must fit the text read limit and offset is an absolute file line within the section.`,
+    description: `${read.description} For Markdown, pass heading to read a section and its subsections. A standalone HTML anchor reads from the content after it and stops at the next anchor group or a heading that closes the section. Consecutive anchors share the same content. With heading, the file must fit the text read limit and offset is an absolute file line within the section.`,
     parameters: Type.Object({
       ...read.parameters.properties,
-      heading: Type.Optional(Type.String({ description: "Exact Markdown heading source text (without heading markers), or a GitHub-style #anchor copied from a Markdown link" })),
+      heading: Type.Optional(Type.String({ description: 'Exact Markdown heading source text (without heading markers), or a #fragment for a generated heading anchor or a standalone <a id="…"></a>' })),
     }),
   }, {
     guest: { module: new URL("./read-heading.ts", import.meta.url).href, export: "readHeadingWorker" },
