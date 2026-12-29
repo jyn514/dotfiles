@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<title>Example conversation</title>
+<!-- <script id="octane-conversation-transcript" type="application/json">{"rows":[]}</script> -->
+<script id="octane-conversation-transcript" type="application/json">
+{"rows":[
+  {"key":"a","origin":"server","frame":{"role":"user","text":"How do I label the box?\nKeep \u003cfragile> on it."}},
+  {"key":"b","origin":"server","frame":{"role":"assistant"},"source":{"markdown":"","dil":{"fallbackMarkdown":"Use **fragile**.\n\n- Leave space for the address."}}},
+  {"key":"c","origin":"server","frame":{"role":"assistant","markdownHtml":"\u003cdiv data-assistant-reasoning-summary>Thought for a moment\u003c/div>"}},
+  {"key":"d","origin":"server","frame":{"role":"user","text":"  "}},
+  {"key":"e","origin":"server","frame":{"role":"user","text":"And the other box?"}},
+  {"key":"f","origin":"server","frame":{"role":"assistant"},"source":{"markdown":"Use plain tape.\n ","dil":{"fallbackMarkdown":"Alternative presentation."}}}
+]}
+</script>
+</html>

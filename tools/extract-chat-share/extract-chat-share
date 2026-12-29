@@ -92,11 +92,18 @@ async function readHtml(input, dependencies = {}) {
   const fetchPage = dependencies.fetch || globalThis.fetch;
   const readFile = dependencies.readFile || fs.readFileSync;
 
-  if (!isHttpUrl(input)) {
+  const url = parsedHttpUrl(input);
+  if (!url) {
     return readFile(input, "utf8");
   }
 
-  const response = await fetchPage(input);
+  const isChatGPTShare =
+    (url.hostname === "chatgpt.com" || url.hostname === "chat.openai.com") &&
+    url.pathname.startsWith("/share/");
+  // ChatGPT can return a link preview instead of the transcript without this header.
+  const response = isChatGPTShare
+    ? await fetchPage(input, { headers: { "Sec-Fetch-Dest": "document" } })
+    : await fetchPage(input);
 
   if (!response.ok) {
     const status = [response.status, response.statusText].filter(Boolean).join(" ");
@@ -223,7 +230,56 @@ function formatTurns(turns, headings) {
     .join("");
 }
 
+function readOctaneRows(html) {
+  // Recognize the script tag ChatGPT emits, skipping comments and other script bodies.
+  const scripts = /<!--[\s\S]*?-->|<script(?=[\s>])([^>]*)>([\s\S]*?)<\/script\s*>/gi;
+  for (const [, attributes, body] of html.matchAll(scripts)) {
+    if (!/^\s+id="octane-conversation-transcript"\s+type="application\/json"\s*$/.test(attributes)) {
+      continue;
+    }
+
+    let transcript;
+    try {
+      transcript = JSON.parse(body);
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      throw new Error("Could not read ChatGPT Octane transcript: invalid JSON");
+    }
+    if (!Array.isArray(transcript?.rows)) {
+      throw new Error("Could not read ChatGPT Octane transcript: missing rows");
+    }
+    return transcript.rows;
+  }
+  return null;
+}
+
+function octaneAssistantText(source) {
+  const markdown = source?.markdown;
+  // Interactive replies can leave the Markdown field empty and carry readable text here.
+  if (typeof markdown === "string" && markdown.trim()) return markdown;
+  return source?.dil?.fallbackMarkdown;
+}
+
+function extractOctaneTurns(rows) {
+  const turns = [];
+  for (const row of rows) {
+    const role = row?.frame?.role;
+    let text;
+    if (role === "user") {
+      text = row.frame.text;
+    } else if (role === "assistant") {
+      text = octaneAssistantText(row.source);
+    }
+    // Reasoning status rows can have an assistant role but no reply text.
+    if (typeof text === "string" && text.trim()) turns.push({ role, text });
+  }
+  return turns;
+}
+
 function extractTurns(html) {
+  const octaneRows = readOctaneRows(html);
+  if (octaneRows !== null) return extractOctaneTurns(octaneRows);
+
   const table = parseDataPayload(html);
   const root = resolveValue(table, table[0]);
   const conversation = sharedConversation(root);

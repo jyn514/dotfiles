@@ -5,6 +5,8 @@
 It reads an HTML file or a share URL and writes user/assistant turns to stdout.
 It requires Node.js; Claude URL extraction uses Safari automation and requires JavaScript from Apple Events to be enabled.
 Fetching a URL accesses the network and Claude extraction automates the browser.
+For ChatGPT, the extractor reads both Octane transcripts and older React Router share pages, including saved HTML.
+Interactive Octane replies export as fallback Markdown when there is no plain Markdown reply.
 
 ```sh
 extract-chat-share saved-chat.html

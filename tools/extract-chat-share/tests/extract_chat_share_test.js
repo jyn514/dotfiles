@@ -81,6 +81,42 @@ test("JSON output reuses ChatGPT turns without Markdown framing", async () => {
   assert.equal(JSON.parse(output).length, 57);
 });
 
+test("exports the Octane transcript from a ChatGPT share URL and a saved page", async () => {
+  const url = "https://chatgpt.com/share/example";
+  const fixture = fs.readFileSync(
+    path.join(__dirname, "fixtures", "chatgpt-octane-share.html"), "utf8"
+  );
+  const output = await mainOutput(["--json", url], {
+    fetch: async (input, options) => {
+      assert.equal(input, url);
+      const headers = new Headers(options?.headers);
+      const page = headers.get("Sec-Fetch-Dest") === "document"
+        ? fixture
+        : "<html><title>Check out this chat</title></html>";
+      return { ok: true, text: async () => page };
+    },
+  });
+  assert.deepEqual(JSON.parse(output), [
+    { role: "user", text: "How do I label the box?\nKeep <fragile> on it." },
+    { role: "assistant", text: "Use **fragile**.\n\n- Leave space for the address." },
+    { role: "user", text: "And the other box?" },
+    { role: "assistant", text: "Use plain tape.\n " },
+  ]);
+  assert.equal(await mainOutput(["saved-chat.html"], {
+    readFile: () => fixture,
+  }), "## User\n\nHow do I label the box?\nKeep <fragile> on it.\n\n" +
+    "## Assistant\n\nUse **fragile**.\n\n- Leave space for the address.\n\n" +
+    "## User\n\nAnd the other box?\n\n## Assistant\n\nUse plain tape.\n \n\n");
+});
+
+test("reports malformed Octane transcripts without exposing their content", () => {
+  const page = '<script id="octane-conversation-transcript" type="application/json">' +
+    'not JSON</script>';
+  assert.throws(() => extractTurns(page), {
+    message: "Could not read ChatGPT Octane transcript: invalid JSON",
+  });
+});
+
 test("Claude JSON preserves text and default Markdown keeps custom headings", async () => {
   const url = "https://claude.ai/share/334967a5-936b-4638-9e26-507b0c3b0210";
   const text = "Before\n\n## User\n\n```markdown\n## Assistant\n```\ncafé 🫖\n ";
@@ -103,18 +139,18 @@ test("Claude JSON preserves text and default Markdown keeps custom headings", as
   ], dependencies), `## Question\n\nQuestion.\n\n## Answer\n\n${text}\n\n`);
 });
 
-test("readHtml fetches HTTP URLs", async () => {
-  const calls = [];
-  const html = await readHtml("https://chatgpt.com/share/example", {
-    fetch: async (url) => {
-      calls.push(url);
+test("readHtml does not add ChatGPT's document header to other hosts", async () => {
+  const url = "https://example.com/share/example";
+  const html = await readHtml(url, {
+    fetch: async (input, options) => {
+      assert.equal(input, url);
+      assert.equal(new Headers(options?.headers).get("Sec-Fetch-Dest"), null);
       return { ok: true, text: async () => "<html>shared chat</html>" };
     },
     readFile: () => assert.fail("URL was read as a local file"),
   });
 
   assert.equal(html, "<html>shared chat</html>");
-  assert.deepEqual(calls, ["https://chatgpt.com/share/example"]);
 });
 
 test("readHtml reports unsuccessful HTTP responses", async () => {
