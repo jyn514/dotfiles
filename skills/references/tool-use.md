@@ -39,6 +39,12 @@ When diagnosing a daemon, check the running process's executable and version, no
 
 ## Inspection output
 
+Before searching a whole tree, name the fact you need and start with the file most likely to establish it.
+To check a TypeScript dependency’s public API, start with the installed package’s `.d.ts` declarations rather than searching all of `node_modules`.
+
+When a broad search is useful, cap line length as well as the number of matches.
+Even one matching line from a source map can overwhelm the output.
+
 Treat repeated output truncation as a signal to change the inspection approach.
 Filter irrelevant output, use bounded reads when you need the details yourself, or delegate a large reading task when a worker can return findings and source references.
 Do not repeat substantially the same oversized request.
