@@ -68,26 +68,38 @@ Non-Git backends, older JJ versions lacking these commands, and protected proxy 
 
 ## Numbered-hunk workflow
 
-List complete hunks, inspect their content, then select their IDs from the immutable source commit printed by that listing:
+To inspect and split hunks without fetching unrelated file contents, list only the paths you need and use the path-qualified hunk IDs:
 
 ```sh
-bb agent-split list @
-bb agent-split list --json --path src/example.clj @
-bb agent-split --from <full-source-commit-id> --hunks 2,5-8,12 \
+bb agent-split list --path src/example.clj @
+bb agent-split --from <full-source-commit-id> --hunks 'src/example.clj:1' \
   -m 'Extract focused change' --json @
 ```
 
-Both revision operands default to `@`. `--from` requires the full commit ID, not a change ID, abbreviation, or moving selector.
-`--hunks` accepts comma-separated positive IDs and inclusive ranges. Unknown IDs, empty elements, reversed ranges, and duplicate or overlapping selections fail before splitting.
+Copy the full source commit ID printed by `list` into `--from`, not the change ID, an abbreviation, or a moving selector.
+Both revision operands default to `@`.
+Repeat `--path` to list more files; pass literal workspace-relative paths, not filesets or globs.
+A path absent from the source diff or outside the workspace is an error.
+
+`path:1` selects hunk 1 in that file; `path:1-3` selects hunks 1 through 3 in that file.
+Separate selections with commas, as in `'src/example.clj:1-3,docs/other file.md:2'`.
+Use the path spelling in the printed ID: the last colon separates the path from the number or range, and literal commas and percent signs in paths are encoded as `%2C` and `%25`.
+Quote the argument when the shell would interpret its characters.
+
+Without `--path`, `bb agent-split list @` also shows global numeric IDs, for example `[hunk 3] src/example.clj (qualified: src/example.clj:1)`.
+You can still select global IDs with `--hunks 2,5-8,12`, but numeric selection rebuilds the whole catalog.
+Do not mix numeric and path-qualified selections in one `--hunks` argument.
+Unknown IDs, empty elements, reversed ranges, and duplicate or overlapping selections fail before splitting.
 Selections run in catalog order, regardless of argument order; there is no implicit select-all.
 Do not combine a patch-file operand with `--from`/`--hunks`.
 The existing message options and success JSON (`selected` and `remaining` change IDs) apply to either selection mode.
 A legacy patch file named `list` is addressed as `./list`.
 
 Listing shows every displayed hunk's ranges, context, additions, removals, and terminal-newline markers without truncation.
-Repeatable `--path` filters are literal workspace-relative paths, not filesets or globs. They reduce output without renumbering global IDs.
-An absent or outside-workspace path is an error. The JSON catalog contains `version`, `source_commit`, `source_change`, active `paths`, `hunks`, and `unsupported`.
-Each hunk has `id`, `path`, `parent_range`, `source_range`, and full `text`; each range has `start` and `count`. The parent is derived internally, not printed separately.
+The version 1 JSON catalog contains `version`, `source_commit`, `source_change`, active `paths`, `hunks`, and `unsupported`.
+Each hunk has `id`, `qualified_id`, literal `path`, `parent_range`, `source_range`, and full `text`; each range has `start` and `count`.
+With no filter, `id` is the global integer; with `--path`, `id` is a string equal to `qualified_id`.
+The parent is derived internally, not printed separately.
 An empty catalog is valid but cannot produce a split.
 
 The first version selects whole hunks in modified regular UTF-8 text files with unchanged mode and kind. Nearby edits grouped into one hunk are selected together.
@@ -272,7 +284,8 @@ A real-repository regression adds unrelated new and modified files, verifies unc
 The tests cover duplicate occurrences, multiplicity, replacement pairing, newline/CRLF state, stored ancestors, and conversion rejection.
 Repositories are disposable and outside the source repository; test artifacts remain ignored.
 `tests/run.clj` registers these tests and is invoked by `dev/test`.
-The numbered CLI suite starts with two files/four hunks and checks exact selected and remainder trees for nonadjacent IDs. It also covers filtered IDs, configuration independence, ranges, invalid input modes, literal paths, repeated lines, grouped context, terminal-newline markers, changed target identity/parents, stale selected source, unsupported operations, and snapshot/artifact counts. Native and protected concurrency fixtures exercise both patch-file and numbered selections.
+The numbered CLI suite starts with two files/four hunks and checks exact selected and remainder trees for nonadjacent IDs. A forced read failure on unrelated files verifies that a filtered listing and a path-qualified split both succeed and preserve the complete remainder.
+The suite also covers configuration independence, ranges, invalid input modes, literal paths, repeated lines, grouped context, terminal-newline markers, changed target identity/parents, stale selected source, unsupported operations, and snapshot/artifact counts. Native and protected concurrency fixtures exercise both patch-file and numbered selections.
 The Python suites check wrapper dispatch and executable resolution, plus the
 advisory check through the real CLI in disposable JJ repositories. Advisory
 cases cover reorganization/extraction warnings, already-lost baselines, repeated

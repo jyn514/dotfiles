@@ -148,7 +148,8 @@
   (let [help (with-out-str ((ns-resolve 'scripts.jj-split-patch 'print-help!)))]
     (doseq [topic ["agent-split list" "Whole-hunk workflow:"
                    "full immutable source commit ID printed by list"
-                   "without renumbering global hunk IDs"
+                   "shows only path-qualified hunk IDs"
+                   "do not mix the two ID forms"
                    "patch file for partial hunks"
                    "unsupported changes by path and kind"
                    "list prints the source commit and complete hunk catalog"
@@ -503,13 +504,15 @@
   ;; Exhaust every subset of a bounded catalog, reversing caller order. The
   ;; authored payloads include deletion/addition/context and newline framing.
   (let [select! (ns-resolve 'scripts.jj-split-patch 'select-hunks!)
+        parse-selection! (ns-resolve 'scripts.jj-split-patch 'parse-hunk-selection!)
         hunks (mapv (fn [id] {:id id :path (if (< id 4) "a" "b")
                               :text (str "@@ -" id ",1 +" id ",1 @@\n-old " id
                                          "\n+new " id "\n\\ No newline at end of file\n")})
                     (range 1 7))]
     (doseq [mask (range 1 64)]
       (let [selected (filterv #(bit-test mask (dec (:id %))) hunks)
-            patch (select! {:hunks hunks} (str/join "," (reverse (map :id selected))))]
+            selector (str/join "," (reverse (map :id selected)))
+            patch (select! {:hunks hunks} (:parts (parse-selection! selector)))]
         (is (= (count (distinct (map :path selected)))
                (count (re-seq #"(?m)^diff --git " patch))))
         (doseq [hunk hunks]

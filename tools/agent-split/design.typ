@@ -380,26 +380,38 @@ An explicit full immutable commit ID uses inspection reads without a workspace s
 Listing may update recorded working-copy state, but does not edit source files or split a change.
 
 Each listing identifies the full immutable source commit ID and its change ID, then displays numbered hunks with complete unified-diff content: ranges, unchanged context, additions, and removals.
-Global IDs follow canonical path order and source hunk order.
-Repeatable `--path` filters take literal workspace-relative paths; they filter displayed output, not numbering or source identity.
+Every hunk has a path-qualified ID with a one-based ordinal in source hunk order within its file.
+The ID is the same in filtered and unfiltered listings of the same source.
+Without `--path`, list also assigns global numeric IDs in canonical path order and source hunk order.
+In human output, append `(qualified: path:1)` to the existing `[hunk 3] path` heading in an unfiltered listing; use `[hunk path:1] path` in a filtered listing.
+Repeatable `--path` filters take literal workspace-relative paths.
+Apply the filters before fetching file contents, so an unrelated file that the inspection backend cannot return does not prevent listing the requested hunks.
 A path outside the workspace or absent from the source diff is an error.
 An empty revision yields an empty catalog and cannot produce a split.
 Listing creates no persistent catalog file.
 
-`--json` emits a structured catalog with `version`, `source_commit`, `source_change`, `hunks`, and `unsupported`.
-Hunk records include global `id`, literal `path`, parent and source ranges, and full hunk text; top-level fields identify active display filters.
+`--json` emits a version 1 catalog with `version`, `source_commit`, `source_change`, `paths`, `hunks`, and `unsupported`.
+Hunk records include `id`, `qualified_id`, literal `path`, parent and source ranges, and full hunk text.
+`qualified_id` is always a string.
+With no filter, `id` is the global integer; with `--path`, `id` is a string equal to `qualified_id`.
 The parent is derived from the source commit and is not a separate listing or JSON field.
 Use stderr for progress and diagnostics, with no ANSI or prose mixed into JSON.
 
 === Complete interaction
 
-The following illustrative excerpt shows two complete hunks from a filtered listing; other hunks are omitted, so the IDs may have gaps.
+List only the two files you want to inspect:
+
+```sh
+bb agent-split list --path config/agents/shared-agents.md --path skills/work-selection/SKILL.md @
+```
+
+This illustrative excerpt shows one complete hunk per file:
 
 ```text
 source commit: <full immutable commit ID>
 change: <full change ID>
 
-[hunk 12] config/agents/shared-agents.md
+[hunk config/agents/shared-agents.md:2] config/agents/shared-agents.md
 @@ -125,6 +125,13 @@ Before selecting a substantial approach
  An agent choice in a spec is not new approval.
  Ask only about unresolved trade-offs or context that could change the approach; routine choices within the authorized task do not require a discovery interview.
@@ -415,7 +427,7 @@ change: <full change ID>
  
  Check for additional missing context when a decision changes behavior, scope, ownership, or preservation requirements.
 
-[hunk 37] skills/work-selection/SKILL.md
+[hunk skills/work-selection/SKILL.md:1] skills/work-selection/SKILL.md
 @@ -42,6 +42,17 @@ Keep feedback fast
  Aim for actionable development feedback within about two minutes unless the user or task establishes another budget.
  This is a threshold for reconsidering the approach, not a universal command timeout or permission to weaken acceptance.
@@ -439,7 +451,8 @@ change: <full change ID>
 Select both hunks from the immutable source commit shown by the listing.
 
 ```sh
-bb agent-split --from <full-source-commit-id> --hunks 12,37 \
+bb agent-split --from <full-source-commit-id> \
+  --hunks 'config/agents/shared-agents.md:2,skills/work-selection/SKILL.md:1' \
   -m 'Check uncertain approaches before expanding repeated work' --json @
 ```
 
@@ -460,8 +473,9 @@ bb agent-split --from <full-source-commit-id> --hunks <ids> \
 It binds the inspected tree and its parent; derive the parent internally.
 The final optional revision is the target to split now and defaults to `@`.
 
-`--hunks` accepts comma-separated positive decimal IDs and inclusive ranges, such as `2,5-8,12`.
-Reject zero, unknown IDs, empty elements, reversed ranges, and duplicate or overlapping selections.
+`--hunks` accepts comma-separated selectors: either global numeric IDs and inclusive ranges (`2,5-8,12`) or path-qualified IDs and ranges (`a.txt:1-3,b.txt:2`).
+Use the last colon as the path separator and encode literal commas as `%2C` and literal percent signs as `%25` in the path component.
+Reject mixed numeric and path-qualified selectors, zero, unknown IDs, empty elements, reversed ranges, and duplicate or overlapping selections.
 Normalize valid selections to catalog order.
 Require both `--from` and `--hunks`; do not combine them with a patch-file operand.
 Preserve `--json`, `--remaining-message`, repeated message paragraphs, the revision default, and `--` termination.
@@ -484,6 +498,8 @@ Retain exact parsed headers and payloads; listing and selection use the same pro
 Numbering compatibility across arbitrary future diff-engine versions is not promised: after changing the diff-producing tool version, list the source commit again before selecting IDs.
 
 Reconstruct the source catalog without rereading moving selectors, then take the existing preflight snapshot and resolve the requested target.
+For qualified selectors, fetch file contents only for the paths they name.
+Numeric selectors need the full catalog, since earlier files determine later global IDs.
 Require its change ID and parent commit to match the source commit's change and parent.
 If the target has been committed or rebased, refuse and request a new listing.
 The target commit ID need not equal the source commit ID: new unselected edits may proceed if generated selection passes existing dry-run and containment checks.
@@ -510,11 +526,11 @@ Refactor only enough orchestration to accept either an existing patch path or a 
 Generated artifacts use a fresh ignored path under `target/jj-split/` and existing snapshot-safety and artifact lifecycle behavior.
 Do not recursively invoke the public wrapper and take a second snapshot.
 No new daemon, proxy protocol, dependency, persistent selection registry, or change to the edit-boundary adapter is required.
-Listing may read every changed path for global IDs; path filters initially reduce output only.
-Do not add a cache before measuring that cost against a simpler scoped-catalog design.
+Path-scoped content reads do not replace revision-wide metadata checks or the complete remainder-tree comparison.
 
 First delivery should establish the interface in a disposable repository with two text files and four hunks: list once, select two nonadjacent IDs, and verify the selected tree contains exactly those hunks while the complete remainder preserves everything else.
-Then test repeated lines, overlapping context, missing terminal newlines, earlier unselected edits changing line counts, literal paths, stable filtered IDs, invalid selectors and input modes, consistent numbering under different user diff configuration, unrelated versus selected concurrent edits, committed/rebased targets, native and protected post-preflight races, visible unsupported operations, and unchanged legacy patch, message, JSON, and `--check-file` behavior.
+Also force unrelated blob reads to fail and check that filtered listing and path-qualified splitting succeed with exact selected and remainder trees.
+Other cases cover repeated lines, overlapping context, missing terminal newlines, earlier unselected edits changing line counts, literal paths, stable qualified IDs, invalid selectors and input modes, consistent numbering under different user diff configuration, unrelated versus selected concurrent edits, committed/rebased targets, native and protected post-preflight races, visible unsupported operations, and unchanged legacy patch, message, JSON, and `--check-file` behavior.
 Use existing unit, real-repository integration, structured proxy, and containment fixtures under `tools/agent-split/tests/`.
 
 == Worked two-hunk example <agent-jj-split-worked-example>

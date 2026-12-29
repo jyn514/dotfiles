@@ -102,8 +102,11 @@
   (println "       bb agent-split --from <full-source-commit-id> --hunks <ids> -m <message> [revision]")
   (println "Whole-hunk workflow: run list, inspect the complete hunks, then select IDs with --from and --hunks.")
   (println "--from requires the full immutable source commit ID printed by list, not a change ID or abbreviation.")
-  (println "--hunks selects whole modified-text hunks, e.g. 2,5-8,12; require --from and --hunks together, without a patch file.")
-  (println "list --path filters literal workspace-relative paths without renumbering global hunk IDs.")
+  (println "--hunks selects whole modified-text hunks, e.g. 2,5-8,12 or 'src/file.md:1-3'; do not mix the two ID forms.")
+  (println "Require --from and --hunks together, without a patch file.")
+  (println "list --path reads only literal workspace-relative paths and shows only path-qualified hunk IDs.")
+  (println "Every listing shows path-qualified IDs. Use them to select without reading unrelated files.")
+  (println "Only unfiltered listings show numeric IDs.")
   (println "Use a patch file for partial hunks and unsupported file operations where the patch-file interface supports them.")
   (println "Listing reports unsupported changes by path and kind without selectable IDs.")
   (println "Splits selected changes from a Jujutsu revision; both revision operands default to @.")
@@ -752,7 +755,12 @@
              :text text}))
         (rest (str/split diff #"(?m)(?=^@@ )"))))
 
-(defn- source-catalog! [revision require-full?]
+;; Commas separate selector parts. Escape them and literal percent signs;
+;; the last colon separates the path from its ordinal or range.
+(defn- encode-selector-path [path]
+  (-> path (str/replace "%" "%25") (str/replace "," "%2C")))
+
+(defn- source-catalog! [revision require-full? requested-paths]
   (when (and require-full? (not (full-commit-id? revision)))
     (fail! "listing" "--from requires the full source commit ID printed by list"))
   (let [commit (revision-commit-id revision)]
@@ -765,7 +773,10 @@
       (let [parent (first parents)
             before (tree-entry-index parent)
             after (tree-entry-index commit)
-            paths (sort (set/union (set (keys before)) (set (keys after))))
+            inventory (set/union (set (keys before)) (set (keys after)))
+            paths (sort (if (seq requested-paths)
+                          (set/intersection inventory requested-paths)
+                          inventory))
             changed (changed-paths commit)
             helper (fs/create-temp-dir {:dir (temp-root) :prefix "jj-split-catalog"})]
         (try
@@ -813,27 +824,51 @@
                                    (seq (:out (run-jj-read "listing" "diff" "-r" commit
                                                           "--name-only" "--"
                                                           (literal-file-fileset %)))))) paths))
-                hunks (vec (map-indexed #(assoc %2 :id (inc %1)) (mapcat :hunks records)))]
+                qualified (for [{:keys [path hunks]} records
+                                [i hunk] (map-indexed vector hunks)]
+                            (assoc hunk :qualified_id (str (encode-selector-path path) ":" (inc i))))
+                hunks (if (seq requested-paths)
+                        (mapv #(assoc % :id (:qualified_id %)) qualified)
+                        (vec (map-indexed #(assoc %2 :id (inc %1)) qualified)))]
             {:version 1 :source_commit commit :source_change (revision-change-id commit)
              :parent parent :hunks hunks :unsupported (vec (filter :kind records))})
           (finally (fs/delete-tree helper)))))))
 
-(defn- select-hunks! [catalog selector]
+(defn- invalid-selector! [part]
+  (fail! "selection" (str "invalid or unknown hunk IDs: " part
+                          "; use selectable IDs in the source catalog from list")))
+
+(defn- parse-hunk-selection! [selector]
+  (let [parts (mapv (fn [part]
+                      (let [[_ encoded lo hi] (re-matches #"(?:(.+):)?([0-9]+)(?:-([0-9]+))?" part)
+                            path (when encoded (str/replace encoded #"%25|%2C" {"%25" "%" "%2C" ","}))
+                            lo (when lo (parse-long lo))
+                            hi (if hi (parse-long hi) lo)]
+                        (when-not (and lo hi (pos? lo) (<= lo hi)
+                                       (or (nil? path)
+                                           (and (not (unsafe-path? path))
+                                                (= encoded (encode-selector-path path)))))
+                          (invalid-selector! part))
+                        {:part part :path path :encoded encoded :lo lo :hi hi}))
+                    (str/split selector #"," -1))
+        paths (set (keep :path parts))]
+    (when (and (seq paths) (some #(nil? (:path %)) parts))
+      (fail! "selection" "do not mix path-qualified and numeric hunk IDs"))
+    {:parts parts :paths paths}))
+
+(defn- select-hunks! [catalog parts]
   (let [available (set (map :id (:hunks catalog)))
         selected
         (reduce
-         (fn [ids part]
-           (let [[_ lo hi] (re-matches #"([0-9]+)(?:-([0-9]+))?" part)
-                 lo (when lo (parse-long lo)) hi (if hi (parse-long hi) lo)]
-             (when-not (and lo hi (pos? lo) (<= lo hi) (contains? available lo)
-                            (contains? available hi))
-               (fail! "selection" (str "invalid or unknown hunk IDs: " part
-                                        "; use selectable IDs in the source catalog from list")))
+         (fn [ids {:keys [part encoded lo hi]}]
+           (let [id-for (fn [ordinal] (if encoded (str encoded ":" ordinal) ordinal))]
+             (when-not (and (contains? available (id-for lo)) (contains? available (id-for hi)))
+               (invalid-selector! part))
              (reduce (fn [ids id]
                        (when (contains? ids id)
                          (fail! "selection" (str "duplicate or overlapping hunk ID: " id)))
-                       (conj ids id)) ids (range lo (inc hi)))))
-         #{} (str/split selector #"," -1))
+                       (conj ids id)) ids (map id-for (range lo (inc hi))))))
+         #{} parts)
         hunks (filter #(contains? selected (:id %)) (:hunks catalog))]
     (apply str
            (for [group (partition-by :path hunks)
@@ -861,23 +896,20 @@
         route (split-route)]
     (binding [*read-backend* (:backend route)]
       (when-not (full-commit-id? revision) (snapshot-workspace!))
-      (let [catalog (source-catalog! revision false)
+      (let [catalog (source-catalog! revision false (set paths))
             known (set (concat (map :path (:hunks catalog)) (map :path (:unsupported catalog))))]
         (doseq [path paths]
           (when (or (unsafe-path? path) (not (contains? known path)))
             (fail! "listing" (str "--path is outside the workspace or absent from the source diff: " path))))
-        (let [visible? #(or (empty? paths) (contains? (set paths) (:path %)))
-              output (-> catalog (dissoc :parent)
-                         (assoc :paths paths)
-                         (update :hunks #(vec (filter visible? %)))
-                         (update :unsupported #(vec (filter visible? %))))]
+        (let [output (-> catalog (dissoc :parent) (assoc :paths paths))]
           (if json?
             (println (json/generate-string output))
             (do
               (println (str "source commit: " (:source_commit output)))
               (println (str "change: " (:source_change output)))
-              (doseq [{:keys [id path text]} (:hunks output)]
-                (println (str "\n[hunk " id "] " path))
+              (doseq [{:keys [id qualified_id path text]} (:hunks output)]
+                (println (str "\n[hunk " id "] " path
+                              (when (not= id qualified_id) (str " (qualified: " qualified_id ")"))))
                 (print text))
               (doseq [{:keys [path kind]} (:unsupported output)]
                 (println (str "\n[unsupported " kind "] " path "; use the patch-file interface"))))))))))
@@ -892,8 +924,9 @@
     ;; Resolve once, including workspace-root queries. Inspection mode is scoped
     ;; to each read child, not snapshots, structured splits or descriptions.
     (binding [*read-backend* (:backend route)]
-      (let [catalog (when from (source-catalog! from true))
-        selected-patch (when catalog (select-hunks! catalog hunks))
+      (let [selection (when from (parse-hunk-selection! hunks))
+        catalog (when selection (source-catalog! from true (:paths selection)))
+        selected-patch (when catalog (select-hunks! catalog (:parts selection)))
         ;; Establish one authoritative preflight snapshot.
         _ (snapshot-workspace!)
         repo-root (or (:workspace route)

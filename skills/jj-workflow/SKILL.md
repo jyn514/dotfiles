@@ -100,13 +100,13 @@ jj log -r CHANGE_ID --no-graph \
 Prefer splitting when separating work. Restore only changes that should be discarded and are clearly yours, or when explicitly asked.
 
 - Whole-file boundary: use path-limited `jj split -r REV <paths...> -m "Message"`.
-- Whole-hunk boundary in modified regular text files: run `bb agent-split list [REV]`, inspect the complete hunks, then select their IDs with `bb agent-split --from COMMIT_ID --hunks 2,5-8 -m "Message" [REV]`.
+- Whole-hunk boundary in modified regular text files: run `bb agent-split list --path path/to/file [REV]`, inspect the complete hunks, then select their IDs with `bb agent-split --from COMMIT_ID --hunks 'path/to/file:2' -m "Message" [REV]`.
 - Partial-hunk boundary or an operation marked unsupported by the listing: use `bb agent-split target/jj-split/<name>.patch -m "Message"` where the patch-file interface supports that operation.
 - Never use `jj split --interactive`, `jj split --tool :builtin`, or another interactive split editor in this repository.
 
 For numbered selection, use the full immutable source commit ID printed by the listing, not a change ID or abbreviation.
 Both revision operands default to `@`.
-`list --path <literal-path>` filters workspace-relative paths without renumbering global hunk IDs.
+Repeat `--path` for each literal workspace-relative path you want to inspect. Use path-qualified IDs to split without reading unrelated files. An unfiltered listing also shows global numeric IDs.
 Use `list --json` for a machine-readable catalog and `bb agent-split --help` for option and failure details.
 
 For patch-file selection, build the patch from the revision's generated diff rather than hand-writing headers and context.
