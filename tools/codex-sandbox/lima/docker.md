@@ -13,11 +13,10 @@ codex-sandbox --help
 pi
 ```
 
-On `x86_64` Linux, install Lima, QEMU, a real Docker CLI, and Buildx through
-the host distribution's trusted package sources. If your enabled repositories
-do not provide a suitable Lima, use `aqua:lima-vm/lima` in host-local Mise
-configuration and make that `limactl` available when running setup and launching
-sandboxes. The shared Mise configuration does not install Lima.
+On `x86_64` Linux, install QEMU, a real Docker CLI, and Buildx through the host distribution's trusted package sources.
+On glibc hosts, `./setup local` leaves a working native Lima installation alone.
+If it finds none, it reuses an installed mise Lima or installs a pinned version, and selects it for this account in `~/.config/mise/conf.d/dotfiles-lima.toml` unless mise already selects Lima.
+The shared mise configuration does not select Lima.
 
 Run from a host terminal;
 the [PID namespace check](host-setup.md#set-up-and-inspect) rejects callers in

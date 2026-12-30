@@ -397,6 +397,7 @@ esac
                 "tailscale": 'record forbidden-tailscale; exit 94\n',
                 "python3": '''case "$*" in
 libexec/setup/glide.py) record glide-policy;;
+libexec/setup/lima.py) record lima-policy;;
 libexec/setup/setup_agentsview.py) record agentsview-setup;;
 tools/codex-sandbox/lima/install-autostart.py) record sandbox-autostart;;
 libexec/setup/setup_obsidian_sync.py) record obsidian;;
@@ -511,7 +512,7 @@ esac
                 self.assertEqual(steps[:index + 1], effects)
 
     def test_package_setup_keeps_dashboard_opt_in_and_system_installers_out_of_local_setup(self):
-        local = ["glide-policy", "mise-install", "pi-install", "platform-bundles", "agentsview-setup"]
+        local = ["glide-policy", "mise-install", "lima-policy", "pi-install", "platform-bundles", "agentsview-setup"]
         platform_packages = {
             "Linux": [],
             "Arch": [*self.arch_package_steps, "dragon-install", "pacman -Q 1password", "1password-install"],
@@ -532,6 +533,11 @@ esac
                     result, effects = self.run_setup(option, platform)
                     self.assertEqual(0, result.returncode, result.stderr)
                     self.assertEqual(expected, effects)
+
+    def test_local_stops_when_lima_setup_fails(self):
+        result, effects = self.run_setup("local", fail_step="lima-policy")
+        self.assertEqual(31, result.returncode, result.stderr)
+        self.assertEqual(["glide-policy", "mise-install", "lima-policy"], effects)
 
     def test_local_reports_agentsview_setup_failure(self):
         result, effects = self.run_setup("local", fail_step="agentsview-setup")

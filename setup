@@ -490,6 +490,7 @@ setup_install_local () {
 	fi
 	unset glide_disabled
 	install_mise || return
+	python3 libexec/setup/lima.py || return
 	install_pi || return
 	install_platform_bundles || return
 	python3 libexec/setup/setup_agentsview.py || return
