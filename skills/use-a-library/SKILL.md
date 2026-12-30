@@ -1,6 +1,6 @@
 ---
 name: use-a-library
-description: Before implementing nontrivial solved-problem logic, check for a standard-library function, dependency, local helper, or structured result. Includes parsing, traversal, dates, diffs, retries, and serialization.
+description: Before proposing or implementing nontrivial logic for a common problem, check for an existing tool, standard-library function, dependency, local helper, or structured result. Includes parsing, traversal, scheduling, dates, diffs, retries, and serialization.
 ---
 
 # Use a library
