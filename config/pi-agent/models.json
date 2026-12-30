@@ -12,7 +12,7 @@
         {
           "id": "inkling-2-mini",
           "reasoning": true,
-          "input": ["text"],
+          "input": ["text", "image"],
           "contextWindow": 32768,
           "maxTokens": 4096,
         }
