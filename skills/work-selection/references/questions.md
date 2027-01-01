@@ -36,3 +36,4 @@ Adapt it to the current situation or ask a better one.
 - Think holistically.
 - Can we make this easier to get right?
 - You say option X is too risky, but if we're in this situation, hasn't something already gone wrong that's worse than X?
+- Have we ever actually needed that information? Can we work without it?
