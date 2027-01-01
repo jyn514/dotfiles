@@ -588,6 +588,7 @@ message () {
 [private-desktop|13] prepare private browser launch (add --steam for Steam instead)
 [macos-desktop] restore macOS desktop preferences and workflows
 [dashboard] opt in to Pi Dashboard (build + configure; optional --checkout PATH)
+[lific] opt in to private Lific (see ./setup lific --help)
 Choose setup to run: "
 }
 
@@ -612,6 +613,7 @@ run() {
 		py*|3) setup_python;;
 		vi*|4) setup_vim;;
 		bac*|5) setup_backup;;
+		lific) shift; python3 libexec/setup/setup_lific.py "$@";;
 		l*|6) setup_install_local && setup_python;;
 		sudo*|i*|g*|7) setup_install_global;;
 		kde*|8) setup_kde;;

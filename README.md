@@ -52,6 +52,31 @@ Pi Dashboard is opt-in: package setup and `./setup services` leave it alone.
 Run `mise run dashboard-install` with the dotfiles mise config installed, or `./setup dashboard` from the checkout, to build and configure it.
 See [browser and phone access](config/pi-agent/README.md#browser-and-phone-access) for prerequisites, pairing, and operation.
 
+### Private Lific
+
+`./setup lific` installs a private Lific instance; `./setup all` and `./setup services` leave it alone.
+Run it from your regular administrator account in a terminal on glibc Linux (x86-64 or ARM64) with systemd, Python 3.11 or newer, and `ss` from iproute2.
+Connect the machine to Tailscale first, with MagicDNS enabled.
+Setup prints the command it runs with elevated privileges and leaves Caddy and Tailscale configuration alone.
+On a fresh install, enter an admin password when prompted.
+From a device on your tailnet, open `http://<short-MagicDNS-name>:3456`.
+When replacing Lific on the same host, keep using its existing URL (for example, `http://selene:3456`).
+
+To migrate an existing directory-local Lific installation, first verify that an administrator can sign in with a password and that projects are private, browser auto-login is off, and signups are closed.
+Stop the old server and close any Lific CLI processes using its data.
+Run `./setup lific --migrate-from /absolute/path/to/old-data`.
+Setup uses Lific's dump and restore commands on a private snapshot and leaves the source files untouched.
+It copies old backups into `/var/lib/lific-private/historical-backups/`, outside the service's automatic backup rotation.
+Sign in to the new service and verify your projects, attachments, archived projects, and historical backups before retiring the old installation.
+Then review what to keep as a rollback copy and retire the old `lific.db`, `lific.db-wal`, `lific.db-shm`, `attachments/`, `archived-projects/`, `backups/`, and any old exports, dumps, or snapshots by hand.
+
+Check the service with `systemctl status lific-private.service`.
+The service uses the root-owned binary `/usr/local/bin/lific-private`, configuration at `/etc/lific-private/lific.toml`, and state at `/var/lib/lific-private`.
+Rerun `./setup lific` without the migration flag to start a stopped service or finish an interrupted setup.
+It leaves existing data alone and does not restart an unchanged service.
+It refuses to overwrite a locally changed service configuration or change the bind address after a Tailscale IP or hostname change; reconcile those settings before rerunning.
+Run `./setup lific --help` for command options.
+
 ### Python environments
 
 Mise's Python is scoped to bootstrap tasks, including `pi-install`; it is not a global shell default.

@@ -1,0 +1,24 @@
+[Unit]
+Description=Private Lific issue tracker
+After=tailscaled.service
+Wants=tailscaled.service
+StartLimitIntervalSec=0
+
+[Service]
+User=lific-private
+Group=lific-private
+WorkingDirectory=/var/lib/lific-private
+StateDirectory=lific-private
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/local/bin/lific-private --config /etc/lific-private/lific.toml start
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target
