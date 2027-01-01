@@ -30,7 +30,7 @@
 
 ## Behavior
 
-- jyn is in Central Europe (UTC+2 during daylight-savings-time).
+- jyn is in Central Europe (UTC+2 during DST).
 - When displaying paths in chat output, change `/home/codex/` to `~/` and `src/repository/` to `./` so paths work in both the guest and host.
 - Use `$SANDBOX_WORK` for guest-only caches, build trees, extracted data, and other temporary files.
   The launcher removes this directory after the last agent or trusted proxy using the volume exits.
@@ -42,7 +42,6 @@
 - Keep handoffs between agents sharing the work volume in `$SANDBOX_WORK` and pass the existing artifact path to the receiving agent.
 - Use host-backed `target/` only for artifacts that host tools or jyn must inspect.
 - Record unresolved findings and follow-up work in the project's issue tracker, including missing documentation.
-  Do not use `notes/` as a durable record or handoff.
 - Never leave the only evidence for a reported result in `/work/`.
   Preserve the decisive facts in the ticket or maintained documentation; use `target/` for supplementary artifacts that need inspection.
 - When a tool needed for authorized work or validation is missing, install it in the disposable sandbox and retry the blocked command.
@@ -52,3 +51,4 @@
   Do not install local substitutes for required host proxies or credentials.
   If installation fails, report the attempted installation and actual failure—not merely that the tool is missing.
   Missing tools likely indicate a deficiency in `.agents/sandbox`; report the missing tool at the end of your turn.
+- Documentation related to the sandbox environment goes in `.agents/sandbox/AGENTS.md`. Do not put sandbox docs in the main project.
