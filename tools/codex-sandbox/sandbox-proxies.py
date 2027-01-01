@@ -1303,8 +1303,7 @@ def attach_session(args: SessionRequest, manifest: dict[str, Any],
         write_atomic(Path(args.state), json.dumps(state, sort_keys=True))
         push_summary = accepted["jj-push-summary"]
         if push_summary is None and "jj" in accepted["manifest"]["commands"]:
-            jj_launch_policy.notice_push("the running sandbox has no usable push grant; host policy and credential "
-                                         "changes apply to a fresh sandbox after all attached sessions exit.")
+            jj_launch_policy.notice_push("no [push] destination configured in `jj-policy.toml`")
         return state, accepted["manifest"], False, push_summary
     manifest = load_accepted_manifest(data=manifest)
     jj_policy = None

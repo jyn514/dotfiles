@@ -116,7 +116,7 @@ def read_fallback() -> str:
 def notice_push(message: str) -> None:
     """Explain an expected no-push launch without warning on ordinary opt-out."""
     if not os.environ.get("CODEX_SANDBOX_QUIET_NOTICES"):
-        print(f"notice: JJ push disabled: {message}", file=sys.stderr)
+        print(f"info: JJ push disabled: {message}", file=sys.stderr)
 
 
 def warn_push(message: str) -> None:

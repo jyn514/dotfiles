@@ -116,7 +116,7 @@ def launch_error_message(error: Exception) -> str:
 
 def launcher_notice(message: str) -> None:
     if not os.environ.get("CODEX_SANDBOX_QUIET_NOTICES"):
-        print(f"notice: {message}", file=sys.stderr)
+        print(f"info: {message}", file=sys.stderr)
 
 
 class SignalExit(Exception):
